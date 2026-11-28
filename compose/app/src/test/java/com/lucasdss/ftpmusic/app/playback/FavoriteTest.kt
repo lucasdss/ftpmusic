@@ -59,6 +59,8 @@ class FavoriteTest {
         queueDao: com.lucasdss.ftpmusic.app.data.db.QueueDao = mockk(relaxed = true),
         playlistRepository: com.lucasdss.ftpmusic.app.data.repository.PlaylistRepository = mockk(relaxed = true),
         playbackManager: PlaybackManager = mockk(relaxed = true),
+        shareRepository: com.lucasdss.ftpmusic.app.data.repository.TrackSharer =
+            com.lucasdss.ftpmusic.app.data.repository.ShareRepository.NO_OP,
     ): Pair<PlaybackViewModel, FakePlaybackStateProvider> {
         val provider = FakePlaybackStateProvider()
         val viewModel = PlaybackViewModel(
@@ -69,6 +71,7 @@ class FavoriteTest {
             trackDao,
             queueDao,
             playlistRepository,
+            shareRepository,
         )
         return viewModel to provider
     }
@@ -637,6 +640,95 @@ class FavoriteTest {
             io.mockk.verify(exactly = 0) { context.startActivity(any()) }
         } finally {
             PlayerHolder.exoPlayer = null
+            unmockkStatic(android.widget.Toast::class)
+        }
+    }
+
+    // ── shareTrack (guest createShare, ADR-0167) ───────────────────────────
+
+    @Test
+    fun `shareTrack opens chooser on success`() = runTest {
+        val sharer = mockk<com.lucasdss.ftpmusic.app.data.repository.TrackSharer>()
+        coEvery { sharer.createTrackShare("t1", any(), any()) } returns
+            com.lucasdss.ftpmusic.app.data.repository.ShareCreateResult.Success(
+                com.lucasdss.ftpmusic.app.data.repository.ShareLink(
+                    id = "s1",
+                    url = "https://nd.example/share/s1",
+                ),
+            )
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            shareRepository = sharer,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "Unknown artist"
+        every { context.getString(any(), *anyVararg()) } returns "\"Song\" by Artist\nhttps://nd.example/share/s1"
+        mockkStatic(android.widget.Toast::class)
+        mockkStatic(android.content.Intent::class)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any<Int>())
+            } returns mockk(relaxed = true)
+            val chooserIntent = mockk<android.content.Intent>(relaxed = true)
+            every { android.content.Intent.createChooser(any(), any()) } returns chooserIntent
+            every { chooserIntent.addFlags(any()) } returns chooserIntent
+            viewModel.shareTrack(context, "t1", "Song", "Artist", System.currentTimeMillis() + 86_400_000L)
+            testDispatcher.scheduler.advanceUntilIdle()
+            coVerify { sharer.createTrackShare("t1", any(), any()) }
+            io.mockk.verify { context.startActivity(chooserIntent) }
+        } finally {
+            unmockkStatic(android.widget.Toast::class)
+            unmockkStatic(android.content.Intent::class)
+        }
+    }
+
+    @Test
+    fun `shareTrack skips chooser when offline`() = runTest {
+        val sharer = mockk<com.lucasdss.ftpmusic.app.data.repository.TrackSharer>()
+        coEvery { sharer.createTrackShare(any(), any(), any()) } returns
+            com.lucasdss.ftpmusic.app.data.repository.ShareCreateResult.Offline
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            shareRepository = sharer,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "offline"
+        mockkStatic(android.widget.Toast::class)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any<Int>())
+            } returns mockk(relaxed = true)
+            viewModel.shareTrack(context, "t1", "Song", "Artist", System.currentTimeMillis() + 1000)
+            testDispatcher.scheduler.advanceUntilIdle()
+            io.mockk.verify(exactly = 0) { context.startActivity(any()) }
+        } finally {
+            unmockkStatic(android.widget.Toast::class)
+        }
+    }
+
+    @Test
+    fun `shareTrack skips chooser when sharing disabled`() = runTest {
+        val sharer = mockk<com.lucasdss.ftpmusic.app.data.repository.TrackSharer>()
+        coEvery { sharer.createTrackShare(any(), any(), any()) } returns
+            com.lucasdss.ftpmusic.app.data.repository.ShareCreateResult.SharingDisabled
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            shareRepository = sharer,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "disabled"
+        mockkStatic(android.widget.Toast::class)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any<Int>())
+            } returns mockk(relaxed = true)
+            viewModel.shareTrack(context, "t1", "Song", null, System.currentTimeMillis() + 1000)
+            testDispatcher.scheduler.advanceUntilIdle()
+            io.mockk.verify(exactly = 0) { context.startActivity(any()) }
+        } finally {
             unmockkStatic(android.widget.Toast::class)
         }
     }

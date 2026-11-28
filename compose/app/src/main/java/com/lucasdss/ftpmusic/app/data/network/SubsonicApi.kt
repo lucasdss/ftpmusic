@@ -199,4 +199,16 @@ interface SubsonicApi {
         @Query("toYear") toYear: Int? = null,
         @Query("musicFolderId") musicFolderId: String? = null,
     ): Map<String, Any>
+
+    /**
+     * Guest share link for song/album/playlist ids (Subsonic 1.6+).
+     * Requires server EnableSharing. [expires] = ms since epoch.
+     */
+    @GET("rest/createShare")
+    suspend fun createShare(
+        @QueryMap params: Map<String, String>,
+        @Query("id") id: String,
+        @Query("description") description: String? = null,
+        @Query("expires") expires: Long? = null,
+    ): Map<String, Any>
 }

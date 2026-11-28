@@ -9,6 +9,9 @@ import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository
 import com.lucasdss.ftpmusic.app.data.repository.PlaylistRepository
+import com.lucasdss.ftpmusic.app.data.repository.ShareCreateResult
+import com.lucasdss.ftpmusic.app.data.repository.ShareRepository
+import com.lucasdss.ftpmusic.app.data.repository.TrackSharer
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
 import com.lucasdss.ftpmusic.app.ui.player.CastButtonState
@@ -38,6 +41,7 @@ class PlaybackViewModel @Inject constructor(
     private val queueDao: QueueDao,
     private val playlistRepository: PlaylistRepository,
     private val reactionController: CurrentTrackReactionController,
+    private val shareRepository: TrackSharer,
 ) : ViewModel() {
     /** JVM-unit-test convenience: builds a real controller over the same mocks. */
     constructor(
@@ -48,6 +52,7 @@ class PlaybackViewModel @Inject constructor(
         trackDao: TrackDao,
         queueDao: QueueDao,
         playlistRepository: PlaylistRepository,
+        shareRepository: TrackSharer = ShareRepository.NO_OP,
     ) : this(
         provider,
         playbackManager,
@@ -57,6 +62,7 @@ class PlaybackViewModel @Inject constructor(
         queueDao,
         playlistRepository,
         CurrentTrackReactionController(favoriteRepository, trackDao),
+        shareRepository,
     )
 
     private val authHelper = SubsonicAuthHelper()
@@ -514,6 +520,96 @@ class PlaybackViewModel @Inject constructor(
         // timer (and owns PlayerHolder.sleepTimerEndMs) — do NOT clear it here,
         // otherwise a recents-swipe would cancel the pending pause.
         _sleepTimerEndMs.value = 0L
+    }
+
+    /**
+     * Guest share link for one track via createShare (ADR-0167).
+     * Always passes [expiresAtMs]; opens system chooser on success.
+     */
+    fun shareTrack(
+        context: android.content.Context,
+        trackId: String,
+        title: String,
+        artist: String?,
+        expiresAtMs: Long,
+    ) {
+        if (shareInFlight) return
+        if (trackId.isBlank()) return
+        viewModelScope.launch {
+            if (!shareMutex.tryLock()) return@launch
+            shareInFlight = true
+            try {
+                val description = buildString {
+                    append(title)
+                    val a = artist?.takeIf { it.isNotBlank() }
+                    if (a != null) append(" — ").append(a)
+                }.ifBlank { null }
+                val result = shareRepository.createTrackShare(trackId, description, expiresAtMs)
+                withContext(Dispatchers.Main) {
+                    when (result) {
+                        is ShareCreateResult.Success -> {
+                            val artistLabel = artist?.takeIf { it.isNotBlank() }
+                                ?: context.getString(R.string.player_share_track_unknown_artist)
+                            val shareText = context.getString(
+                                R.string.player_share_track_text,
+                                title.ifBlank { context.getString(R.string.player_no_track) },
+                                artistLabel,
+                                result.link.url,
+                            )
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            val chooser = android.content.Intent.createChooser(
+                                shareIntent,
+                                context.getString(R.string.player_share_track_chooser_title),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(chooser)
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.player_share_track_success),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        ShareCreateResult.Offline -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.player_share_track_offline),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        ShareCreateResult.SharingDisabled -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.player_share_track_disabled),
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        is ShareCreateResult.Failed -> {
+                            android.util.Log.w("ftpmusic", "shareTrack failed: ${result.message}")
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.player_share_track_failed),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic", "shareTrack failed: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.player_share_track_failed),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } finally {
+                shareInFlight = false
+                shareMutex.unlock()
+            }
+        }
     }
 
     /**

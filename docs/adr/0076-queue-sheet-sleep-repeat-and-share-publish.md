@@ -30,5 +30,6 @@ playlist link or public flag. Navidrome supports `updatePlaylist` with
 ## Consequences
 
 - Offline / flush failure: local playlist kept; toast; no public/share link.
-- Guest anonymous links (`createShare`) remain a follow-up (needs EnableSharing).
+- Guest anonymous links (`createShare`) for **tracks** shipped in ADR-0167.
+  Queue share stays public-playlist (this ADR).
 - No YT dismiss-session; Dual/Cast unchanged.

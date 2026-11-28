@@ -3,6 +3,7 @@
 package com.lucasdss.ftpmusic.app.ui.playlist
 
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.model.Track
+import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
@@ -62,6 +66,7 @@ import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverSubject
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
@@ -86,6 +91,9 @@ fun PlaylistDetailScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     LaunchedEffect(playlistId) { viewModel.loadPlaylist(playlistId) }
     val context = LocalContext.current
+    val playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
     LaunchedEffect(toast) {
         toast?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
@@ -94,6 +102,7 @@ fun PlaylistDetailScreen(
     }
 
     var menuTrackIndex by remember { mutableIntStateOf(-1) }
+    var shareTrack by remember { mutableStateOf<Track?>(null) }
     var showPlaylistMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -747,6 +756,14 @@ fun PlaylistDetailScreen(
                                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_share_track)) },
+                                    onClick = {
+                                        shareTrack = track
+                                        menuTrackIndex = -1
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Share, null) },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Remove from Playlist") },
                                     onClick = {
                                         viewModel.removeFromPlaylist(track.id)
@@ -765,6 +782,23 @@ fun PlaylistDetailScreen(
         }
     }
     } // ArtBackdrop
+
+    shareTrack?.let { track ->
+        ShareTrackSheet(
+            title = track.title,
+            artist = track.artist,
+            onConfirm = { expiresAtMs ->
+                playbackViewModel.shareTrack(
+                    context,
+                    track.id,
+                    track.title,
+                    track.artist,
+                    expiresAtMs,
+                )
+            },
+            onDismiss = { shareTrack = null },
+        )
+    }
 
     // ── Overwrite Protection (Ask mode) ──
     val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()

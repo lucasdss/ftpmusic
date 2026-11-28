@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -71,6 +72,7 @@ import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsMode
 import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsSort
+import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
@@ -87,6 +89,7 @@ import com.lucasdss.ftpmusic.app.ui.components.OverwriteBehaviorOption
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
 import com.lucasdss.ftpmusic.app.ui.components.SegmentedChip
 import com.lucasdss.ftpmusic.app.ui.components.SegmentedChipRow
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
@@ -133,9 +136,13 @@ fun ArtistDetailScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showArtistSheet by remember { mutableStateOf(false) }
     var showTrackSheet by remember { mutableStateOf<Int?>(null) }
+    var shareTrack by remember { mutableStateOf<Track?>(null) }
     var showBioSheet by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var playlistTrackIds by remember { mutableStateOf(emptyList<String>()) }
+    val playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
     val scope = rememberCoroutineScope()
     val chromeScroll = rememberAppHeaderScrollState()
     val density = LocalDensity.current
@@ -537,7 +544,28 @@ fun ArtistDetailScreen(
                         viewModel.downloadTrack(track)
                         showTrackSheet = null
                     },
+                    onShare = {
+                        shareTrack = track
+                        showTrackSheet = null
+                    },
                     onDismiss = { showTrackSheet = null },
+                )
+            }
+
+            shareTrack?.let { track ->
+                ShareTrackSheet(
+                    title = track.title,
+                    artist = track.artist,
+                    onConfirm = { expiresAtMs ->
+                        playbackViewModel.shareTrack(
+                            context,
+                            track.id,
+                            track.title,
+                            track.artist,
+                            expiresAtMs,
+                        )
+                    },
+                    onDismiss = { shareTrack = null },
                 )
             }
 
@@ -1069,6 +1097,7 @@ private fun ArtistTrackActionSheet(
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
+    onShare: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -1142,6 +1171,13 @@ private fun ArtistTrackActionSheet(
                 Icons.AutoMirrored.Filled.PlaylistAdd,
                 BrandPurple,
                 onAddToPlaylist,
+            )
+            ArtistSheetAction(
+                stringResource(R.string.player_share_track),
+                stringResource(R.string.player_share_track_subtitle),
+                Icons.Default.Share,
+                Color(0xFF5B8DEE),
+                onShare,
             )
             ArtistSheetAction(
                 "Download",

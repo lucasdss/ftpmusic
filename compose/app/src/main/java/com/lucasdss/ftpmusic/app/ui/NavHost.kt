@@ -130,7 +130,10 @@ fun FtpmusicNavHost() {
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d("ftpmusic-ui", "routePattern=$route")
     }
 
-    val playbackViewModel: PlaybackViewModel = hiltViewModel()
+    // Activity-scoped so detail Share + Now Playing share the same shareTrack path.
+    val playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
     // Activity-scoped so SettingsScreen toggle updates the bar live.
     val settingsViewModel: SettingsViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
@@ -1217,6 +1220,17 @@ fun FtpmusicNavHost() {
                         val onCast = remember { { CastButtonState.showDialog.value = true } }
                         val onShareQueue =
                             remember(playbackViewModel, appContext) { { playbackViewModel.shareQueue(appContext) } }
+                        val onShareTrack = remember(playbackViewModel, appContext) {
+                            { trackId: String, title: String, artist: String?, expiresAtMs: Long ->
+                                playbackViewModel.shareTrack(
+                                    appContext,
+                                    trackId,
+                                    title,
+                                    artist,
+                                    expiresAtMs,
+                                )
+                            }
+                        }
                         val onSaveQueueAsPlaylist = remember(playbackViewModel, appContext) {
                             { name: String -> playbackViewModel.saveQueueAsPlaylist(appContext, name) }
                         }
@@ -1326,6 +1340,7 @@ fun FtpmusicNavHost() {
                             onBeginQueueReorder = onBeginQueueReorder,
                             onCommitQueueReorder = onCommitQueueReorder,
                             onShareQueue = onShareQueue,
+                            onShareTrack = onShareTrack,
                             onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
                             onPlayHistoryTrack = onPlayHistoryTrack,
                             onRemoveFromQueueBatch = onRemoveFromQueueBatch,

@@ -26,7 +26,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,8 +38,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.model.Track
+import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
@@ -51,6 +55,7 @@ import com.lucasdss.ftpmusic.app.ui.components.FavoriteThumbButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.InteractiveStarRating
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.indexOfTrackId
@@ -78,6 +83,10 @@ fun AlbumDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTrackSheet by remember { mutableStateOf<Int?>(null) }
     var showAlbumSheet by remember { mutableStateOf(false) }
+    var shareTrack by remember { mutableStateOf<Track?>(null) }
+    val playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var playlistTrackIds by remember { mutableStateOf(emptyList<String>()) }
 
@@ -431,7 +440,28 @@ fun AlbumDetailScreen(
                 viewModel.downloadTrack(track)
                 showTrackSheet = null
             },
+            onShare = {
+                shareTrack = track
+                showTrackSheet = null
+            },
             onDismiss = { showTrackSheet = null },
+        )
+    }
+
+    shareTrack?.let { track ->
+        ShareTrackSheet(
+            title = track.title,
+            artist = track.artist,
+            onConfirm = { expiresAtMs ->
+                playbackViewModel.shareTrack(
+                    context,
+                    track.id,
+                    track.title,
+                    track.artist,
+                    expiresAtMs,
+                )
+            },
+            onDismiss = { shareTrack = null },
         )
     }
 
@@ -567,6 +597,7 @@ private fun TrackActionSheet(
     onPlayNext: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
+    onShare: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -650,6 +681,13 @@ private fun TrackActionSheet(
                 Icons.AutoMirrored.Filled.PlaylistAdd,
                 BrandPurple,
                 onAddToPlaylist,
+            )
+            SheetAction(
+                stringResource(R.string.player_share_track),
+                stringResource(R.string.player_share_track_subtitle),
+                Icons.Default.Share,
+                Color(0xFF5B8DEE),
+                onShare,
             )
             SheetAction("Download", "Save for offline playback", Icons.Default.Download, Color(0xFF888888), onDownload)
         }

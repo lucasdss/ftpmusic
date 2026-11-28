@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.ui.library
 
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverResolver
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverStore
@@ -62,6 +66,7 @@ import com.lucasdss.ftpmusic.app.data.db.GenreMixDao
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
+import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
@@ -73,6 +78,7 @@ import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverSubject
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
 import com.lucasdss.ftpmusic.app.ui.components.indexOfTrackId
@@ -128,7 +134,11 @@ fun MixDetailScreen(
     androidx.activity.compose.BackHandler { leaveAndBack() }
     var showMixSheet by remember { mutableStateOf(false) }
     var showTrackSheet by remember { mutableStateOf<GenreMixTrack?>(null) }
+    var shareTrack by remember { mutableStateOf<GenreMixTrack?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
     LaunchedEffect(toast) {
         toast?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
@@ -645,7 +655,28 @@ fun MixDetailScreen(
                         viewModel.downloadTrack(t)
                         showTrackSheet = null
                     },
+                    onShare = {
+                        shareTrack = track
+                        showTrackSheet = null
+                    },
                     onDismiss = { showTrackSheet = null },
+                )
+            }
+
+            shareTrack?.let { track ->
+                ShareTrackSheet(
+                    title = track.title,
+                    artist = track.artist,
+                    onConfirm = { expiresAtMs ->
+                        playbackViewModel.shareTrack(
+                            context,
+                            track.id,
+                            track.title,
+                            track.artist,
+                            expiresAtMs,
+                        )
+                    },
+                    onDismiss = { shareTrack = null },
                 )
             }
 
@@ -1356,6 +1387,7 @@ private fun MixTrackActionSheet(
     onAddToQueue: () -> Unit,
     onPlayNext: () -> Unit,
     onDownload: () -> Unit,
+    onShare: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -1405,6 +1437,13 @@ private fun MixTrackActionSheet(
                 Icons.AutoMirrored.Filled.QueueMusic,
                 Color(0xFF5B8DEE),
                 onAddToQueue,
+            )
+            MixSheetAction(
+                stringResource(R.string.player_share_track),
+                stringResource(R.string.player_share_track_subtitle),
+                Icons.Default.Share,
+                Color(0xFF5B8DEE),
+                onShare,
             )
             MixSheetAction(
                 "Download",

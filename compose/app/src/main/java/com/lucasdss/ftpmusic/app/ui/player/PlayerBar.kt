@@ -89,6 +89,7 @@ import com.lucasdss.ftpmusic.app.ui.components.DownloadDot
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.InteractiveStarRating
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.player.CastButton
 import com.lucasdss.ftpmusic.app.ui.theme.LocalReduceMotion
 import kotlin.math.abs
@@ -147,6 +148,7 @@ fun PlayerBar(
     onShareQueue: () -> Unit = {},
     onSaveQueueAsPlaylist: (String) -> Unit = {},
     onSaveTrackToPlaylist: () -> Unit = {},
+    onShareTrack: (trackId: String, title: String, artist: String?, expiresAtMs: Long) -> Unit = { _, _, _, _ -> },
     onPlayHistoryTrack: (String) -> Unit = {},
     onRemoveFromQueueBatch: (Set<Int>) -> Unit = {},
     onQueueSheetOpened: () -> Unit = {},
@@ -172,6 +174,7 @@ fun PlayerBar(
             // animation live here so sub-composables stay stateless and skippable.
             var showQueue by remember(state.title, state.artist) { mutableStateOf(false) }
             var showLyrics by remember(state.title, state.artist) { mutableStateOf(false) }
+            var showShareTrack by remember(state.title, state.artist) { mutableStateOf(false) }
             // Queue sheet drag-follow: 0f = closed, 1f = fully open. The sheet
             // translates with the finger during the swipe and springs to an anchor
             // on release — the boolean above only gates composition + dismiss.
@@ -270,10 +273,31 @@ fun PlayerBar(
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
                             onSaveTrackToPlaylist = onSaveTrackToPlaylist,
+                            onShareTrack = {
+                                if (!state.trackId.isNullOrBlank()) showShareTrack = true
+                            },
                             onRate = onRate,
                             onShowLyrics = { showLyrics = true },
                             onDismissPlaybackError = onDismissPlaybackError,
                         )
+                    }
+
+                    if (showShareTrack) {
+                        state.trackId?.takeIf { it.isNotBlank() }?.let { shareId ->
+                            ShareTrackSheet(
+                                title = state.title.orEmpty(),
+                                artist = state.artist,
+                                onConfirm = { expiresAtMs ->
+                                    onShareTrack(
+                                        shareId,
+                                        state.title.orEmpty(),
+                                        state.artist,
+                                        expiresAtMs,
+                                    )
+                                },
+                                onDismiss = { showShareTrack = false },
+                            )
+                        }
                     }
 
                     PlayerQueuePanel(
@@ -744,6 +768,7 @@ private fun ColumnScope.PlayerMainBody(
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
     onSaveTrackToPlaylist: () -> Unit = {},
+    onShareTrack: () -> Unit = {},
     onRate: (Int) -> Unit,
     onShowLyrics: () -> Unit,
     onDismissPlaybackError: () -> Unit = {},
@@ -862,6 +887,17 @@ private fun ColumnScope.PlayerMainBody(
                                 .clickable(onClick = onSaveTrackToPlaylist)
                                 .padding(adp(6f))
                                 .testTag("player_save_to_playlist"),
+                        )
+                        Icon(
+                            Icons.Default.Share,
+                            contentDescription = stringResource(R.string.player_share_track),
+                            tint = NavUnselected,
+                            modifier = Modifier
+                                .padding(start = spacingXS())
+                                .size(adp(36f))
+                                .clickable(onClick = onShareTrack)
+                                .padding(adp(6f))
+                                .testTag("player_share_track"),
                         )
                     }
                     // Interactive 0-5 star rating
