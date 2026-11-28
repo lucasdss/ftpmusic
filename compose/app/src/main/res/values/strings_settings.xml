@@ -19,6 +19,7 @@
     <!-- Root rows -->
     <string name="settings_row_server">Server connection</string>
     <string name="settings_row_profile">Profile</string>
+    <string name="settings_row_shares">Shared links</string>
     <string name="settings_row_playback">Queue &amp; autoplay</string>
     <string name="settings_row_bluetooth">Bluetooth auto-resume</string>
     <string name="settings_row_cast">Google Cast</string>
@@ -36,7 +37,26 @@
 
     <!-- Hub summaries -->
     <string name="settings_summary_profile">Listening stats &amp; recently played</string>
+    <string name="settings_summary_shares">Guest links anyone can play</string>
     <string name="settings_summary_server_empty">Not configured</string>
+    <string name="settings_shares_title">Shared links</string>
+    <string name="settings_shares_hint">Guest links from Share on a track. Anyone with the URL can play until it expires.</string>
+    <string name="settings_shares_empty">No shared links</string>
+    <string name="settings_shares_empty_hint">Share a track from Now Playing or a track menu.</string>
+    <string name="settings_shares_loading">Loading…</string>
+    <string name="settings_shares_offline">Connect to your server to manage shares</string>
+    <string name="settings_shares_disabled">Sharing is disabled on this Navidrome server</string>
+    <string name="settings_shares_failed">Could not load shared links</string>
+    <string name="settings_shares_delete_title">Delete shared link?</string>
+    <string name="settings_shares_delete_body">People with this link will no longer be able to play it.</string>
+    <string name="settings_shares_delete_confirm">Delete</string>
+    <string name="settings_shares_delete_cancel">Cancel</string>
+    <string name="settings_shares_delete_failed">Failed to delete share</string>
+    <string name="settings_shares_reshare">Share again</string>
+    <string name="settings_shares_visits">%1$d visits</string>
+    <string name="settings_shares_expires">Expires %1$s</string>
+    <string name="settings_shares_no_expiry">No expiry</string>
+    <string name="settings_shares_chooser_title">Share link</string>
     <string name="settings_summary_overwrite_ask">Ask</string>
     <string name="settings_summary_overwrite_clean">Clean</string>
     <string name="settings_summary_continuous_on">Continuous on</string>

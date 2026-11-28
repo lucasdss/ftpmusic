@@ -10,6 +10,7 @@ import androidx.navigation.navArgument
 object SettingsRoutes {
     const val ROOT = "settings"
     const val SERVER = "settings/server"
+    const val SHARES = "settings/shares"
     const val PLAYBACK = "settings/playback"
     const val BLUETOOTH = "settings/bluetooth"
     const val CAST = "settings/cast"
@@ -41,6 +42,7 @@ object SettingsRoutes {
     /** All new settings leaf routes plus typography (excludes root + legacy top-level). */
     val nestedLeaves: List<String> = listOf(
         SERVER,
+        SHARES,
         PLAYBACK,
         BLUETOOTH,
         CAST,

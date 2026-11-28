@@ -26,4 +26,4 @@ no max-visit or password API.
 
 - Requires server `EnableSharing` (and reachable `/share` behind proxies).
 - No play-count expiry until the server adds it.
-- Share list/delete UI remains a follow-up (`getShares` / `deleteShare`).
+- Share list/delete UI: ADR-0168 (`getShares` / `deleteShare`).

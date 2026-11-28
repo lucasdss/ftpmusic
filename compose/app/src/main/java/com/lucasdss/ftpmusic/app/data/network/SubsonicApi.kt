@@ -211,4 +211,15 @@ interface SubsonicApi {
         @Query("description") description: String? = null,
         @Query("expires") expires: Long? = null,
     ): Map<String, Any>
+
+    /** Lists shares this user may manage (Subsonic 1.6+). Requires EnableSharing. */
+    @GET("rest/getShares")
+    suspend fun getShares(@QueryMap params: Map<String, String>): Map<String, Any>
+
+    /** Deletes a share by id (Subsonic 1.6+). */
+    @GET("rest/deleteShare")
+    suspend fun deleteShare(
+        @QueryMap params: Map<String, String>,
+        @Query("id") id: String,
+    ): Map<String, Any>
 }

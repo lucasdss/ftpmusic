@@ -1000,6 +1000,16 @@ fun FtpmusicNavHost() {
                             onBack = { navController.popBackStack() },
                         )
                     }
+                    composable(
+                        com.lucasdss.ftpmusic.app.ui.settings.SettingsRoutes.leafPattern(
+                            com.lucasdss.ftpmusic.app.ui.settings.SettingsRoutes.SHARES,
+                        ),
+                        arguments = com.lucasdss.ftpmusic.app.ui.settings.SettingsRoutes.leafNavArgs(),
+                    ) {
+                        com.lucasdss.ftpmusic.app.ui.settings.SharesScreen(
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                     composable("downloads") {
                         com.lucasdss.ftpmusic.app.ui.settings.DownloadsScreen(
                             onBack = { navController.popBackStack() },

@@ -89,4 +89,22 @@ class SettingsIndexTest {
             about.summaryProvider(SettingsUiState(), context),
         )
     }
+
+    @Test
+    fun `shares is nested leaf with guest keywords`() {
+        assertTrue(SettingsRoutes.SHARES in SettingsIndex.requiredIndexedRoutes())
+        val node = SettingsIndex.nodes.first { it.route == SettingsRoutes.SHARES }
+        assertEquals(R.string.settings_group_account, node.groupRes)
+        assertTrue(node.keywords.any { it.contains("guest", ignoreCase = true) })
+        assertEquals(
+            context.getString(R.string.settings_summary_shares),
+            node.summaryProvider(SettingsUiState(), context),
+        )
+    }
+
+    @Test
+    fun `filter share hits shared links node`() {
+        val hits = SettingsIndex.filter("guest link", SettingsUiState(), context)
+        assertTrue(hits.any { it.route == SettingsRoutes.SHARES })
+    }
 }

@@ -159,4 +159,100 @@ class ShareRepositoryTest {
         assertTrue(result is ShareCreateResult.Success)
         assertEquals("https://nd.example/share/s1", (result as ShareCreateResult.Success).link.url)
     }
+
+    @Test
+    fun `parseListSharesResponse reads multiple shares`() {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "shares" to mapOf(
+                    "share" to listOf(
+                        mapOf(
+                            "id" to "s1",
+                            "url" to "https://nd.example/share/s1",
+                            "description" to "Track A",
+                            "visitCount" to 3,
+                            "expires" to 1_800_000_000_000L,
+                        ),
+                        mapOf(
+                            "id" to "s2",
+                            "url" to "https://nd.example/share/s2",
+                            "entry" to listOf(mapOf("title" to "From Entry")),
+                            "visitCount" to "0",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val result = ShareRepository.parseListSharesResponse(response, auth)
+        assertTrue(result is ShareListResult.Success)
+        val shares = (result as ShareListResult.Success).shares
+        assertEquals(2, shares.size)
+        assertEquals("Track A", shares[0].title)
+        assertEquals(3, shares[0].visitCount)
+        assertEquals(1_800_000_000_000L, shares[0].expiresAtMs)
+        assertEquals("From Entry", shares[1].title)
+    }
+
+    @Test
+    fun `parseListSharesResponse empty when shares missing`() {
+        val response = mapOf("subsonic-response" to mapOf("status" to "ok"))
+        val result = ShareRepository.parseListSharesResponse(response, auth)
+        assertTrue(result is ShareListResult.Success)
+        assertTrue((result as ShareListResult.Success).shares.isEmpty())
+    }
+
+    @Test
+    fun `parseListSharesResponse maps error 50 to SharingDisabled`() {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "failed",
+                "error" to mapOf("code" to 50, "message" to "not authorized"),
+            ),
+        )
+        assertEquals(
+            ShareListResult.SharingDisabled,
+            ShareRepository.parseListSharesResponse(response, auth),
+        )
+    }
+
+    @Test
+    fun `listShares returns Offline when offline`() = runTest {
+        every { offlineModeManager.isQueueEnabled() } returns true
+        assertEquals(ShareListResult.Offline, repo().listShares())
+    }
+
+    @Test
+    fun `deleteShare returns Success on ok`() = runTest {
+        coEvery { api.deleteShare(any(), id = "s1") } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok"),
+        )
+        assertEquals(ShareDeleteResult.Success, repo().deleteShare("s1"))
+    }
+
+    @Test
+    fun `deleteShare returns Offline when unreachable`() = runTest {
+        ReachabilityStateHolder.resetForTests(reachable = false)
+        assertEquals(ShareDeleteResult.Offline, repo().deleteShare("s1"))
+    }
+
+    @Test
+    fun `deleteShare blank id fails`() = runTest {
+        val result = repo().deleteShare("  ")
+        assertTrue(result is ShareDeleteResult.Failed)
+    }
+
+    @Test
+    fun `parseDeleteShareResponse maps sharing disabled`() {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "failed",
+                "error" to mapOf("code" to 50, "message" to "User is not authorized"),
+            ),
+        )
+        assertEquals(
+            ShareDeleteResult.SharingDisabled,
+            ShareRepository.parseDeleteShareResponse(response, auth),
+        )
+    }
 }

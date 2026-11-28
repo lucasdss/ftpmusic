@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
@@ -66,6 +67,16 @@ object SettingsIndex {
             keywords = listOf("profile", "stats", "listening", "scrobble", "history"),
             testTag = "settings_nav_profile",
             summaryProvider = { _, ctx -> ctx.getString(R.string.settings_summary_profile) },
+        ),
+        SettingNode(
+            id = "shares",
+            titleRes = R.string.settings_row_shares,
+            groupRes = R.string.settings_group_account,
+            route = SettingsRoutes.SHARES,
+            icon = Icons.Default.Share,
+            keywords = listOf("share", "shares", "guest", "expires", "link", "shared links"),
+            testTag = "settings_nav_shares",
+            summaryProvider = { _, ctx -> ctx.getString(R.string.settings_summary_shares) },
         ),
         SettingNode(
             id = "playback",
