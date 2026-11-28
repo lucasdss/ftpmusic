@@ -1,10 +1,11 @@
 # Navidrome Session Sidecar — Transparent API Extension
 
 Status: Exploration / design (Collab · Jam · Blend still **product OOS** until
-reopened)  
-Date: 2026-11-12  
+reopened; Web Jam design locked in ADR-0169)  
+Date: 2026-11-12 (Web Jam SPA/SSE/OpenAPI extension: 2026-11-28)  
 Related: [`SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md`](SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md),
-ADR-0010, ADR-0015, ADR-0067, ADR-0111, ADR-0153,
+[`specs/web-jam-control-page-spec.md`](../specs/web-jam-control-page-spec.md),
+ADR-0010, ADR-0015, ADR-0067, ADR-0111, ADR-0153, ADR-0169,
 draft Navidrome [HTTPEndpoint #5045](https://github.com/navidrome/navidrome/pull/5045)  
 Precedents: [Navimix](https://github.com/rohan-development/navimix),
 [octo-fiesta](https://github.com/V1ck3s/octo-fiesta) (Subsonic proxy + enhance)
@@ -17,16 +18,18 @@ A second process — **`ftpmusic-session`** — sits **in front of** Navidrome a
 transparent Subsonic gateway:
 
 - Stock library / stream / playlist APIs **pass through** to Navidrome.
-- **Party/Jam session SoT**, **KV**, and **WebSocket fanout** live in the
-  sidecar with **atomic revision CAS**.
-- FTP Music keeps **one base URL** (the gateway).
+- **Party/Jam session SoT**, **KV**, and **SSE fanout** (WS optional Phase-2)
+  live in the sidecar with **atomic revision CAS**.
+- **Web Jam SPA** served at `/party/{joinCode}` — shared control UI for host and
+  guests (ADR-0169).
+- FTP Music keeps **one base URL** (the gateway) for Subsonic + party APIs.
 - Does **not** require Navidrome WASM inbound endpoints (#5045).
 - Public contract is stable **`/rest/ext/party/*`** so a future in-process
-  plugin can replace the sidecar without rewriting the Android client.
+  plugin can replace the sidecar REST/KV without rewriting clients.
 
-**Locked path:** sidecar = primary **server-side** Party control plane; optional
-LAN mesh remains offline/LAN fallback; WASM plugin = later reimplementation of
-the same HTTP+WS contract.
+**Locked path:** sidecar = primary **server-side** Party control plane + SPA
+host; optional LAN mesh remains offline/LAN fallback; WASM plugin = later
+reimplementation of the same HTTP contract (SPA/SSE may stay on a thin edge).
 
 ---
 
@@ -34,14 +37,17 @@ the same HTTP+WS contract.
 
 ```mermaid
 flowchart LR
-  App[FTP_Music_clients]
+  SPA[Web_Jam_SPA]
+  App[FTP_Music_playback_node]
   GW[ftpmusic-session]
   ND[Navidrome]
   KV[(Session_KV)]
+  SPA -->|"/party joinCode"| GW
+  SPA -->|"REST + SSE"| GW
   App -->|"/rest/* Subsonic"| GW
   GW -->|"pass-through"| ND
   App -->|"/rest/ext/party/*"| GW
-  App -->|"/ws/party"| GW
+  App -->|"SSE events"| GW
   GW --> KV
   GW -.->|"optional private playlist mirror"| ND
 ```
@@ -49,9 +55,11 @@ flowchart LR
 | Path | Owner | Behavior |
 |------|-------|----------|
 | `/rest/ping`, `getLicense`, `search3`, `getAlbum`, `stream`, `download`, `getCoverArt`, `getPlaylist*`, `scrobble`, `savePlayQueue`, … | Gateway → ND | Streaming-safe reverse proxy; preserve query/body auth |
-| `/rest/ext/party/*` | Gateway | Session CRUD, queue, transport intent, permissions (JSON) |
-| `/ws/party` | Gateway | Auth’d push of `Delta` / `Welcome` after CAS commit |
-| `/app`, ND web UI | Prefer **direct to ND** (or separate vhost) | Avoid coupling UI to gateway; mobile clients use gateway only |
+| `/rest/ext/party/*` | Gateway | Session CRUD, queue, transport intent, library proxy, permissions (JSON) |
+| `/rest/ext/party/sessions/{id}/events` | Gateway | **SSE** push of `welcome` / `delta` / `heartbeat` / `ended` (v1) |
+| `/ws/party` | Gateway | Optional Phase-2 push-only WS (same payloads as SSE) |
+| `/party/{joinCode}` (+ `/party/assets/*`) | Gateway | Mobile-first Web Jam SPA (static) |
+| `/app`, ND web UI | Prefer **direct to ND** (or separate vhost) | Avoid coupling ND admin UI to gateway |
 
 Deploy: publish **only** the gateway port to clients; Navidrome listens on an
 internal network.
@@ -116,8 +124,14 @@ Password change: TTL expiry revalidates; forced logout can be “cache max 60s.�
 | `memberToken` | `POST …/join` or create | WS + mutating party routes |
 | Optional `partyPin` | Session create | Extra gate for join (LAN hostility) |
 
-Mutating party routes require: valid ND user **and** membership (host or
-guest). `memberToken` is bound to `sessionId` + `username`; rotate on rejoin.
+**Web Jam (ADR-0169):** guest mutating routes require **membership only**
+(`memberToken` after joinCode/+PIN). Guests are not ND users. Host create /
+playback-node register still require ND Subsonic auth. `memberToken` is bound
+to `sessionId` + `memberId` (guest display name or host username); rotate on
+rejoin.
+
+Legacy same-ND-account guest mode remains possible but is **not** the default
+for temporary shareable links.
 
 ### 4.3 WS auth
 
@@ -238,9 +252,16 @@ each call (transparent). Mutating bodies include `expectedRevision` unless noted
 | POST | `/rest/ext/party/sessions/{id}/transport` | Permitted | `{ op: play\|pause\|skip\|seek, …, expectedRevision }` — updates **intent**; playback node applies Dual/Cast |
 | PATCH | `/rest/ext/party/sessions/{id}/permissions` | Host | Permission toggles + `expectedRevision` |
 | POST | `/rest/ext/party/sessions/{id}/playback-node` | Host device | Register/refresh `{ deviceId }` lease |
+| POST | `/rest/ext/party/sessions/{id}/playback-node/heartbeat` | Playback node | `{ positionMs?, transportState?, expectedRevision? }` — projection ack |
 | POST | `/rest/ext/party/sessions/{id}/kick` | Host | `{ memberId, expectedRevision }` |
 | DELETE | `/rest/ext/party/sessions/{id}` | Host | End; GC KV; optional playlist delete |
-| GET | `/rest/ext/party/resolve` | Auth’d ND user | `?code=` → `{ sessionId, wsUrl }` (stable join; no IP in QR required) |
+| GET | `/rest/ext/party/resolve` | Auth’d ND user **or** join bootstrap | `?code=` → `{ sessionId, eventsUrl, spaUrl }` |
+| GET | `/rest/ext/party/sessions/{id}/events` | Member / playback node | **SSE** stream (`text/event-stream`); see §7 |
+| GET | `/rest/ext/party/sessions/{id}/library/search` | Member | Host-mediated `search3` proxy; redacted hits |
+| GET | `/rest/ext/party/sessions/{id}/library/album/{albumId}` | Member | Host-mediated album + tracks |
+| GET | `/rest/ext/party/sessions/{id}/library/song/{songId}` | Member | Host-mediated song meta (validate before queue add) |
+| GET | `/party/{joinCode}` | Browser | SPA shell; join UX + control UI |
+| GET | `/party/assets/*` | Browser | Fingerprinted static JS/CSS |
 
 ### 6.1 Queue op bodies
 
@@ -266,7 +287,357 @@ Sidecar stores **intent** only. Host FTP Music registered as `playbackNode`:
 
 **Guests never become Cast senders.**
 
-### 6.3 Mapping from Local Party §7
+### 6.3 Library proxy (Web Jam)
+
+Guests authenticate with `memberToken` only. Sidecar performs ND Subsonic calls
+with a **host-delegated** credential established at session create (never
+returned to the SPA).
+
+| Rule | Detail |
+|------|--------|
+| Scope | Only while session is live; revoke on end/TTL |
+| Redaction | Return track/album ids, title, artist, coverId, duration; omit paths/user prefs |
+| Rate limit | Per-member and per-session caps on search |
+| Validate-before-add | Queue `add` re-checks `getSong` via host creds |
+
+### 6.4 OpenAPI sketch (Web Jam)
+
+Illustrative fragment for `ftpmusic-session/api/openapi.yaml` when implemented.
+Not a runnable artifact in-repo yet.
+
+```yaml
+openapi: 3.0.3
+info:
+  title: FTP Music Party / Web Jam
+  version: "1"
+servers:
+  - url: https://{gateway}
+paths:
+  /party/{joinCode}:
+    get:
+      summary: Web Jam SPA shell (mobile-first)
+      parameters:
+        - in: path
+          name: joinCode
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: HTML application shell
+          content:
+            text/html: {}
+
+  /rest/ext/party/health:
+    get:
+      summary: Feature detect
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, version]
+                properties:
+                  ok: { type: boolean }
+                  version: { type: string, example: "1" }
+                  ndReachable: { type: boolean }
+                  push: { type: string, enum: [sse, sse+ws], example: sse }
+
+  /rest/ext/party/sessions:
+    post:
+      summary: Create party (host ND auth)
+      security: [{ subsonicAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seedTrackIds:
+                  type: array
+                  items: { type: string }
+                pin: { type: string }
+                idleTtlSeconds: { type: integer, default: 14400 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateSessionResponse"
+
+  /rest/ext/party/sessions/{id}/join:
+    post:
+      summary: Join with joinCode (+ optional PIN)
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [joinCode]
+              properties:
+                joinCode: { type: string }
+                pin: { type: string }
+                displayName: { type: string }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinResponse"
+
+  /rest/ext/party/sessions/{id}:
+    get:
+      summary: Full snapshot
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: query
+          name: sinceRevision
+          schema: { type: integer, format: int64 }
+      security: [{ memberToken: [] }]
+      responses:
+        "200":
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDocument"
+        "204":
+          description: Unchanged since sinceRevision
+
+  /rest/ext/party/sessions/{id}/events:
+    get:
+      summary: SSE event stream
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: query
+          name: role
+          required: true
+          schema: { type: string, enum: [member, playbackNode] }
+        - in: header
+          name: Last-Event-ID
+          schema: { type: string }
+      security: [{ memberToken: [] }]
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /rest/ext/party/sessions/{id}/queue:
+    post:
+      summary: Queue mutation (CAS)
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueueOp"
+      responses:
+        "200":
+          description: Applied
+        "409":
+          description: Revision conflict + snapshot
+
+  /rest/ext/party/sessions/{id}/transport:
+    post:
+      summary: Transport intent (CAS)
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransportOp"
+      responses:
+        "200":
+          description: Applied
+        "409":
+          description: Revision conflict + snapshot
+
+  /rest/ext/party/sessions/{id}/playback-node:
+    post:
+      summary: Register or refresh playback-node lease
+      security: [{ subsonicAuth: [], memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId]
+              properties:
+                deviceId: { type: string }
+      responses:
+        "200":
+          description: Lease refreshed
+
+  /rest/ext/party/sessions/{id}/playback-node/heartbeat:
+    post:
+      summary: Position / transport projection ack from Android
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                positionMs: { type: integer, format: int64 }
+                transportState: { type: string, enum: [playing, paused, stopped] }
+                trackId: { type: string }
+                entryId: { type: string }
+      responses:
+        "204":
+          description: Accepted
+
+  /rest/ext/party/sessions/{id}/library/search:
+    get:
+      summary: Host-mediated library search
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 1 }
+        - in: query
+          name: artistCount
+          schema: { type: integer, default: 10 }
+        - in: query
+          name: albumCount
+          schema: { type: integer, default: 10 }
+        - in: query
+          name: songCount
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Redacted search hits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LibrarySearchResult"
+
+  /rest/ext/party/sessions/{id}/library/album/{albumId}:
+    get:
+      summary: Host-mediated album detail + tracks
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: path
+          name: albumId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Redacted album
+        "404":
+          description: Unknown or unauthorized for host library
+
+components:
+  securitySchemes:
+    subsonicAuth:
+      type: apiKey
+      in: query
+      name: u
+      description: Plus t+s or p, v, c per Subsonic
+    memberToken:
+      type: http
+      scheme: bearer
+      bearerFormat: memberToken
+  parameters:
+    SessionId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    CreateSessionResponse:
+      type: object
+      required: [session, joinCode, memberToken, spaUrl, eventsUrl]
+      properties:
+        session: { $ref: "#/components/schemas/SessionDocument" }
+        joinCode: { type: string }
+        memberToken: { type: string }
+        spaUrl: { type: string, format: uri }
+        eventsUrl: { type: string, format: uri }
+    JoinResponse:
+      type: object
+      required: [session, memberToken, eventsUrl]
+      properties:
+        session: { $ref: "#/components/schemas/SessionDocument" }
+        memberToken: { type: string }
+        eventsUrl: { type: string, format: uri }
+    SessionDocument:
+      type: object
+      description: See §5.2 SessionDocument
+    QueueOp:
+      type: object
+      required: [op, expectedRevision]
+      properties:
+        op: { type: string, enum: [add, remove, move] }
+        trackId: { type: string }
+        entryId: { type: string }
+        band: { type: string, enum: [CONTEXT, PRIORITY, LATE] }
+        toIndex: { type: integer }
+        expectedRevision: { type: integer, format: int64 }
+        clientTag: { type: string }
+    TransportOp:
+      type: object
+      required: [op, expectedRevision]
+      properties:
+        op: { type: string, enum: [play, pause, skip, previous, seek] }
+        positionMs: { type: integer, format: int64 }
+        expectedRevision: { type: integer, format: int64 }
+        clientTag: { type: string }
+    LibrarySearchResult:
+      type: object
+      properties:
+        artists:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+        albums:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              artist: { type: string }
+              coverId: { type: string }
+        songs:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              artist: { type: string }
+              album: { type: string }
+              coverId: { type: string }
+              duration: { type: integer }
+```
+
+### 6.5 Mapping from Local Party §7
 
 | §7 (`ftpmusic-jam`) | Sidecar (`party`) |
 |---------------------|-------------------|
@@ -282,26 +653,57 @@ Sidecar stores **intent** only. Host FTP Music registered as `playbackNode`:
 
 ---
 
-## 7. WebSocket protocol
+## 7. Push protocol (SSE v1; WS optional)
 
-Aligned with Local Party §5.2; server is always SoT (not phone host Dual).
+Aligned with Local Party §5.2 and ADR-0169. Server (sidecar KV) is always
+control SoT; phone Dual is playback projection only.
+
+### 7.1 SSE (locked for v1)
 
 ```text
-// server → client
+GET /rest/ext/party/sessions/{id}/events?memberToken=…&role=member|playbackNode
+Accept: text/event-stream
+Cache-Control: no-cache
+Connection: keep-alive
+
+event: welcome
+data: {"protocolVersion":1,"revision":…,"session":{…}}
+
+event: delta
+data: {"revision":…,"changes":[…],"clientTag":"…"}
+
+event: heartbeat
+data: {"ts":"…"}
+
+event: ended
+data: {"reason":"host_ended|idle_ttl|error"}
+```
+
+- Reconnect: clients use `Last-Event-ID` = last seen revision when supported;
+  otherwise `GET …/sessions/{id}` snapshot then resubscribe.
+- Heartbeat every ~15s so mobile/proxies keep the stream open.
+- `role=playbackNode` may include transport intents the member role already
+  sees; same CAS document — filtering is optional.
+
+### 7.2 WebSocket (Phase-2 optional)
+
+```text
+// server → client (same JSON shapes as SSE data payloads)
 Welcome { protocolVersion: 1, revision, sessionId, permissions, members[], queue[], transport, playlistId? }
 Delta   { revision, changes[], clientTag? }
 Reject  { reason, clientTag?, snapshot? }
 Heartbeat
 
-// client → server (optional; REST preferred for mutations so CAS stays one path)
-// v1: WS is push-only; clients mutate via REST. Keeps one atomic pipeline.
+// client → server
+// v1/v2: mutations stay REST-only. WS/SSE are push-only.
 Resync  { }  // server replies Welcome
 ```
 
-**v1 decision (locked):** mutations **REST-only**; WS **push-only**. Avoids dual
-writers and matches “atomic interaction” through one CAS entrypoint.
+**v1 decision (locked):** mutations **REST-only**; push via **SSE**. Avoids dual
+writers and matches “atomic interaction” through one CAS entrypoint. WS may
+mirror SSE later for clients that prefer it.
 
-Latency targets (LAN/same DC): REST mutate → WS Delta **&lt; 100 ms** typical;
+Latency targets (LAN/same DC): REST mutate → SSE `delta` **&lt; 100 ms** typical;
 cross-internet depends on ND/gateway RTT.
 
 ---
@@ -340,13 +742,16 @@ working via pass-through.
 
 | Role | App behavior |
 |------|----------------|
-| Host / playback node | Create session; register playback-node; apply transport+queue to Dual via serial mutator; Cast fence |
-| Guest | Join; Search → Add via party queue API; mirror queue UI from snapshot/WS; **local player locked** in guest mode |
+| Host / playback node | Create session; register playback-node; **SSE listen**; apply transport+queue to Dual via serial mutator; Cast fence; share SPA link |
+| Host / guest (browser) | Open `/party/{joinCode}`; control via SPA (ADR-0169 web-for-all) |
+| Guest (legacy native) | Optional later; v1 assumes web control surface |
 
 ### 9.4 Offline / no gateway
 
 Fall back to Local Party mesh design (phone WS) only if product still wants
 LAN-only parties without sidecar — mutex: never two SoTs for one logical party.
+Phone-hosted SPA is **not** the default shareable-link path (process death /
+WAN / TLS).
 
 ---
 
@@ -381,7 +786,9 @@ ftpmusic-session/
   internal/auth/
   internal/party/
   internal/kv/
-  internal/ws/
+  internal/sse/
+  internal/ws/          # Phase-2 optional
+  web/party/            # SPA static assets
   api/openapi.yaml
 ```
 
@@ -391,13 +798,13 @@ ftpmusic-session/
 
 When #5045 (or equivalent) ships:
 
-1. Keep **`/rest/ext/party`** paths identical.
-2. Move CAS document store to plugin KVStore; WS may remain sidecar **or**
-   poll-only if plugin cannot host inbound WS — prefer keep thin WS sidecar
-   longer rather than degrade to poll.
-3. FTP Music: same feature detect; ops remove proxy pass-through only if ND
-   serves both library and ext routes on one port.
-4. Contract version field in `health` / `Welcome.protocolVersion` for breaking
+1. Keep **`/rest/ext/party`** paths identical (ADR-0169).
+2. Move CAS document store to plugin KVStore; **SSE (and SPA static hosting)**
+   may remain on a thin edge process if the plugin cannot host inbound streams
+   or HTML — prefer keep edge push rather than degrade to poll.
+3. FTP Music / Web Jam SPA: same feature detect; ops remove proxy pass-through
+   only if ND serves both library and ext routes on one port.
+4. Contract version field in `health` / `welcome.protocolVersion` for breaking
    changes.
 
 ---
@@ -456,9 +863,11 @@ Phone-mesh Dual+WS SoT remains valid **only** when `health` is unavailable.
 
 ## 15. Exit criteria for a future implement pass
 
-- [ ] Product reopens Local Party / server party scope
-- [ ] ADR: sidecar primary control SoT + `/rest/ext/party` contract freeze
-- [ ] Gateway MVP: pass-through stream test + party CAS + WS Delta
-- [ ] FTP Music: health detect + host/guest party client
-- [ ] Two-device test through gateway; Cast-in-party skip on playback node
+- [x] ADR-0169 + [`specs/web-jam-control-page-spec.md`](../specs/web-jam-control-page-spec.md) design lock
+- [ ] Product reopens Local Party / Web Jam scope (not Blend)
+- [ ] Gateway MVP: pass-through stream test + party CAS + **SSE** delta
+- [ ] SPA at `/party/{joinCode}`: search, queue, transport (mobile-first)
+- [ ] FTP Music: health detect + playback-node SSE client + share link
+- [ ] Two browsers + one Android node; Cast-in-party skip on playback node
+- [ ] Host-mediated library search without guest ND login
 - [ ] Phase-5 style audit on the implementation diff

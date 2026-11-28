@@ -4,7 +4,12 @@ Status: Exploration / design (Collab · Jam · Blend still **product OOS** in
 [`PLAYLIST_MANAGEMENT_BEHAVIOR_REPORT.md`](PLAYLIST_MANAGEMENT_BEHAVIOR_REPORT.md)
 until explicitly reopened)  
 Date: 2026-11-12  
-Related: ADR-0010, ADR-0015, ADR-0067, ADR-0076, ADR-0111, ADR-0153,
+**Pivot (2026-11-28):** preferred shareable-link UX is the **Web Jam SPA**
+(all users on one temporary page; Android = playback node; SSE+REST) —
+see ADR-0169, [`specs/web-jam-control-page-spec.md`](../specs/web-jam-control-page-spec.md),
+[`web-jam-control-page-wireframe.md`](web-jam-control-page-wireframe.md). Mesh-first
+native guests remain a LAN fallback when sidecar `health` is absent.
+Related: ADR-0010, ADR-0015, ADR-0067, ADR-0076, ADR-0111, ADR-0153, ADR-0169,
 [`PlayRestrictedPermissions.kt`](../compose/app/src/main/java/com/lucasdss/ftpmusic/app/PlayRestrictedPermissions.kt),
 Navidrome plugins (v0.60+), draft [HTTPEndpoint #5045](https://github.com/navidrome/navidrome/pull/5045),
 collab playlists draft [#5460](https://github.com/navidrome/navidrome/pull/5460)

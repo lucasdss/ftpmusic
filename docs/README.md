@@ -4,6 +4,9 @@
 - [Behavior map](BEHAVIOR-MAP.md) — high-level screen and data-flow map.
 - [Navidrome API capabilities](NAVIDROME-API-CAPABILITIES.md) — Subsonic/OpenSubsonic
   endpoints relevant to this client.
+- [Web Jam control page](web-jam-control-page-wireframe.md) — temporary SPA wireframe;
+  spec in [`specs/web-jam-control-page-spec.md`](../specs/web-jam-control-page-spec.md);
+  sidecar contract in [NAVIDROME_SESSION_SIDECAR.md](NAVIDROME_SESSION_SIDECAR.md).
 - [Privacy policy](privacy.html) — pointer to the canonical policy.
 
 The domain glossary lives at [CONTEXT.md](../CONTEXT.md).
