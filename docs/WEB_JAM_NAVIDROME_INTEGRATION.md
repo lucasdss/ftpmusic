@@ -1,0 +1,322 @@
+# Web Jam SPA + Navidrome integration
+
+Operator runbook for deploying **`ftpmusic-session`** in front of Navidrome so
+the Web Jam SPA (`/party/{joinCode}`) and FTP Music share one gateway.
+
+Design contract: [ADR-0169](adr/0169-web-jam-sidecar-control-plane.md),
+[Navidrome session sidecar](NAVIDROME_SESSION_SIDECAR.md),
+[Web Jam spec](../specs/web-jam-control-page-spec.md).
+OpenAPI: [`ftpmusic-session/api/openapi.yaml`](../ftpmusic-session/api/openapi.yaml).
+Module README: [`ftpmusic-session/README.md`](../ftpmusic-session/README.md).
+
+## 1. Overview and topology
+
+Two processes:
+
+| Process | Role |
+|---------|------|
+| **Navidrome** | Library source of truth (scan, stream, Subsonic `/rest/*`) |
+| **ftpmusic-session** | Public gateway: Subsonic pass-through, party CAS, SSE, static SPA |
+
+Clients (FTP Music and browsers) talk **only** to the gateway. Navidrome stays
+on an internal network. Do not publish raw Navidrome as the app’s server URL if
+you want Web Jam.
+
+```mermaid
+flowchart LR
+  spa[BrowserSPA]
+  app[FTPMusicPlaybackNode]
+  gw[ftpmusicSession]
+  nd[Navidrome]
+  kv[(SQLiteSessionKV)]
+  spa -->|"GET /party/{joinCode}"| gw
+  spa -->|"REST + SSE /rest/ext/party"| gw
+  app -->|"/rest/* pass-through"| gw
+  app -->|"/rest/ext/party/*"| gw
+  gw -->|"proxy /rest/*"| nd
+  gw --> kv
+```
+
+| Public path | Owner | Behavior |
+|-------------|--------|----------|
+| `/rest/*` except `/rest/ext/party/*` | Gateway → Navidrome | Streaming-safe reverse proxy (XML/JSON, Range) |
+| `/rest/ext/party/*` | Gateway | Session SoT, queue/transport CAS, library proxy, SSE |
+| `/party/{joinCode}` and `/party/assets/*` | Gateway | Web Jam SPA |
+| `/healthz` | Gateway | Process liveness |
+| Navidrome web UI (`/app`) | Prefer **direct/internal** to ND | Do not couple admin UI to the public gateway |
+
+## 2. Prerequisites
+
+- A Navidrome instance with at least one user that can authenticate via
+  Subsonic (`u` plus `t`+`s`, or `p`; plus `v` and `c`).
+- **Docker** (recommended) **or** Go 1.22+ and Node 20+ for a local binary + SPA
+  build.
+- A music library mount for Navidrome (`MUSIC_DIR` in Compose).
+- Production: a TLS terminator in front of the gateway. Shareable guest links
+  and `Secure` membership cookies assume HTTPS.
+
+## 3. Recommended deployment (Docker Compose)
+
+Canonical files:
+
+- [`ftpmusic-session/deploy/docker-compose.yml`](../ftpmusic-session/deploy/docker-compose.yml)
+- [`ftpmusic-session/deploy/Dockerfile`](../ftpmusic-session/deploy/Dockerfile)
+- [`ftpmusic-session/.env.example`](../ftpmusic-session/.env.example)
+
+### 3.1 Layout rules
+
+1. **Do not publish Navidrome’s port** to the host. Only the gateway is public.
+2. Publish the gateway as `4533:8080` for a Subsonic-shaped URL, or put
+   Caddy/nginx on **443** in front of the gateway.
+3. Set `PUBLIC_BASE_URL` to the URL clients actually use (scheme + host +
+   optional port). Create/join responses embed this in `spaUrl` and `eventsUrl`.
+
+### 3.2 Environment
+
+| Variable | Purpose | Typical value |
+|----------|---------|----------------|
+| `ND_BASE_URL` | Upstream Navidrome | `http://navidrome:4533` (Compose) |
+| `PUBLIC_BASE_URL` | Absolute URLs in API responses | `https://music.example.com` |
+| `KV_PATH` | SQLite party SoT | `/data/session.db` |
+| `STATIC_DIR` | Built SPA | `/app/web/party/dist` |
+| `PARTY_IDLE_TTL` | Idle session GC | `4h` |
+| `LISTEN_ADDR` | Gateway bind | `:8080` |
+| `SEARCH_RATE_PER_MIN` | Per-member search cap | `30` |
+| `NODE_LEASE_TTL` | Playback-node “online” window | `45s` |
+
+### 3.3 Start the stack
+
+From `ftpmusic-session/`:
+
+```bash
+export MUSIC_DIR=/path/to/music
+export PUBLIC_BASE_URL=https://music.example.com
+docker compose -f deploy/docker-compose.yml up --build
+```
+
+Local HTTP (no TLS) for development:
+
+```bash
+export PUBLIC_BASE_URL=http://127.0.0.1:4533
+docker compose -f deploy/docker-compose.yml up --build
+```
+
+Gateway listens on host **4533**. Point FTP Music at
+`http://127.0.0.1:4533` (or your HTTPS hostname), not at Navidrome.
+
+### 3.4 TLS in front of the gateway
+
+Terminate TLS at Caddy or nginx. Forward `X-Forwarded-Proto: https` so the
+gateway sets the `memberToken` cookie as **Secure**.
+
+**Caddy** (gateway on `127.0.0.1:4533`):
+
+```caddy
+music.example.com {
+  reverse_proxy 127.0.0.1:4533
+}
+```
+
+**nginx**:
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name music.example.com;
+  # ssl_certificate / ssl_certificate_key ...
+
+  location / {
+    proxy_pass http://127.0.0.1:4533;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;          # streams + SSE
+    proxy_read_timeout 3600s;     # SSE keep-alive
+  }
+}
+```
+
+Set `PUBLIC_BASE_URL=https://music.example.com`.
+
+### 3.5 Local binary (no Docker)
+
+```bash
+cd ftpmusic-session
+cp .env.example .env
+# Set ND_BASE_URL to your existing Navidrome (e.g. http://127.0.0.1:4533)
+# If ND already uses 4533, run the gateway on 8080 and set PUBLIC_BASE_URL accordingly.
+make build
+make run
+```
+
+Ensure Navidrome is reachable at `ND_BASE_URL` and that you are not publishing
+two competing public `/rest` endpoints.
+
+## 4. Pointing FTP Music at the gateway
+
+1. In FTP Music server settings, set the **server URL** to the **gateway**
+   (`https://music.example.com` or `http://127.0.0.1:4533`).
+2. Use the same Navidrome username and Subsonic password/token as before.
+3. On login / server save, probe:
+
+   ```http
+   GET {baseUrl}/rest/ext/party/health
+   ```
+
+   Success:
+
+   ```json
+   { "ok": true, "version": "1", "ndReachable": true, "push": "sse" }
+   ```
+
+4. If this returns **404**, you are talking to stock Navidrome: Web Jam is
+   unavailable. Library streaming still works only if that URL is actually ND.
+5. All existing Subsonic calls (`ping`, `search3`, `stream`, playlists, …)
+   continue through the pass-through proxy. Song/album IDs are not rewritten.
+
+## 5. SPA guest link flow
+
+Guests need **no** Navidrome account. They join with `joinCode` and an optional
+PIN, then receive an HttpOnly `memberToken` cookie.
+
+```text
+Host (ND user)
+  POST /rest/ext/party/sessions          → joinCode, spaUrl, memberToken, memberId
+  POST …/playback-node                   → ND Subsonic query auth + host memberToken
+  GET  …/events?role=playbackNode        → SSE (cookie or memberToken)
+
+Guest browser
+  GET  /party/{joinCode}                 → SPA shell
+  GET  /rest/ext/party/resolve?code=     → sessionId, pinRequired, spaUrl
+  POST …/sessions/{id}/join              → memberToken cookie
+  GET  …/events?role=member              → SSE with credentials: include
+  REST queue / transport / library/search
+```
+
+### 5.1 Create a party (host)
+
+Replace `USER`, `TOKEN`, `SALT` with Subsonic credentials. Gateway at
+`http://127.0.0.1:4533`:
+
+```bash
+curl -sS -X POST \
+  'http://127.0.0.1:4533/rest/ext/party/sessions?u=USER&t=TOKEN&s=SALT&v=1.16.1&c=ftpmusic' \
+  -H 'content-type: application/json' \
+  -d '{"displayName":"Host","pin":"1234","seedTrackIds":[]}'
+```
+
+Response includes `joinCode`, `spaUrl` (share this), `memberToken`, `memberId`,
+`eventsUrl`, and `session`.
+
+Without a PIN, omit `"pin"` or send `""`.
+
+### 5.2 Resolve and join (guest)
+
+```bash
+curl -sS 'http://127.0.0.1:4533/rest/ext/party/resolve?code=JOINCODE'
+# { "sessionId":"…", "spaUrl":"…", "eventsUrl":"…", "pinRequired": true }
+
+curl -sS -c cookies.txt -X POST \
+  "http://127.0.0.1:4533/rest/ext/party/sessions/SESSION_ID/join" \
+  -H 'content-type: application/json' \
+  -d '{"joinCode":"JOINCODE","pin":"1234","displayName":"Ada"}'
+```
+
+The SPA at `{PUBLIC_BASE_URL}/party/{joinCode}` does this automatically: it
+reads `pinRequired` from resolve, shows the PIN field before join, then uses
+the `memberToken` cookie for REST and SSE (`credentials: include`). The SSE URL
+does **not** put the token in the query string.
+
+### 5.3 Playback-node register (host phone)
+
+`POST /rest/ext/party/sessions/{id}/playback-node` requires **both**:
+
+1. Host `memberToken` (`Authorization: Bearer …` or cookie)
+2. Valid Navidrome Subsonic query params (`u`, `t`+`s` or `p`, `v`, `c`) whose
+   username matches `session.hostUser`
+
+Heartbeat (`POST …/playback-node/heartbeat`) uses the host member token only
+**after** a lease exists; registering first is required.
+
+## 6. Android / playback-node integration checklist
+
+Request bodies: [`ftpmusic-session/api/openapi.yaml`](../ftpmusic-session/api/openapi.yaml).
+
+1. Probe `GET /rest/ext/party/health`. Cache availability on the server config.
+2. **Start party:** `POST /rest/ext/party/sessions` with host Subsonic auth;
+   optional `seedTrackIds`, `pin`, `idleTtlSeconds`.
+3. **Register lease:** `POST …/playback-node` with `{ "deviceId": "…" }` plus
+   ND auth + host member token.
+4. **Subscribe:** `GET …/events?role=playbackNode` (SSE). Apply `delta` /
+   `welcome` snapshots to Dual / ExoPlayer / Cast. Guests never become Cast
+   senders.
+5. **Heartbeat:** `POST …/playback-node/heartbeat` with position / transport
+   projection **after** the lease exists (`409`/`conflict` if registered late).
+6. **While the party is live:** treat sidecar CAS as control SoT. Block native
+   queue edits or forward them through `/queue` (no Dual split-brain).
+7. **Share** `spaUrl` with guests. **End:** `DELETE …/sessions/{id}` (host).
+8. Process death: re-register playback-node, resubscribe SSE, recover from
+   session snapshot (not a Navidrome playlist).
+
+v1 audio is **host-only** (phone / Cast / BT). Guest browsers are control +
+browse only.
+
+## 7. Security and exposure model
+
+Guest ACL is **link secrecy + optional PIN + idle TTL + rate limits**, not
+Navidrome accounts.
+
+- Anyone with the live `/party/{joinCode}` link can browse the **proxied host
+  library** for the session lifetime (host-mediated `search3` / album / song).
+- Default idle TTL is **4 hours**; expired sessions drop codes, tokens, and
+  library proxy.
+- Search is rate-limited per member (`SEARCH_RATE_PER_MIN`).
+- Membership token: HttpOnly cookie, `SameSite=Lax`, `Secure` when the request
+  is TLS or `X-Forwarded-Proto: https`. Do not put tokens in URLs.
+- Host create and playback-node **register** still require Navidrome Subsonic
+  credentials; guests never receive host passwords.
+- Keep Navidrome’s **admin UI** off the public gateway vhost when possible
+  (internal URL or a separate hostname).
+
+## 8. Verification / smoke test
+
+- [ ] `GET {gateway}/healthz` → `{ "ok": true }`
+- [ ] `GET {gateway}/rest/ext/party/health` → `ok: true`, `ndReachable: true`,
+      `push: "sse"`
+- [ ] Pass-through: `GET {gateway}/rest/ping.view?u=…&t=…&s=…&v=1.16.1&c=ftpmusic&f=json`
+- [ ] Create session (host Subsonic auth); copy `spaUrl`
+- [ ] Open SPA; if `pinRequired`, PIN field is visible **before** join
+- [ ] Guest join without an ND account; search library; add / play-next
+- [ ] Transport play / pause / skip (node online); host-offline banner when
+      lease is stale
+- [ ] SSE EventSource URL has `role=` only — **no** `memberToken=` query param
+- [ ] Queue remove of the current track leaves transport on a live entry or
+      stopped
+- [ ] Queue move up/down works when reorder is permitted
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|----------------|-----|
+| `ndReachable: false` | Wrong `ND_BASE_URL`, ND down, Docker DNS | Point at `http://navidrome:4533` on the Compose network; check ND logs |
+| Health 404 | App still aimed at raw Navidrome | Change FTP Music server URL to the gateway |
+| SPA HTML but blank/broken JS/CSS | Missing `web/party/dist` or wrong `STATIC_DIR` | `make spa` / image build; `STATIC_DIR=/app/web/party/dist` |
+| `spaUrl` uses localhost in production | `PUBLIC_BASE_URL` not the public origin | Set `https://music.example.com` |
+| Join/SSE 401 after HTTPS proxy | Cookie not `Secure` / proto not forwarded | Send `X-Forwarded-Proto: https`; use HTTPS `PUBLIC_BASE_URL` |
+| Playback-node 401 | Missing ND `u`/`t`/`s` (or `p`) on register | Add Subsonic query auth; username must match `hostUser` |
+| Playback-node 403 | Guest token or ND user ≠ host | Use host member token + host ND user |
+| Heartbeat 409 | No lease yet | `POST …/playback-node` first |
+| PIN join fails / no PIN field | Stale SPA or wrong code | Confirm resolve `pinRequired`; rebuild SPA; check join body `pin` |
+| Streams stall / no Range | Buffering proxy | Disable proxy buffering; long read timeout for `stream` and SSE |
+| Party vanished after idle | TTL GC | Recreate session; raise `PARTY_IDLE_TTL` if needed |
+
+## 10. Related docs
+
+- [ADR-0169: Web Jam control plane](adr/0169-web-jam-sidecar-control-plane.md)
+- [Navidrome session sidecar (architecture)](NAVIDROME_SESSION_SIDECAR.md)
+- [Web Jam control page spec](../specs/web-jam-control-page-spec.md)
+- [SPA wireframe](web-jam-control-page-wireframe.md)
+- [OpenAPI](../ftpmusic-session/api/openapi.yaml)
+- [ftpmusic-session README](../ftpmusic-session/README.md)
+- [Navidrome API capabilities](NAVIDROME-API-CAPABILITIES.md)

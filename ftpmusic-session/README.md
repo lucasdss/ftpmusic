@@ -8,6 +8,9 @@ Design lock: [ADR-0169](../docs/adr/0169-web-jam-sidecar-control-plane.md),
 [Web Jam spec](../specs/web-jam-control-page-spec.md),
 [sidecar doc](../docs/NAVIDROME_SESSION_SIDECAR.md).
 
+**Full integration guide (deploy with Navidrome, guest links, TLS, smoke tests):**
+[docs/WEB_JAM_NAVIDROME_INTEGRATION.md](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md).
+
 ## What it does
 
 | Path | Behavior |
@@ -58,7 +61,8 @@ docker compose -f deploy/docker-compose.yml up --build
 ```
 
 Publishes the gateway on host port **4533**. Point FTP Music’s server URL at
-the gateway (not raw Navidrome).
+the gateway (not raw Navidrome). Step-by-step Compose, TLS, and FTP Music
+setup: [WEB_JAM_NAVIDROME_INTEGRATION.md](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md).
 
 ## FTP Music integration notes
 
