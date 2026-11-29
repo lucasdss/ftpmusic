@@ -251,6 +251,9 @@ dependencies {
     // Reorderable list
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
+    // Party invite QR (encode only)
+    implementation("com.google.zxing:core:3.5.3")
+
     // Testing
     testImplementation("junit:junit:4.13.2")
 

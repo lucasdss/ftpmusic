@@ -163,11 +163,13 @@ fun PlayerBar(
     defaultQueuePlaylistName: String = "Queue",
     partyAvailable: Boolean = false,
     partyActive: Boolean = false,
+    partyStarting: Boolean = false,
     partyJoinCode: String? = null,
     onStartParty: () -> Unit = {},
     onEndParty: () -> Unit = {},
     onCopyPartyLink: () -> Unit = {},
     onSharePartyLink: () -> Unit = {},
+    onOpenPartyInvite: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     with(state) {
@@ -269,11 +271,15 @@ fun PlayerBar(
                             onArtistClick = onArtistClick,
                             onAlbumClick = onAlbumClick,
                             onSleepTimer = onSleepTimer,
+                            partyAvailable = partyAvailable,
                             partyActive = partyActive,
+                            partyStarting = partyStarting,
                             partyJoinCode = partyJoinCode,
+                            onStartParty = onStartParty,
                             onCopyPartyLink = onCopyPartyLink,
                             onSharePartyLink = onSharePartyLink,
                             onEndParty = onEndParty,
+                            onOpenPartyInvite = onOpenPartyInvite,
                         )
                         Spacer(Modifier.height(spacingXS()))
 
@@ -598,18 +604,47 @@ private fun PlayerFullHeader(
     onArtistClick: () -> Unit,
     onAlbumClick: () -> Unit,
     onSleepTimer: () -> Unit = {},
+    partyAvailable: Boolean = false,
     partyActive: Boolean = false,
+    partyStarting: Boolean = false,
     partyJoinCode: String? = null,
+    onStartParty: () -> Unit = {},
     onCopyPartyLink: () -> Unit = {},
     onSharePartyLink: () -> Unit = {},
     onEndParty: () -> Unit = {},
+    onOpenPartyInvite: () -> Unit = {},
 ) {
     with(state) {
+        if (partyStarting) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(BrandPurple.copy(alpha = 0.10f))
+                    .padding(horizontal = spacingXL(), vertical = spacingS())
+                    .testTag("party_starting_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(adp(14f)),
+                    strokeWidth = 2.dp,
+                    color = BrandPurple,
+                )
+                Spacer(Modifier.width(spacingS()))
+                FittingText(
+                    text = stringResource(R.string.player_party_starting),
+                    color = BrandPurple,
+                    fontSize = textLabelS(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
         if (partyActive) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(BrandPurple.copy(alpha = 0.14f))
                     .padding(horizontal = spacingXL(), vertical = spacingS())
+                    .clickable { onOpenPartyInvite() }
                     .testTag("party_live_banner"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -822,6 +857,39 @@ private fun PlayerFullHeader(
                     tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.7f),
                     modifier = Modifier.size(iconSmall()),
                 )
+            }
+            if (partyAvailable || partyActive || partyStarting) {
+                Box(
+                    Modifier.size(adp(48f))
+                        .clip(CircleShape)
+                        .clickable(enabled = !partyStarting) {
+                            when {
+                                partyActive -> onOpenPartyInvite()
+                                else -> onStartParty()
+                            }
+                        }
+                        .testTag(if (partyActive) "party_np_invite" else "party_np_start"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (partyStarting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(adp(18f)),
+                            strokeWidth = 2.dp,
+                            color = BrandPurple,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.Groups,
+                            if (partyActive) {
+                                stringResource(R.string.player_party_invite_title)
+                            } else {
+                                stringResource(R.string.player_party_start)
+                            },
+                            tint = if (partyActive) BrandPurple else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(iconSmall()),
+                        )
+                    }
+                }
             }
             CastButton()
         }

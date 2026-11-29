@@ -61,6 +61,9 @@ class PartyApiClient @Inject constructor(
     fun createSession(
         displayName: String = "Host",
         seedTrackIds: List<String> = emptyList(),
+        seedStartIndex: Int = 0,
+        seedPositionMs: Long = 0L,
+        seedPlaying: Boolean = false,
     ): PartyCreateResult {
         val base = baseUrl()
         require(base.isNotBlank()) { "server not configured" }
@@ -69,6 +72,9 @@ class PartyApiClient @Inject constructor(
             .apply {
                 if (seedTrackIds.isNotEmpty()) {
                     put("seedTrackIds", org.json.JSONArray(seedTrackIds))
+                    put("seedStartIndex", seedStartIndex.coerceAtLeast(0))
+                    put("seedPositionMs", seedPositionMs.coerceAtLeast(0L))
+                    put("seedPlaying", seedPlaying)
                 }
             }
             .toString()

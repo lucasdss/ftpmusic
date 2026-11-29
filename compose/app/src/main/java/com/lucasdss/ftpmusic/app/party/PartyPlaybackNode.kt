@@ -142,14 +142,32 @@ class PartyPlaybackNode @Inject constructor(
 
         withContext(Dispatchers.Main) {
             fence.runAsNode {
-                if (queueChanged) {
+                val dualIds = playbackManager.currentQueueMediaIdList()
+                val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
+                    queueChanged = queueChanged,
+                    dualTrackIds = dualIds,
+                    sessionTrackIds = intent.trackIds,
+                )
+                if (queueChanged && !skipQueueRebuild) {
                     applyQueue(intent, session)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
-                if (transportChanged || queueChanged) {
+                val needTransport = if (skipQueueRebuild) {
+                    val player = PlayerHolder.player
+                    PartyApplyPolicy.shouldApplyTransportAfterSkip(
+                        localIndex = playbackManager.currentQueueIndex(),
+                        intentStartIndex = intent.startIndex,
+                        localPlaying = player?.isPlaying,
+                        intentPlaying = intent.playing,
+                        localPositionMs = player?.currentPosition,
+                        intentPositionMs = intent.positionMs,
+                    )
+                } else {
+                    transportChanged || queueChanged
+                }
+                if (needTransport) {
                     applyTransport(intent)
-                    // Transport-only: no long adopt suppress (avoids blocking legitimate sync).
-                    if (!queueChanged) {
+                    if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
                     }
                 }

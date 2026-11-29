@@ -144,8 +144,20 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 		})
 	}
 	if len(doc.Queue) > 0 {
-		doc.Transport.TrackID = doc.Queue[0].TrackID
-		doc.Transport.EntryID = doc.Queue[0].EntryID
+		idx := req.SeedStartIndex
+		if idx < 0 || idx >= len(doc.Queue) {
+			idx = 0
+		}
+		doc.Transport.TrackID = doc.Queue[idx].TrackID
+		doc.Transport.EntryID = doc.Queue[idx].EntryID
+		if req.SeedPositionMs > 0 {
+			doc.Transport.PositionMs = req.SeedPositionMs
+		}
+		if req.SeedPlaying {
+			doc.Transport.State = TransportPlaying
+		} else {
+			doc.Transport.State = TransportPaused
+		}
 	}
 
 	if err := s.Store.PutSession(ctx, doc, pinHash, creds.ToHostCreds()); err != nil {

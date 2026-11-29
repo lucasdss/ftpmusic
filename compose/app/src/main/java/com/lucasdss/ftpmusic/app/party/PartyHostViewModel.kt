@@ -9,8 +9,10 @@ import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -25,17 +27,38 @@ class PartyHostViewModel @Inject constructor(
     val partyState: StateFlow<PartyHostState> = controller.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PartyHostState())
 
+    private val _showConfirm = MutableStateFlow(false)
+    val showConfirm: StateFlow<Boolean> = _showConfirm.asStateFlow()
+
+    private val _showInvite = MutableStateFlow(false)
+    val showInvite: StateFlow<Boolean> = _showInvite.asStateFlow()
+
     init {
         viewModelScope.launch {
             runCatching { health.probe() }
         }
     }
 
-    fun startParty(context: Context) {
+    /** User tapped Start Party — ask confirm unless already live (re-open invite). */
+    fun onStartPartyClicked() {
+        if (partyState.value.active) {
+            _showInvite.value = true
+            return
+        }
+        if (partyState.value.starting) return
+        _showConfirm.value = true
+    }
+
+    fun dismissConfirm() {
+        _showConfirm.value = false
+    }
+
+    fun confirmStartParty(context: Context) {
+        _showConfirm.value = false
         viewModelScope.launch {
             val result = controller.startParty()
             if (result.active && !result.spaUrl.isNullOrBlank()) {
-                sharePartyLink(context, result.spaUrl)
+                _showInvite.value = true
             } else if (!result.error.isNullOrBlank()) {
                 android.widget.Toast.makeText(
                     context,
@@ -46,7 +69,18 @@ class PartyHostViewModel @Inject constructor(
         }
     }
 
+    fun dismissInvite() {
+        _showInvite.value = false
+    }
+
+    fun openInvite() {
+        if (partyState.value.active) {
+            _showInvite.value = true
+        }
+    }
+
     fun endParty(context: Context) {
+        _showInvite.value = false
         viewModelScope.launch {
             controller.endParty()
             android.widget.Toast.makeText(

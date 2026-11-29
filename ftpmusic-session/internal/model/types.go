@@ -101,10 +101,14 @@ type HostCreds struct {
 
 // CreateSessionRequest is the body for POST /sessions.
 type CreateSessionRequest struct {
-	SeedTrackIDs   []string `json:"seedTrackIds"`
-	Pin            string   `json:"pin"`
-	IdleTTLSeconds int      `json:"idleTtlSeconds"`
-	DisplayName    string   `json:"displayName"`
+	SeedTrackIDs []string `json:"seedTrackIds"`
+	// SeedStartIndex is the Dual playhead index within SeedTrackIDs (default 0).
+	SeedStartIndex int    `json:"seedStartIndex"`
+	SeedPositionMs int64  `json:"seedPositionMs"`
+	SeedPlaying    bool   `json:"seedPlaying"`
+	Pin            string `json:"pin"`
+	IdleTTLSeconds int    `json:"idleTtlSeconds"`
+	DisplayName    string `json:"displayName"`
 }
 
 // JoinRequest is the body for POST /sessions/{id}/join.

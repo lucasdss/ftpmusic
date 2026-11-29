@@ -81,13 +81,13 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 
 ### Host UI + seed-on-start
 
-- PlayerBar (Now Playing + queue sheet): Start Party when health OK; Party live
-  banner + Copy/Share/End when active. Share URL is absolute (`DynamicBaseUrl` +
-  `/party/{joinCode}`).
-- `createSession` body includes `seedTrackIds` from Dual `getMerged()` media IDs.
-  Empty Dual → empty session; SPA may add later.
-- Guests already see mutual queue CAS via SSE without Android; live progress /
-  phone audio require the playback node.
+- Now Playing (primary) + queue sheet: Start Party when health OK → **confirm** →
+  Starting (no QR) → create/seed/seat/node → **Invite sheet with QR** only when Ready.
+- `createSession` includes Dual `seedTrackIds` + `seedStartIndex` / `seedPositionMs` /
+  `seedPlaying` so transport matches the phone playhead (mid-queue safe).
+- Welcome apply skips Dual rebuild when ordered track IDs already match (no yank).
+- Absolute SPA URL (`DynamicBaseUrl` + `/party/{joinCode}`). Empty Dual → empty
+  session OK. Live progress / phone audio require the playback node.
 
 ### SPA → Android action matrix
 

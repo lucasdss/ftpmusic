@@ -115,6 +115,13 @@ hooks → edge cases.**
 
 **Spotify:** Premium starts Jam on current device/speaker.
 
+**FTP Music (Web Jam — shipped begin flow):** Now Playing Groups + queue sheet →
+confirm “Start Party Mode?” → Starting (no QR) → `createSession` with Dual
+`seedTrackIds` + playhead (`seedStartIndex` / `seedPositionMs` / `seedPlaying`) →
+register playback node + SSE → Invite sheet (QR + absolute link). Welcome skips
+Dual rebuild when track IDs already match (mid-track safe). End clears party
+playback.
+
 **FTP Music:** Any logged-in user with library access can host (no Premium
 analogue). Entry points: Now Playing / Cast picker row / Queue sheet action
 “Start Party”.

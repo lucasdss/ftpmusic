@@ -144,6 +144,8 @@ fun FtpmusicNavHost() {
     )
     val partyAvailable by partyHostViewModel.partyAvailable.collectAsStateWithLifecycle()
     val partyHostState by partyHostViewModel.partyState.collectAsStateWithLifecycle()
+    val partyShowConfirm by partyHostViewModel.showConfirm.collectAsStateWithLifecycle()
+    val partyShowInvite by partyHostViewModel.showInvite.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
@@ -1394,21 +1396,49 @@ fun FtpmusicNavHost() {
                             defaultQueuePlaylistName = playbackViewModel.defaultQueuePlaylistName(),
                             partyAvailable = partyAvailable,
                             partyActive = partyHostState.active,
+                            partyStarting = partyHostState.starting,
                             partyJoinCode = partyHostState.joinCode,
-                            onStartParty = {
-                                partyHostViewModel.startParty(appContext)
-                            },
-                            onEndParty = {
-                                partyHostViewModel.endParty(appContext)
-                            },
-                            onCopyPartyLink = {
-                                partyHostViewModel.copyPartyLink(appContext)
-                            },
-                            onSharePartyLink = {
-                                partyHostViewModel.sharePartyLink(appContext)
-                            },
+                            onStartParty = { partyHostViewModel.onStartPartyClicked() },
+                            onEndParty = { partyHostViewModel.endParty(appContext) },
+                            onCopyPartyLink = { partyHostViewModel.copyPartyLink(appContext) },
+                            onSharePartyLink = { partyHostViewModel.sharePartyLink(appContext) },
+                            onOpenPartyInvite = { partyHostViewModel.openInvite() },
                             modifier = Modifier,
                         )
+
+                        if (partyShowConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { partyHostViewModel.dismissConfirm() },
+                                title = {
+                                    Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_title))
+                                },
+                                text = {
+                                    Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_body))
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { partyHostViewModel.confirmStartParty(appContext) }) {
+                                        Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_start))
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { partyHostViewModel.dismissConfirm() }) {
+                                        Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_cancel))
+                                    }
+                                },
+                            )
+                        }
+                        if (partyShowInvite && partyHostState.active) {
+                            val inviteUrl = partyHostState.spaUrl.orEmpty()
+                            if (inviteUrl.isNotBlank()) {
+                                com.lucasdss.ftpmusic.app.ui.player.PartyInviteSheet(
+                                    spaUrl = inviteUrl,
+                                    joinCode = partyHostState.joinCode,
+                                    onCopy = { partyHostViewModel.copyPartyLink(appContext) },
+                                    onShare = { partyHostViewModel.sharePartyLink(appContext) },
+                                    onDismiss = { partyHostViewModel.dismissInvite() },
+                                )
+                            }
+                        }
 
                         if (showSaveTrackPlaylist) {
                             val pickerPlaylists by addToPlaylistVm.playlists.collectAsStateWithLifecycle()

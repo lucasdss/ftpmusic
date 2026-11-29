@@ -98,10 +98,19 @@
     <string name="player_party_start">Start Party</string>
     <string name="player_party_end">End Party</string>
     <string name="player_party_live">Party live</string>
-    <string name="player_party_copy_link">Copy party link</string>
-    <string name="player_party_share_link">Share party link</string>
+    <string name="player_party_copy_link">Copy link</string>
+    <string name="player_party_share_link">Share</string>
     <string name="player_party_share_chooser">Share Web Jam</string>
     <string name="player_party_link_copied">Party link copied</string>
     <string name="player_party_ended">Party ended</string>
     <string name="player_party_join_code">Code %1$s</string>
+    <string name="player_party_confirm_title">Start Party Mode?</string>
+    <string name="player_party_confirm_body">Your current queue becomes the party queue. Guests join with a link or QR code while this phone keeps playing.</string>
+    <string name="player_party_confirm_start">Start</string>
+    <string name="player_party_confirm_cancel">Cancel</string>
+    <string name="player_party_starting">Setting up party…</string>
+    <string name="player_party_invite_title">Invite to Party</string>
+    <string name="player_party_invite_hint">Guests open the link or scan the QR in a browser. Playback stays on this phone.</string>
+    <string name="player_party_invite_done">Done</string>
+    <string name="player_party_qr_cd">Party join QR code</string>
 </resources>
