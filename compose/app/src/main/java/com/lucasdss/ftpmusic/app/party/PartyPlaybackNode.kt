@@ -124,7 +124,10 @@ class PartyPlaybackNode @Inject constructor(
             }
             "ended" -> {
                 Log.i(TAG, "party ended remotely")
-                withContext(Dispatchers.Main) { stop() }
+                withContext(Dispatchers.Main) {
+                    fence.runAsNode { playbackManager.clearPartyPlayback() }
+                    stop()
+                }
             }
         }
     }
@@ -159,7 +162,7 @@ class PartyPlaybackNode @Inject constructor(
 
     private fun applyQueue(intent: PartyPlaybackIntent, session: PartySessionDocument) {
         if (intent.trackIds.isEmpty()) {
-            playbackManager.clearQueue()
+            playbackManager.clearPartyPlayback()
             return
         }
         val base = DynamicBaseUrl.url.trimEnd('/')

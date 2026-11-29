@@ -72,12 +72,33 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 | Step | Behavior |
 |------|----------|
 | Health | `GET /rest/ext/party/health` gates Start Party |
-| Create | `POST …/sessions` with host Subsonic auth |
+| Create | `POST …/sessions` with host Subsonic auth + Dual `seedTrackIds` (ordered merge) |
 | Register | `POST …/playback-node` with `deviceId` |
 | Listen | SSE `…/events?role=playbackNode` → apply queue/transport to Dual/Cast |
 | Heartbeat | Periodic position/state → `POST …/playback-node/heartbeat` |
 | Fence | While party active, native Dual queue mutations blocked or forwarded |
-| End | Host `DELETE …/sessions/{id}` |
+| End | Host `DELETE …/sessions/{id}` → `clearPartyPlayback` + fence off |
+
+### Host UI + seed-on-start
+
+- PlayerBar (Now Playing + queue sheet): Start Party when health OK; Party live
+  banner + Copy/Share/End when active. Share URL is absolute (`DynamicBaseUrl` +
+  `/party/{joinCode}`).
+- `createSession` body includes `seedTrackIds` from Dual `getMerged()` media IDs.
+  Empty Dual → empty session; SPA may add later.
+- Guests already see mutual queue CAS via SSE without Android; live progress /
+  phone audio require the playback node.
+
+### SPA → Android action matrix
+
+| SPA / session op | Android effect |
+|------------------|----------------|
+| `queue_add` / reorder / remove (non-empty) | `applyPartyQueue` Dual CONTEXT rewrite; Cast `ClearAndPlay(startIndex, positionMs)` |
+| Queue becomes empty | `clearPartyPlayback` (full Dual + Exo/Cast wipe; not trim-`clearQueue`) |
+| play / pause | `applyPartyTransport` play/pause; index JumpTo respects `playWhenReady` |
+| skip / next (transport entry change) | JumpTo / `playFromIndex` without Dual rebuild; seek when `\|Δ\|>2s` including target `0` |
+| seek | Same transport path; `positionMs >= 0` with 2s threshold |
+| Host End / SSE `ended` | `clearPartyPlayback` then node `stop` / fence off |
 
 ## Performance contracts (2026-11-29)
 
@@ -115,5 +136,6 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 - [x] SPA responsive IA + covers + projection apply (Vitest)
 - [x] Android playback-node client + Dual fence + health probe (unit tests)
 - [x] Perf: incremental party apply + SPA structural subscribe (unit tests)
+- [x] Host Start/End Party UI + Dual `seedTrackIds` + apply-path clear/seek-0/Cast seat
 - [x] `assembleDebug` + gateway/SPA/party tests green
 - [ ] Live ND multi-browser + phone E2E (ops smoke against deployed gateway)

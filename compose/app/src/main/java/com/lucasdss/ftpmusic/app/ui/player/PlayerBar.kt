@@ -161,6 +161,13 @@ fun PlayerBar(
     onQueueSheetOpened: () -> Unit = {},
     onDismissPlaybackError: () -> Unit = {},
     defaultQueuePlaylistName: String = "Queue",
+    partyAvailable: Boolean = false,
+    partyActive: Boolean = false,
+    partyJoinCode: String? = null,
+    onStartParty: () -> Unit = {},
+    onEndParty: () -> Unit = {},
+    onCopyPartyLink: () -> Unit = {},
+    onSharePartyLink: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     with(state) {
@@ -262,6 +269,11 @@ fun PlayerBar(
                             onArtistClick = onArtistClick,
                             onAlbumClick = onAlbumClick,
                             onSleepTimer = onSleepTimer,
+                            partyActive = partyActive,
+                            partyJoinCode = partyJoinCode,
+                            onCopyPartyLink = onCopyPartyLink,
+                            onSharePartyLink = onSharePartyLink,
+                            onEndParty = onEndParty,
                         )
                         Spacer(Modifier.height(spacingXS()))
 
@@ -335,6 +347,12 @@ fun PlayerBar(
                         onPlayHistoryTrack = onPlayHistoryTrack,
                         onRemoveFromQueueBatch = onRemoveFromQueueBatch,
                         defaultQueuePlaylistName = defaultQueuePlaylistName,
+                        partyAvailable = partyAvailable,
+                        partyActive = partyActive,
+                        onStartParty = onStartParty,
+                        onEndParty = onEndParty,
+                        onCopyPartyLink = onCopyPartyLink,
+                        onSharePartyLink = onSharePartyLink,
                     )
 
                     // ── Lyrics overlay — slides up over the player ──
@@ -572,7 +590,7 @@ private fun PlayerMiniBar(
     }
 }
 
-/** Full-mode header: cast banner + back/title/artist/album top bar + sleep timer. */
+/** Full-mode header: cast/party banners + back/title/artist/album top bar + sleep timer. */
 @Composable
 private fun PlayerFullHeader(
     state: PlayerBarState,
@@ -580,8 +598,74 @@ private fun PlayerFullHeader(
     onArtistClick: () -> Unit,
     onAlbumClick: () -> Unit,
     onSleepTimer: () -> Unit = {},
+    partyActive: Boolean = false,
+    partyJoinCode: String? = null,
+    onCopyPartyLink: () -> Unit = {},
+    onSharePartyLink: () -> Unit = {},
+    onEndParty: () -> Unit = {},
 ) {
     with(state) {
+        if (partyActive) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(BrandPurple.copy(alpha = 0.14f))
+                    .padding(horizontal = spacingXL(), vertical = spacingS())
+                    .testTag("party_live_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Groups,
+                    null,
+                    tint = BrandPurple,
+                    modifier = Modifier.size(adp(12f)),
+                )
+                Spacer(Modifier.width(spacingS()))
+                FittingText(
+                    text = if (!partyJoinCode.isNullOrBlank()) {
+                        stringResource(R.string.player_party_live) +
+                            " · " +
+                            stringResource(R.string.player_party_join_code, partyJoinCode)
+                    } else {
+                        stringResource(R.string.player_party_live)
+                    },
+                    color = BrandPurple,
+                    fontSize = textLabelS(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.Default.ContentCopy,
+                    stringResource(R.string.player_party_copy_link),
+                    tint = BrandPurple,
+                    modifier = Modifier
+                        .size(adp(28f))
+                        .clickable { onCopyPartyLink() }
+                        .padding(adp(4f))
+                        .testTag("party_banner_copy"),
+                )
+                Icon(
+                    Icons.Default.Share,
+                    stringResource(R.string.player_party_share_link),
+                    tint = BrandPurple,
+                    modifier = Modifier
+                        .size(adp(28f))
+                        .clickable { onSharePartyLink() }
+                        .padding(adp(4f))
+                        .testTag("party_banner_share"),
+                )
+                Text(
+                    stringResource(R.string.player_party_end),
+                    color = BrandPurple,
+                    fontSize = textLabelS(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable { onEndParty() }
+                        .padding(start = spacingS())
+                        .testTag("party_banner_end"),
+                )
+            }
+        }
         if (isCasting) {
             Row(
                 Modifier.fillMaxWidth()
@@ -1240,6 +1324,12 @@ private fun BoxScope.PlayerQueuePanel(
     onPlayHistoryTrack: (String) -> Unit,
     onRemoveFromQueueBatch: (Set<Int>) -> Unit,
     defaultQueuePlaylistName: String,
+    partyAvailable: Boolean = false,
+    partyActive: Boolean = false,
+    onStartParty: () -> Unit = {},
+    onEndParty: () -> Unit = {},
+    onCopyPartyLink: () -> Unit = {},
+    onSharePartyLink: () -> Unit = {},
 ) {
     with(state) {
         var selectionMode by remember { mutableStateOf(false) }
@@ -1877,6 +1967,51 @@ private fun BoxScope.PlayerQueuePanel(
                                             .clickable { onShareQueue() }
                                             .testTag("queue_sheet_share"),
                                     )
+                                    if (partyAvailable || partyActive) {
+                                        if (partyActive) {
+                                            Icon(
+                                                Icons.Default.ContentCopy,
+                                                stringResource(R.string.player_party_copy_link),
+                                                tint = BrandPurple,
+                                                modifier = Modifier
+                                                    .size(adp(48f))
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onCopyPartyLink() }
+                                                    .testTag("queue_sheet_party_copy"),
+                                            )
+                                            Icon(
+                                                Icons.Default.Share,
+                                                stringResource(R.string.player_party_share_link),
+                                                tint = BrandPurple,
+                                                modifier = Modifier
+                                                    .size(adp(48f))
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onSharePartyLink() }
+                                                    .testTag("queue_sheet_party_share"),
+                                            )
+                                            Icon(
+                                                Icons.Default.Close,
+                                                stringResource(R.string.player_party_end),
+                                                tint = BrandPurple,
+                                                modifier = Modifier
+                                                    .size(adp(48f))
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onEndParty() }
+                                                    .testTag("queue_sheet_party_end"),
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.Groups,
+                                                stringResource(R.string.player_party_start),
+                                                tint = BrandTeal,
+                                                modifier = Modifier
+                                                    .size(adp(48f))
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onStartParty() }
+                                                    .testTag("queue_sheet_party_start"),
+                                            )
+                                        }
+                                    }
                                 }
                                 Spacer(Modifier.width(spacingS()))
                                 Text(

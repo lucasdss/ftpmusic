@@ -168,12 +168,20 @@ class QueueManager @Inject constructor(private val authHelper: SubsonicAuthHelpe
         p.moveMediaItem(from, to)
     }
 
-    /** Jump playback to queue item at given index. */
-    fun playFromIndex(index: Int) {
+    /**
+     * Jump playback to queue item at [index].
+     * [playWhenReady] false seats without forcing play (Web Jam pause+skip).
+     */
+    fun playFromIndex(index: Int, playWhenReady: Boolean = true) {
         val p = player ?: return
         if (index < 0 || index >= p.mediaItemCount) return
         p.seekToDefaultPosition(index)
-        p.playWhenReady = true
+        p.playWhenReady = playWhenReady
+        if (playWhenReady) {
+            p.play()
+        } else {
+            p.pause()
+        }
     }
 
     /** Clear all items from queue and playback state. */

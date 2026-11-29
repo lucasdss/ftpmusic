@@ -57,6 +57,7 @@ import com.lucasdss.ftpmusic.app.di.LyricsCacheEntryPoint
 import com.lucasdss.ftpmusic.app.di.MetadataEntryPoint
 import com.lucasdss.ftpmusic.app.di.SubsonicCredentials
 import com.lucasdss.ftpmusic.app.di.WaveformDbEntryPoint
+import com.lucasdss.ftpmusic.app.party.PartyHostViewModel
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
@@ -138,6 +139,11 @@ fun FtpmusicNavHost() {
     val settingsViewModel: SettingsViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
     )
+    val partyHostViewModel: PartyHostViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    )
+    val partyAvailable by partyHostViewModel.partyAvailable.collectAsStateWithLifecycle()
+    val partyHostState by partyHostViewModel.partyState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
@@ -1386,6 +1392,21 @@ fun FtpmusicNavHost() {
                             onQueueSheetOpened = onQueueSheetOpened,
                             onDismissPlaybackError = { playbackViewModel.dismissPlaybackError() },
                             defaultQueuePlaylistName = playbackViewModel.defaultQueuePlaylistName(),
+                            partyAvailable = partyAvailable,
+                            partyActive = partyHostState.active,
+                            partyJoinCode = partyHostState.joinCode,
+                            onStartParty = {
+                                partyHostViewModel.startParty(appContext)
+                            },
+                            onEndParty = {
+                                partyHostViewModel.endParty(appContext)
+                            },
+                            onCopyPartyLink = {
+                                partyHostViewModel.copyPartyLink(appContext)
+                            },
+                            onSharePartyLink = {
+                                partyHostViewModel.sharePartyLink(appContext)
+                            },
                             modifier = Modifier,
                         )
 

@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
+import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class PartySessionController @Inject constructor(
     private val health: PartyHealthProbe,
     private val node: PartyPlaybackNode,
     private val fence: PartyActiveFence,
+    private val playbackManager: PlaybackManager,
 ) {
     private val _state = MutableStateFlow(PartyHostState())
     val state: StateFlow<PartyHostState> = _state.asStateFlow()
@@ -44,16 +46,20 @@ class PartySessionController @Inject constructor(
             return@withContext err
         }
         try {
-            val created = api.createSession(displayName)
+            val seedIds = withContext(Dispatchers.Main) {
+                playbackManager.currentQueueMediaIdList()
+            }
+            val created = api.createSession(displayName, seedTrackIds = seedIds)
             val deviceId = api.newDeviceId()
             api.registerPlaybackNode(created.session.id, created.memberToken, deviceId)
             memberToken = created.memberToken
             node.start(created.session.id, created.memberToken)
+            val relative = created.spaUrl.ifBlank { "/party/${created.session.joinCode}" }
             val next = PartyHostState(
                 active = true,
                 sessionId = created.session.id,
                 joinCode = created.session.joinCode,
-                spaUrl = created.spaUrl.ifBlank { "/party/${created.session.joinCode}" },
+                spaUrl = PartyApiClient.absoluteSpaUrl(relative),
                 memberId = created.memberId,
             )
             _state.value = next
@@ -74,7 +80,10 @@ class PartySessionController @Inject constructor(
                 api.endSession(sid, token)
             }
         } finally {
-            node.stop()
+            withContext(Dispatchers.Main) {
+                playbackManager.clearPartyPlayback()
+                node.stop()
+            }
             memberToken = null
             _state.value = PartyHostState()
         }

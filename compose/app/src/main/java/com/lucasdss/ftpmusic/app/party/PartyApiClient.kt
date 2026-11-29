@@ -58,11 +58,19 @@ class PartyApiClient @Inject constructor(
         }
     }
 
-    fun createSession(displayName: String = "Host"): PartyCreateResult {
+    fun createSession(
+        displayName: String = "Host",
+        seedTrackIds: List<String> = emptyList(),
+    ): PartyCreateResult {
         val base = baseUrl()
         require(base.isNotBlank()) { "server not configured" }
         val body = JSONObject()
             .put("displayName", displayName)
+            .apply {
+                if (seedTrackIds.isNotEmpty()) {
+                    put("seedTrackIds", org.json.JSONArray(seedTrackIds))
+                }
+            }
             .toString()
             .toRequestBody(jsonMedia)
         val req = Request.Builder()
@@ -73,6 +81,18 @@ class PartyApiClient @Inject constructor(
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error("create session ${resp.code}: $raw")
             return PartyJson.parseCreate(raw)
+        }
+    }
+
+    companion object {
+        /** Absolute guest SPA URL for share/copy (prefix gateway when relative). */
+        fun absoluteSpaUrl(spaUrl: String, baseUrl: String = DynamicBaseUrl.url): String {
+            val trimmed = spaUrl.trim()
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+            val base = baseUrl.trimEnd('/')
+            if (base.isBlank()) return trimmed
+            val path = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+            return "$base$path"
         }
     }
 

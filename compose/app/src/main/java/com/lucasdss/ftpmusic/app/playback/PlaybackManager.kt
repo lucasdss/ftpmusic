@@ -1093,12 +1093,16 @@ class PlaybackManager @Inject constructor(
         )
     }
 
-    fun playQueueItem(index: Int) {
+    fun playQueueItem(index: Int, playWhenReady: Boolean = true) {
         if (PlayerHolder.isCasting) {
             val entryId = dualQueue.getMerged().getOrNull(index)?.queueEntryId()?.takeIf { it > 0 } ?: return
             castQueueListener?.invoke(CastQueueAction.JumpTo(entryId))
+            val player = PlayerHolder.player
+            if (player != null && !playWhenReady) {
+                player.pause()
+            }
         } else {
-            queueManager.playFromIndex(index)
+            queueManager.playFromIndex(index, playWhenReady = playWhenReady)
         }
     }
 
@@ -1117,7 +1121,7 @@ class PlaybackManager @Inject constructor(
         ensurePlayer()
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "applyPartyQueue")
         if (alignedTracks.isEmpty()) {
-            clearQueue()
+            clearPartyPlayback()
             return false
         }
         val items = buildMediaItems(alignedTracks, alignedUrls)
@@ -1127,9 +1131,12 @@ class PlaybackManager @Inject constructor(
         val merged = dualQueue.getMerged()
         val pos = positionMs.coerceAtLeast(0L)
         if (PlayerHolder.isCasting) {
-            // Full identity rewrite — ClearAndPlay once; JumpTo used for transport-only.
-            playMergedQueue(merged, si)
-            emitClearAndPlayOrCommit(merged, si)
+            // Full identity rewrite — ClearAndPlay once with seated position.
+            playMergedQueue(merged, si, pos)
+            emitClearAndPlayOrCommit(merged, si, pos)
+            if (!playWhenReady) {
+                PlayerHolder.player?.pause()
+            }
         } else {
             queueManager.playAll(merged, si, pos, playWhenReady = playWhenReady)
         }
@@ -1147,7 +1154,7 @@ class PlaybackManager @Inject constructor(
         val si = index.coerceIn(0, merged.lastIndex)
         val current = currentCanonicalIndex()
         if (si != current) {
-            playQueueItem(si)
+            playQueueItem(si, playWhenReady = playing)
         }
         val player = PlayerHolder.player
         if (player != null) {
@@ -1156,10 +1163,37 @@ class PlaybackManager @Inject constructor(
             } else {
                 player.pause()
             }
-            if (positionMs > 0 && kotlin.math.abs(player.currentPosition - positionMs) > 2_000) {
+            // Allow seek-to-0 (SPA skip zeros position); still ignore tiny deltas.
+            if (positionMs >= 0 && kotlin.math.abs(player.currentPosition - positionMs) > 2_000) {
                 player.seekTo(positionMs)
             }
         }
+    }
+
+    /**
+     * Full Dual + Exo/Cast wipe for Web Jam empty queue / party end.
+     * Unlike [clearQueue] (trim keep Now Playing), this clears everything.
+     * Call from [PartyActiveFence.runAsNode] or host end path.
+     */
+    fun clearPartyPlayback() {
+        ensurePlayer()
+        dualQueue.clear()
+        scope.launch { persistenceManager.clear() }
+        if (PlayerHolder.isCasting) {
+            playMergedQueue(emptyList(), 0)
+            emitClearAndPlayOrCommit(emptyList(), 0)
+            PlayerHolder.player?.pause()
+        } else {
+            val p = PlayerHolder.player
+            p?.pause()
+            p?.stop()
+            p?.clearMediaItems()
+            queueManager.clear()
+        }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "queueEdit action=clearPartyPlayback casting=${PlayerHolder.isCasting} size=0",
+        )
     }
 
     fun removeFromQueue(index: Int) {
@@ -1767,9 +1801,15 @@ class PlaybackManager @Inject constructor(
         }
     }
 
-    private fun emitClearAndPlayOrCommit(merged: List<MediaItem>, startIndex: Int) {
+    private fun emitClearAndPlayOrCommit(
+        merged: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long = 0L,
+    ) {
         if (PlayerHolder.isCasting) {
-            castQueueListener?.invoke(CastQueueAction.ClearAndPlay(merged, startIndex))
+            castQueueListener?.invoke(
+                CastQueueAction.ClearAndPlay(merged, startIndex, startPositionMs),
+            )
         } else {
             optimist.commit()
         }
@@ -1783,9 +1823,13 @@ class PlaybackManager @Inject constructor(
      * Start a replacement queue. During Cast, ExoPlayer is only the paused full
      * queue mirror; the single ClearAndPlay command below owns receiver mutation.
      */
-    private fun playMergedQueue(merged: List<MediaItem>, startIndex: Int) {
+    private fun playMergedQueue(
+        merged: List<MediaItem>,
+        startIndex: Int,
+        positionMs: Long = 0L,
+    ) {
         if (!PlayerHolder.isCasting) {
-            queueManager.playAll(merged, startIndex)
+            queueManager.playAll(merged, startIndex, positionMs)
             return
         }
         val local = PlayerHolder.exoPlayer ?: return
@@ -1793,7 +1837,11 @@ class PlaybackManager @Inject constructor(
             local.clearMediaItems()
             return
         }
-        local.setMediaItems(merged, startIndex.coerceIn(0, merged.lastIndex), 0L)
+        local.setMediaItems(
+            merged,
+            startIndex.coerceIn(0, merged.lastIndex),
+            positionMs.coerceAtLeast(0L),
+        )
     }
 
     /**

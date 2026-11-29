@@ -1,0 +1,186 @@
+package com.lucasdss.ftpmusic.app.party
+
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
+import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
+import com.lucasdss.ftpmusic.app.data.db.QueueJournalDao
+import com.lucasdss.ftpmusic.app.data.model.Track
+import com.lucasdss.ftpmusic.app.playback.CastPreferences
+import com.lucasdss.ftpmusic.app.playback.CastQueueAction
+import com.lucasdss.ftpmusic.app.playback.DualQueueManager
+import com.lucasdss.ftpmusic.app.playback.MediaServiceStartRequest
+import com.lucasdss.ftpmusic.app.playback.OptimisticQueueDelegate
+import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
+import com.lucasdss.ftpmusic.app.playback.QueueManager
+import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Web Jam apply-path contracts: empty clear wipes Dual, seek-to-0 applies,
+ * pause+index does not force play, Cast ClearAndPlay seats position.
+ */
+class PartyPlaybackApplyTest {
+
+    private val mockAppContext: android.app.Application = mockk(relaxed = true)
+    private val mockPlayer: Player = mockk(relaxed = true)
+    private val queueManager = QueueManager(mockk())
+    private val mockPersistenceManager: QueuePersistenceManager = mockk(relaxed = true)
+    private val mockOfflineModeManager: OfflineModeManager = mockk(relaxed = true)
+    private val mockDownloadManager: DownloadManager = mockk(relaxed = true)
+    private val castPreferences: CastPreferences = mockk(relaxed = true)
+    private val mockQueueJournalDao: QueueJournalDao = mockk(relaxed = true)
+
+    private fun mgr(fence: PartyActiveFence = PartyActiveFence()): PlaybackManager {
+        val dual = DualQueueManager()
+        return PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+            dual,
+            OptimisticQueueDelegate(dual),
+            storage = null,
+            partyFence = fence,
+        )
+    }
+
+    private fun track(id: String) = Track(id, "Title $id", artist = "A", album = "Al", duration = 100)
+    private fun url(id: String) = "http://server/rest/stream?id=$id"
+
+    @Before
+    fun setup() {
+        mockkStatic(Uri::class)
+        every { Uri.parse(any()) } returns Uri.EMPTY
+        PlayerHolder.player = mockPlayer
+        PlayerHolder.exoPlayer = null
+        PlayerHolder.isCasting = false
+        every { mockPlayer.mediaItemCount } returns 0
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.isPlaying } returns false
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.getMediaItemAt(any()) } answers {
+            MediaItem.Builder().setMediaId("stub").setUri(url("stub")).build()
+        }
+    }
+
+    @After
+    fun teardown() {
+        unmockkStatic(Uri::class)
+        PlayerHolder.player = null
+        PlayerHolder.exoPlayer = null
+        PlayerHolder.isCasting = false
+        MediaServiceStartRequest.clearForegroundLive()
+        MediaServiceStartRequest.foregroundRequested = false
+        MediaServiceStartRequest.lastForegroundAssertAtMs = 0L
+    }
+
+    @Test
+    fun clearPartyPlayback_emptiesDual() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        assertTrue(m.dualQueueSize > 0)
+        m.clearPartyPlayback()
+        assertEquals(0, m.dualQueueSize)
+        assertTrue(m.currentQueueMediaIdList().isEmpty())
+    }
+
+    @Test
+    fun applyPartyQueue_empty_clearsDualNotTrim() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b")),
+                listOf(url("a"), url("b")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        assertEquals(2, m.dualQueueSize)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                emptyList(),
+                emptyList(),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = false,
+            )
+        }
+        assertEquals(0, m.dualQueueSize)
+    }
+
+    @Test
+    fun applyPartyTransport_seekToZero_fromMidTrack() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 0L)
+        verify { mockPlayer.seekTo(0L) }
+    }
+
+    @Test
+    fun applyPartyTransport_pauseDoesNotLeavePlayingAfterIndexJump() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 1_000L
+        every { mockPlayer.isPlaying } returns true
+        m.applyPartyTransport(index = 1, playing = false, positionMs = 0L)
+        verify { mockPlayer.pause() }
+    }
+
+    @Test
+    fun applyPartyQueue_cast_seatsStartPosition() {
+        val m = mgr()
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.mediaItemCount } returns 2
+        m.applyPartyQueue(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            startIndex = 1,
+            positionMs = 12_000L,
+            playWhenReady = false,
+        )
+        val clear = actions.filterIsInstance<CastQueueAction.ClearAndPlay>().single()
+        assertEquals(1, clear.startIndex)
+        assertEquals(12_000L, clear.startPositionMs)
+        verify { mockPlayer.pause() }
+    }
+}

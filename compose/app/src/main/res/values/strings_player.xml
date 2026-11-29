@@ -95,4 +95,13 @@
     <string name="player_back">Back</string>
     <string name="player_buffering">Buffering</string>
     <string name="player_drag_handle">Reorder</string>
+    <string name="player_party_start">Start Party</string>
+    <string name="player_party_end">End Party</string>
+    <string name="player_party_live">Party live</string>
+    <string name="player_party_copy_link">Copy party link</string>
+    <string name="player_party_share_link">Share party link</string>
+    <string name="player_party_share_chooser">Share Web Jam</string>
+    <string name="player_party_link_copied">Party link copied</string>
+    <string name="player_party_ended">Party ended</string>
+    <string name="player_party_join_code">Code %1$s</string>
 </resources>
