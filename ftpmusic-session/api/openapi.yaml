@@ -268,6 +268,64 @@ paths:
         "404":
           description: Unknown or unauthorized for host library
 
+  /rest/ext/party/sessions/{id}/library/cover/{coverId}:
+    get:
+      summary: Host-mediated cover art proxy
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: path
+          name: coverId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: size
+          schema: { type: integer, default: 300, maximum: 800 }
+      responses:
+        "200":
+          description: Image bytes from Navidrome getCoverArt
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Cover not found
+        "429":
+          description: Rate limited
+
+  /rest/ext/party/sessions/{id}/kick:
+    post:
+      summary: Kick a guest and revoke their memberToken
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId, expectedRevision]
+              properties:
+                memberId: { type: string }
+                expectedRevision: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Updated session
+        "409":
+          description: CAS conflict
+
+  /rest/ext/party/sessions/{id}/permissions:
+    patch:
+      summary: Update guest permissions (host only)
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: Updated session
+
   /rest/ext/party/resolve:
     get:
       summary: Resolve join code to session endpoints

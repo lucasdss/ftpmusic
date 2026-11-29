@@ -1,0 +1,95 @@
+# Spec: Web Jam SPA ↔ Navidrome remediation
+
+Status: Active implementation  
+Date: 2026-11-29  
+Related: [`web-jam-control-page-spec.md`](web-jam-control-page-spec.md), ADR-0169,
+[`docs/web-jam-control-page-wireframe.md`](../docs/web-jam-control-page-wireframe.md),
+[`docs/WEB_JAM_NAVIDROME_INTEGRATION.md`](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md)
+
+## Problem
+
+Deep review found the sidecar + SPA control plane mostly wired, but:
+
+1. Android playback-node is missing → SPA transport CAS does not drive audio.
+2. Host `Heartbeat` updates KV without SSE fanout → SPA progress/`lastSeen` stale.
+3. No guest cover-art proxy → letter fallback only.
+4. Desktop Search unreachable (≥768px hides bottom nav; Search only mounts on `tab===search`).
+5. Kick leaves member token rows → kicked guests keep API access.
+6. `seek` has no guest ACL (unlike play/pause).
+
+## Contract additions
+
+### Guest cover proxy
+
+```text
+GET /rest/ext/party/sessions/{id}/library/cover/{coverId}?size=300
+Auth: memberToken
+→ sidecar getCoverArt with host creds; stream image bytes (size-capped)
+```
+
+SPA uses this URL for `<img>` (cookie credentials). Letter fallback on error.
+
+### SSE `projection` (playback-node position)
+
+After successful host heartbeat (throttled ~1–2 Hz at source or hub):
+
+```text
+event: projection
+data: {
+  positionMs, state, trackId, entryId,
+  lastSeen,   // playbackNode.lastSeen ISO
+  revision?   // optional; SPA must NOT treat as CAS expectedRevision bump for intents
+}
+```
+
+SPA applies projection onto local session transport + `playbackNode.lastSeen` without
+requiring a new `expectedRevision` for the next queue/transport intent (revision for
+CAS remains the last delta/welcome revision).
+
+Keep existing SSE `heartbeat` (keepalive `{ts}`) distinct from `projection`.
+
+### Seek ACL
+
+`POST …/transport { op: seek }` requires host **or** `permissions.guestsCanControlPlayback`
+(same as play/pause).
+
+### Kick revoke
+
+`POST …/kick` removes the member from the session document **and** deletes that
+member’s token row(s) from KV so subsequent API calls return 401/403.
+
+### Mobile / responsive IA
+
+| Viewport | Layout |
+|----------|--------|
+| &lt;768px | Tabs Now / Queue / Search; bottom nav; sticky transport when joined |
+| ≥768px | Two-pane: Now+Queue \| Search always visible; hide bottom nav |
+
+Use reactive media-query subscription (not one-shot `matchMedia` during render).
+
+### Android playback-node (minimal)
+
+| Step | Behavior |
+|------|----------|
+| Health | `GET /rest/ext/party/health` gates Start Party |
+| Create | `POST …/sessions` with host Subsonic auth |
+| Register | `POST …/playback-node` with `deviceId` |
+| Listen | SSE `…/events?role=playbackNode` → apply queue/transport to Dual/Cast |
+| Heartbeat | Periodic position/state → `POST …/playback-node/heartbeat` |
+| Fence | While party active, native Dual queue mutations blocked or forwarded |
+| End | Host `DELETE …/sessions/{id}` |
+
+## Non-goals (this pass)
+
+- Host permissions / kick UI in SPA
+- Drag-and-drop reorder
+- Seek scrubber UI (progress remains display-only)
+- Guest local audio / BLE / mesh
+
+## Acceptance
+
+- [x] Sidecar cover proxy + projection SSE + kick revoke + seek ACL (Go tests)
+- [x] SPA responsive IA + covers + projection apply (Vitest)
+- [x] Android playback-node client + Dual fence + health probe (unit tests)
+- [x] `assembleDebug` + gateway/SPA/party tests green
+- [ ] Live ND multi-browser + phone E2E (ops smoke against deployed gateway)

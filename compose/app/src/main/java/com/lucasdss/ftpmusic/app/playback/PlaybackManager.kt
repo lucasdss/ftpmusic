@@ -7,6 +7,7 @@ import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.QueueJournalDao
 import com.lucasdss.ftpmusic.app.data.db.QueueJournalEntity
 import com.lucasdss.ftpmusic.app.data.model.Track
+import com.lucasdss.ftpmusic.app.party.PartyActiveFence
 import com.lucasdss.ftpmusic.app.util.MimeTypeResolver
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -78,6 +79,7 @@ class PlaybackManager @Inject constructor(
     private val dualQueue: DualQueueManager,
     private val optimist: OptimisticQueueDelegate,
     private val storage: com.lucasdss.ftpmusic.app.data.security.SecureStorage? = null,
+    private val partyFence: PartyActiveFence = PartyActiveFence(),
 ) {
     // Secondary constructor without scope (for tests that don't need custom scope)
     constructor(
@@ -609,6 +611,9 @@ class PlaybackManager @Inject constructor(
         }
     }
 
+    /** Native queue edits are blocked while Web Jam party CAS is SoT. */
+    private fun partyBlocksNative(): Boolean = !partyFence.allowNativeMutation()
+
     fun playAlbum(
         tracks: List<Track>,
         streamUrls: List<String>,
@@ -619,6 +624,7 @@ class PlaybackManager @Inject constructor(
         sourceName: String? = null,
         journalSource: JournalSource? = null,
     ) {
+        if (partyBlocksNative()) return
         // Promote before Dual/playAll mutate (FGS race with Media3 stop).
         ensureForegroundForUserPlayback()
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "playAlbum")
@@ -790,6 +796,7 @@ class PlaybackManager @Inject constructor(
         sourceName: String? = null,
         journalSource: JournalSource? = null,
     ) {
+        if (partyBlocksNative()) return
         ensureForegroundForUserPlayback()
         resetSessionAutoplayFromMaster()
         val mimeType = MimeTypeResolver.resolve(track.contentType, track.suffix)
@@ -841,6 +848,7 @@ class PlaybackManager @Inject constructor(
     }
 
     fun playNext(track: Track, streamUrl: String) {
+        if (partyBlocksNative()) return
         val mimeType = MimeTypeResolver.resolve(track.contentType, track.suffix)
         val item = queueManager.buildMediaItem(
             id = track.id, title = track.title, url = resolveStreamUrl(track.id, streamUrl),
@@ -1046,6 +1054,7 @@ class PlaybackManager @Inject constructor(
     }
 
     fun addToQueue(track: Track, streamUrl: String) {
+        if (partyBlocksNative()) return
         val mimeType = MimeTypeResolver.resolve(track.contentType, track.suffix)
         val item = queueManager.buildMediaItem(
             id = track.id, title = track.title, url = resolveStreamUrl(track.id, streamUrl),
@@ -1091,6 +1100,7 @@ class PlaybackManager @Inject constructor(
     }
 
     fun removeFromQueue(index: Int) {
+        if (partyBlocksNative()) return
         val (removed, _) = optimist.removeOptimistic(index)
         if (removed == null) return
         if (!PlayerHolder.isCasting) {
@@ -1115,6 +1125,7 @@ class PlaybackManager @Inject constructor(
 
     /** Batch remove with one optimistic snapshot (Cast ACK restores pre-batch). */
     fun removeFromQueueBatch(indices: Collection<Int>) {
+        if (partyBlocksNative()) return
         if (indices.isEmpty()) return
         val sorted = indices.sortedDescending()
         val (removed, _) = optimist.removeBatchOptimistic(sorted)
@@ -1151,6 +1162,7 @@ class PlaybackManager @Inject constructor(
      * when nothing remains.
      */
     fun clearQueue() {
+        if (partyBlocksNative()) return
         val player = PlayerHolder.player
         if (player == null) {
             dualQueue.clear()
@@ -1298,6 +1310,7 @@ class PlaybackManager @Inject constructor(
      * Immediate (non-drag) callers still apply a gapless local `moveMediaItem`.
      */
     fun moveQueueItem(from: Int, to: Int) {
+        if (partyBlocksNative()) return
         if (from == to) return
         if (reorderDragActive) {
             if (!reorderMoved) optimist.snapshot()

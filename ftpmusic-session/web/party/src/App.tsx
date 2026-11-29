@@ -14,6 +14,7 @@ import {
   setStoredMemberId,
   transportOp,
 } from './api'
+import { CoverArt } from './CoverArt'
 import {
   canControl,
   canReorder,
@@ -23,13 +24,15 @@ import {
   SessionStore,
   type SessionState,
 } from './sessionStore'
-import type { LibraryAlbum, LibrarySearchResult, LibrarySong, Tab } from './types'
+import type { LibraryAlbum, LibrarySearchResult, LibrarySong, QueueEntry, Tab } from './types'
+import { DESKTOP_MQ, paneVisible, useMediaQuery } from './useMediaQuery'
 import './App.css'
 
 const store = new SessionStore()
 
 export default function App() {
   const joinCode = useMemo(() => getJoinCodeFromPath(), [])
+  const isDesktop = useMediaQuery(DESKTOP_MQ)
   const [state, setState] = useState<SessionState>(store.getState())
   const [joined, setJoined] = useState(false)
   const [memberId, setMemberId] = useState(() => getStoredMemberId())
@@ -134,9 +137,13 @@ export default function App() {
   const session = state.session
   const isHostUser = !!session?.members.some((m) => m.memberId === memberId && m.role === 'host')
   const track = currentTrack(session)
-  const transportEnabled = !!session && state.nodeOnline !== false && canControl(session, isHostUser)
-  // Spec: when node offline, disable transport but allow queue edits.
-  const nodeOffline = session ? !session.playbackNode || ageMs(session.playbackNode.lastSeen) > 45_000 : false
+  // Single offline source: lease missing or lastSeen older than 45s.
+  const nodeOffline = session
+    ? !session.playbackNode || ageMs(session.playbackNode.lastSeen) > 45_000
+    : false
+  const transportOk = !busy && !nodeOffline
+  const canPlay = transportOk && canControl(session, isHostUser)
+  const canNav = transportOk && canSkip(session, isHostUser)
 
   if (state.ended) {
     return (
@@ -183,8 +190,12 @@ export default function App() {
     )
   }
 
+  const showNow = paneVisible('now', tab, isDesktop)
+  const showQueue = paneVisible('queue', tab, isDesktop)
+  const showSearch = paneVisible('search', tab, isDesktop)
+
   return (
-    <div className="shell live">
+    <div className={`shell live ${isDesktop ? 'desktop' : 'mobile'}`}>
       <header className="top">
         <div>
           <strong>Party</strong>
@@ -213,16 +224,17 @@ export default function App() {
           Host offline — queue edits OK, transport paused
         </div>
       )}
+      {!state.connected && !nodeOffline && (
+        <div className="banner reconnect" role="status">
+          Reconnecting…
+        </div>
+      )}
 
       <main className={`main tab-${tab}`}>
-        {(tab === 'now' || window.matchMedia('(min-width: 768px)').matches) && (
+        {showNow && session && (
           <section className="now-pane">
             <div className="art" aria-hidden={!track}>
-              {track?.coverId ? (
-                <div className="art-fallback">{track.title?.[0] || '♪'}</div>
-              ) : (
-                <div className="art-fallback">♪</div>
-              )}
+              <CoverArt sessionId={session.id} coverId={track?.coverId} title={track?.title} size={400} />
             </div>
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
@@ -231,21 +243,21 @@ export default function App() {
                 <div
                   className="fill"
                   style={{
-                    width: `${progressPct(session?.transport.positionMs, track?.duration)}%`,
+                    width: `${progressPct(session.transport.positionMs, track?.duration)}%`,
                   }}
                 />
               </div>
               <div className="times">
-                <span>{formatMs(session?.transport.positionMs)}</span>
+                <span>{formatMs(session.transport.positionMs)}</span>
                 <span>{formatMs((track?.duration || 0) * 1000)}</span>
               </div>
             </div>
-            <div className="transport">
-              <button
-                aria-label="Previous"
-                disabled={busy || nodeOffline || !canSkip(session, isHostUser)}
-                onClick={() =>
-                  session &&
+            {isDesktop && (
+              <TransportBar
+                playing={session.transport.state === 'playing'}
+                canPlay={canPlay}
+                canNav={canNav}
+                onPrev={() =>
                   withMutation(() =>
                     transportOp(session.id, {
                       op: 'previous',
@@ -254,15 +266,7 @@ export default function App() {
                     }),
                   )
                 }
-              >
-                ⏮
-              </button>
-              <button
-                className="primary"
-                aria-label={session?.transport.state === 'playing' ? 'Pause' : 'Play'}
-                disabled={busy || nodeOffline || !transportEnabled}
-                onClick={() =>
-                  session &&
+                onToggle={() =>
                   withMutation(() =>
                     transportOp(session.id, {
                       op: session.transport.state === 'playing' ? 'pause' : 'play',
@@ -271,14 +275,7 @@ export default function App() {
                     }),
                   )
                 }
-              >
-                {session?.transport.state === 'playing' ? '⏸' : '▶'}
-              </button>
-              <button
-                aria-label="Next"
-                disabled={busy || nodeOffline || !canSkip(session, isHostUser)}
-                onClick={() =>
-                  session &&
+                onNext={() =>
                   withMutation(() =>
                     transportOp(session.id, {
                       op: 'skip',
@@ -287,19 +284,17 @@ export default function App() {
                     }),
                   )
                 }
-              >
-                ⏭
-              </button>
-            </div>
+              />
+            )}
           </section>
         )}
 
-        {(tab === 'queue' || window.matchMedia('(min-width: 768px)').matches) && (
+        {showQueue && session && (
           <section className="queue-pane">
             <div className="section-head">
-              <h3>Queue ({session?.queue.length ?? 0})</h3>
+              <h3>Queue ({session.queue.length})</h3>
             </div>
-            {!session?.queue.length ? (
+            {!session.queue.length ? (
               <p className="empty">
                 Queue is empty.{' '}
                 <button className="link" onClick={() => setTab('search')}>
@@ -309,74 +304,43 @@ export default function App() {
             ) : (
               <ul className="list">
                 {session.queue.map((q, i) => (
-                  <li key={q.entryId} className={q.entryId === session.transport.entryId ? 'active' : ''}>
-                    <span className="idx">{i + 1}</span>
-                    <div className="meta">
-                      <div className="t">{q.title || q.trackId}</div>
-                      <div className="a">{q.artist || 'Unknown'}</div>
-                    </div>
-                    {canReorder(session, isHostUser) && (
-                      <div className="row-actions">
-                        <button
-                          aria-label={`Move ${q.title || 'track'} up`}
-                          disabled={busy || i === 0}
-                          onClick={() =>
-                            withMutation(() =>
-                              queueOp(session.id, {
-                                op: 'move',
-                                entryId: q.entryId,
-                                toIndex: i - 1,
-                                expectedRevision: session.revision,
-                                clientTag: clientTag(),
-                              }),
-                            )
-                          }
-                        >
-                          ↑
-                        </button>
-                        <button
-                          aria-label={`Move ${q.title || 'track'} down`}
-                          disabled={busy || i === session.queue.length - 1}
-                          onClick={() =>
-                            withMutation(() =>
-                              queueOp(session.id, {
-                                op: 'move',
-                                entryId: q.entryId,
-                                toIndex: i + 1,
-                                expectedRevision: session.revision,
-                                clientTag: clientTag(),
-                              }),
-                            )
-                          }
-                        >
-                          ↓
-                        </button>
-                        <button
-                          aria-label={`Remove ${q.title || 'track'}`}
-                          disabled={busy}
-                          onClick={() =>
-                            withMutation(() =>
-                              queueOp(session.id, {
-                                op: 'remove',
-                                entryId: q.entryId,
-                                expectedRevision: session.revision,
-                                clientTag: clientTag(),
-                              }),
-                            )
-                          }
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-                  </li>
+                  <QueueRow
+                    key={q.entryId}
+                    entry={q}
+                    index={i}
+                    active={q.entryId === session.transport.entryId}
+                    canReorder={canReorder(session, isHostUser)}
+                    busy={busy}
+                    isLast={i === session.queue.length - 1}
+                    onMove={(toIndex) =>
+                      withMutation(() =>
+                        queueOp(session.id, {
+                          op: 'move',
+                          entryId: q.entryId,
+                          toIndex,
+                          expectedRevision: session.revision,
+                          clientTag: clientTag(),
+                        }),
+                      )
+                    }
+                    onRemove={() =>
+                      withMutation(() =>
+                        queueOp(session.id, {
+                          op: 'remove',
+                          entryId: q.entryId,
+                          expectedRevision: session.revision,
+                          clientTag: clientTag(),
+                        }),
+                      )
+                    }
+                  />
                 ))}
               </ul>
             )}
           </section>
         )}
 
-        {tab === 'search' && session && (
+        {showSearch && session && (
           <SearchPane
             sessionId={session.id}
             revision={session.revision}
@@ -396,17 +360,56 @@ export default function App() {
         )}
       </main>
 
-      <nav className="bottom-nav" aria-label="Primary">
-        {([
-          ['now', 'Now'],
-          ['queue', 'Queue'],
-          ['search', 'Search'],
-        ] as const).map(([id, label]) => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      {!isDesktop && session && (
+        <div className="sticky-transport">
+          <TransportBar
+            playing={session.transport.state === 'playing'}
+            canPlay={canPlay}
+            canNav={canNav}
+            onPrev={() =>
+              withMutation(() =>
+                transportOp(session.id, {
+                  op: 'previous',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              )
+            }
+            onToggle={() =>
+              withMutation(() =>
+                transportOp(session.id, {
+                  op: session.transport.state === 'playing' ? 'pause' : 'play',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              )
+            }
+            onNext={() =>
+              withMutation(() =>
+                transportOp(session.id, {
+                  op: 'skip',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              )
+            }
+          />
+        </div>
+      )}
+
+      {!isDesktop && (
+        <nav className="bottom-nav" aria-label="Primary">
+          {([
+            ['now', 'Now'],
+            ['queue', 'Queue'],
+            ['search', 'Search'],
+          ] as const).map(([id, label]) => (
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {toast && (
         <div className="toast" role="status">
@@ -414,6 +417,84 @@ export default function App() {
         </div>
       )}
     </div>
+  )
+}
+
+function TransportBar({
+  playing,
+  canPlay,
+  canNav,
+  onPrev,
+  onToggle,
+  onNext,
+}: {
+  playing: boolean
+  canPlay: boolean
+  canNav: boolean
+  onPrev: () => void
+  onToggle: () => void
+  onNext: () => void
+}) {
+  return (
+    <div className="transport">
+      <button aria-label="Previous" disabled={!canNav} onClick={onPrev}>
+        ⏮
+      </button>
+      <button className="primary" aria-label={playing ? 'Pause' : 'Play'} disabled={!canPlay} onClick={onToggle}>
+        {playing ? '⏸' : '▶'}
+      </button>
+      <button aria-label="Next" disabled={!canNav} onClick={onNext}>
+        ⏭
+      </button>
+    </div>
+  )
+}
+
+function QueueRow({
+  entry,
+  index,
+  active,
+  canReorder: allowReorder,
+  busy,
+  isLast,
+  onMove,
+  onRemove,
+}: {
+  entry: QueueEntry
+  index: number
+  active: boolean
+  canReorder: boolean
+  busy: boolean
+  isLast: boolean
+  onMove: (toIndex: number) => void
+  onRemove: () => void
+}) {
+  const bandLabel = entry.band === 'PRIORITY' ? 'Next' : entry.band === 'LATE' ? 'Later' : ''
+  return (
+    <li className={active ? 'active' : ''}>
+      <span className="idx">{index + 1}</span>
+      <div className="meta">
+        <div className="t">{entry.title || entry.trackId}</div>
+        <div className="a">
+          {entry.artist || 'Unknown'}
+          {bandLabel ? ` · ${bandLabel}` : ''}
+          {entry.queuedBy ? ` · ${entry.queuedBy.slice(0, 8)}` : ''}
+        </div>
+      </div>
+      {allowReorder && (
+        <div className="row-actions">
+          <button aria-label={`Move ${entry.title || 'track'} up`} disabled={busy || index === 0} onClick={() => onMove(index - 1)}>
+            ↑
+          </button>
+          <button aria-label={`Move ${entry.title || 'track'} down`} disabled={busy || isLast} onClick={() => onMove(index + 1)}>
+            ↓
+          </button>
+          <button aria-label={`Remove ${entry.title || 'track'}`} disabled={busy} onClick={onRemove}>
+            ×
+          </button>
+        </div>
+      )}
+    </li>
   )
 }
 
@@ -459,7 +540,6 @@ function SearchPane({
       <label className="search-box">
         <span aria-hidden>🔍</span>
         <input
-          autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search library…"

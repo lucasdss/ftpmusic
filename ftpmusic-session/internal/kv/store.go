@@ -199,6 +199,13 @@ func (s *Store) DeleteMembersForSession(ctx context.Context, sessionID string) e
 	return err
 }
 
+// DeleteMembersByMemberID removes token rows for one member in a session.
+func (s *Store) DeleteMembersByMemberID(ctx context.Context, sessionID, memberID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM members WHERE session_id = ? AND member_id = ?`, sessionID, memberID)
+	return err
+}
+
 // GetHostCreds returns host-delegated credentials for library proxy.
 func (s *Store) GetHostCreds(ctx context.Context, sessionID string) (model.HostCreds, error) {
 	var raw string
@@ -214,6 +221,42 @@ func (s *Store) GetHostCreds(ctx context.Context, sessionID string) (model.HostC
 		return model.HostCreds{}, err
 	}
 	return creds, nil
+}
+
+// PatchProjection updates transport + playbackNode.lastSeen without bumping revision.
+// Used by playback-node heartbeats so position ticks do not fight SPA CAS intents.
+func (s *Store) PatchProjection(ctx context.Context, sessionID string, applyFn func(model.SessionDocument) (model.SessionDocument, error)) (model.SessionDocument, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.SessionDocument{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	doc, _, err := s.getSessionTx(ctx, tx, sessionID)
+	if err != nil {
+		return model.SessionDocument{}, err
+	}
+	next, err := applyFn(doc)
+	if err != nil {
+		return model.SessionDocument{}, err
+	}
+	next.Revision = doc.Revision
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return model.SessionDocument{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sessions SET doc = ? WHERE id = ? AND revision = ?`,
+		string(raw), sessionID, doc.Revision)
+	if err != nil {
+		return model.SessionDocument{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.SessionDocument{}, err
+	}
+	return next, nil
 }
 
 // Mutate applies applyFn under CAS. On success returns the new document.

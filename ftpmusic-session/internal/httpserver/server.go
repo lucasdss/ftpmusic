@@ -62,6 +62,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/search", s.handleLibrarySearch)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/album/{albumId}", s.handleLibraryAlbum)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/song/{songId}", s.handleLibrarySong)
+	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/cover/{coverId}", s.handleLibraryCover)
 
 	s.mux.HandleFunc("GET /party/{joinCode}", s.handleSPA)
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
@@ -468,6 +469,37 @@ func (s *Server) handleLibrarySong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, song)
+}
+
+func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	coverID := r.PathValue("coverId")
+	size := queryInt(r, "size", 300)
+	res, err := s.svc.GetCover(r.Context(), id, member, coverID, size)
+	if err != nil {
+		if err.Error() == "rate limited" {
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	if res.Status >= 400 {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", res.ContentType)
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(res.Body)
 }
 
 func (s *Server) handlePassThrough(w http.ResponseWriter, r *http.Request) {

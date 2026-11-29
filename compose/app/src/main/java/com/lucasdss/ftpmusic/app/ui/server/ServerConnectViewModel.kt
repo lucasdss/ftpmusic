@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.data.network.ServerProbe
 import com.lucasdss.ftpmusic.app.di.ServerConfigStore
+import com.lucasdss.ftpmusic.app.party.PartyHealthProbe
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,12 +19,14 @@ data class ConnectState(
     val isConnecting: Boolean = false,
     val error: String? = null,
     val connected: Boolean = false,
+    val partyAvailable: Boolean = false,
 )
 
 @HiltViewModel
 class ServerConnectViewModel @Inject constructor(
     private val serverConfigStore: ServerConfigStore,
     private val serverProbe: ServerProbe,
+    private val partyHealthProbe: PartyHealthProbe,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ConnectState())
     val state: StateFlow<ConnectState> = _state.asStateFlow()
@@ -67,7 +70,13 @@ class ServerConnectViewModel @Inject constructor(
                 // only after status=ok. Fail → stay on credentials page, no set().
                 serverProbe.ping(input.url, input.username, input.password)
                 serverConfigStore.set(input.url, input.username, input.password)
-                _state.value = _state.value.copy(isConnecting = false, connected = true, error = null)
+                val party = partyHealthProbe.probe()
+                _state.value = _state.value.copy(
+                    isConnecting = false,
+                    connected = true,
+                    error = null,
+                    partyAvailable = party?.ok == true,
+                )
                 onSuccess()
             } catch (e: Exception) {
                 val detail = e.message?.trim()?.takeIf { it.isNotEmpty() }?.take(160)

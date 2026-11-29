@@ -7,7 +7,7 @@ COPY web/party/ ./
 RUN npm run build
 
 # Build gateway
-FROM golang:1.24-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -16,7 +16,7 @@ COPY --from=web /web/dist ./web/party/dist
 RUN CGO_ENABLED=0 go build -o /out/gateway ./cmd/gateway
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates wget
 WORKDIR /app
 COPY --from=build /out/gateway /app/gateway
 COPY --from=web /web/dist /app/web/party/dist

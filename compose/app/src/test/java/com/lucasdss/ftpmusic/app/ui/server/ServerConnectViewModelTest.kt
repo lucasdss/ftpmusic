@@ -3,6 +3,8 @@ package com.lucasdss.ftpmusic.app.ui.server
 import com.lucasdss.ftpmusic.app.data.network.ServerProbe
 import com.lucasdss.ftpmusic.app.di.ServerConfig
 import com.lucasdss.ftpmusic.app.di.ServerConfigStore
+import com.lucasdss.ftpmusic.app.party.PartyHealth
+import com.lucasdss.ftpmusic.app.party.PartyHealthProbe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -26,12 +28,16 @@ class ServerConnectViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val serverConfigStore: ServerConfigStore = mockk(relaxed = true)
     private val serverProbe: ServerProbe = mockk(relaxed = true)
+    private val partyHealthProbe: PartyHealthProbe = mockk(relaxed = true)
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         every { serverConfigStore.initialize(any()) } returns ServerConfig()
+        coEvery { partyHealthProbe.probe() } returns PartyHealth(ok = true, ndReachable = true)
     }
+
+    private fun vm() = ServerConnectViewModel(serverConfigStore, serverProbe, partyHealthProbe)
 
     @After
     fun teardown() {
@@ -42,7 +48,7 @@ class ServerConnectViewModelTest {
     fun `connect saves credentials on success`() = runTest {
         coEvery { serverProbe.ping(any(), any(), any()) } just runs
 
-        val vm = ServerConnectViewModel(serverConfigStore, serverProbe)
+        val vm = vm()
         vm.onUrlChanged("http://192.168.1.20:4533/")
         vm.onUsernameChanged("user")
         vm.onPasswordChanged("pass")
@@ -53,14 +59,16 @@ class ServerConnectViewModelTest {
 
         assertTrue(callbackCalled)
         assertTrue(vm.state.value.connected)
+        assertTrue(vm.state.value.partyAvailable)
         verify { serverConfigStore.set("http://192.168.1.20:4533", "user", "pass") }
+        coVerify { partyHealthProbe.probe() }
     }
 
     @Test
     fun `connect sets error on failure`() = runTest {
         coEvery { serverProbe.ping(any(), any(), any()) } throws RuntimeException("timeout")
 
-        val vm = ServerConnectViewModel(serverConfigStore, serverProbe)
+        val vm = vm()
         vm.onUrlChanged("https://music.example.com")
         vm.onUsernameChanged("user")
         vm.onPasswordChanged("pass")
@@ -77,7 +85,7 @@ class ServerConnectViewModelTest {
         coEvery { serverProbe.ping(any(), any(), any()) } throws
             IllegalStateException("40: Wrong username or password")
 
-        val vm = ServerConnectViewModel(serverConfigStore, serverProbe)
+        val vm = vm()
         vm.onUrlChanged("https://music.example.com")
         vm.onUsernameChanged("user")
         vm.onPasswordChanged("wrong")
@@ -94,7 +102,7 @@ class ServerConnectViewModelTest {
 
     @Test
     fun `connect rejects invalid input without network request`() = runTest {
-        val vm = ServerConnectViewModel(serverConfigStore, serverProbe)
+        val vm = vm()
         vm.onUrlChanged("http://public.example.com")
         vm.onUsernameChanged("user")
         vm.onPasswordChanged("pass")

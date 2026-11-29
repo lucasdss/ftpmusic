@@ -19,6 +19,11 @@ type Client struct {
 	done      chan struct{}
 }
 
+// Events returns the inbound event channel (for tests and advanced consumers).
+func (c *Client) Events() <-chan Event {
+	return c.ch
+}
+
 // Event is a named SSE payload.
 type Event struct {
 	Name string
@@ -97,6 +102,11 @@ func (h *Hub) BroadcastEnded(sessionID, reason string) {
 func (h *Hub) BroadcastDelta(sessionID string, delta model.DeltaEvent) {
 	id := fmt.Sprintf("%d", delta.Revision)
 	h.Broadcast(sessionID, Event{Name: "delta", ID: id, Data: delta})
+}
+
+// BroadcastProjection pushes playback-node position/state without a CAS revision.
+func (h *Hub) BroadcastProjection(sessionID string, proj model.ProjectionEvent) {
+	h.Broadcast(sessionID, Event{Name: "projection", Data: proj})
 }
 
 // Serve writes the SSE stream for a client until context cancel or ended.

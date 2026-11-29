@@ -1,0 +1,136 @@
+package com.lucasdss.ftpmusic.app.party
+
+import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
+import com.lucasdss.ftpmusic.app.data.security.SecureStorage
+import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+@Singleton
+class PartyApiClient @Inject constructor(
+    private val storage: SecureStorage,
+    private val auth: SubsonicAuthHelper,
+) {
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    /** Long-read client for SSE. */
+    val sseHttp: OkHttpClient = http.newBuilder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    fun baseUrl(): String = DynamicBaseUrl.url.trimEnd('/')
+
+    private fun authQuery(): String {
+        val user = storage.get(SecureStorage.KEY_USERNAME).orEmpty()
+        val pass = storage.get(SecureStorage.KEY_PASSWORD).orEmpty()
+        return auth.buildAuthParams(user, pass).entries.joinToString("&") { "${it.key}=${it.value}" }
+    }
+
+    fun probeHealth(): PartyHealth? {
+        val base = baseUrl()
+        if (base.isBlank()) return null
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/health")
+            .get()
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return null
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                PartyJson.parseHealth(body)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun createSession(displayName: String = "Host"): PartyCreateResult {
+        val base = baseUrl()
+        require(base.isNotBlank()) { "server not configured" }
+        val body = JSONObject()
+            .put("displayName", displayName)
+            .toString()
+            .toRequestBody(jsonMedia)
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions?${authQuery()}")
+            .post(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("create session ${resp.code}: $raw")
+            return PartyJson.parseCreate(raw)
+        }
+    }
+
+    fun registerPlaybackNode(sessionId: String, memberToken: String, deviceId: String) {
+        val base = baseUrl()
+        val body = JSONObject().put("deviceId", deviceId).toString().toRequestBody(jsonMedia)
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId/playback-node?${authQuery()}")
+            .header("Authorization", "Bearer $memberToken")
+            .post(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                error("register node ${resp.code}: ${resp.body?.string()}")
+            }
+        }
+    }
+
+    fun heartbeat(
+        sessionId: String,
+        memberToken: String,
+        positionMs: Long,
+        transportState: String,
+        trackId: String,
+        entryId: String,
+    ) {
+        val base = baseUrl()
+        val body = JSONObject()
+            .put("positionMs", positionMs)
+            .put("transportState", transportState)
+            .put("trackId", trackId)
+            .put("entryId", entryId)
+            .toString()
+            .toRequestBody(jsonMedia)
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId/playback-node/heartbeat")
+            .header("Authorization", "Bearer $memberToken")
+            .post(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful && resp.code != 204) {
+                // Soft-fail; node will retry.
+            }
+        }
+    }
+
+    fun endSession(sessionId: String, memberToken: String) {
+        val base = baseUrl()
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId")
+            .header("Authorization", "Bearer $memberToken")
+            .delete()
+            .build()
+        http.newCall(req).execute().use { /* ignore */ }
+    }
+
+    fun eventsUrl(sessionId: String): String =
+        "${baseUrl()}/rest/ext/party/sessions/$sessionId/events?role=playbackNode"
+
+    fun newDeviceId(): String = "android-${UUID.randomUUID()}"
+}

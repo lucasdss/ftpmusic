@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { formatMs, canControl, canSkip, isHost } from './sessionStore'
+import { formatMs, canControl, canSkip, isHost, SessionStore } from './sessionStore'
+import { paneVisible } from './useMediaQuery'
 import type { SessionDocument } from './types'
 
 function baseSession(overrides: Partial<SessionDocument> = {}): SessionDocument {
@@ -67,5 +68,42 @@ describe('isHost', () => {
     })
     expect(isHost(s, 'h1')).toBe(true)
     expect(isHost(s, 'guest')).toBe(false)
+  })
+})
+
+describe('paneVisible', () => {
+  it('shows only active tab on mobile', () => {
+    expect(paneVisible('now', 'now', false)).toBe(true)
+    expect(paneVisible('search', 'now', false)).toBe(false)
+    expect(paneVisible('search', 'search', false)).toBe(true)
+  })
+
+  it('shows all panes on desktop', () => {
+    expect(paneVisible('now', 'now', true)).toBe(true)
+    expect(paneVisible('queue', 'now', true)).toBe(true)
+    expect(paneVisible('search', 'now', true)).toBe(true)
+  })
+})
+
+describe('applyProjection', () => {
+  it('updates position without changing revision', () => {
+    const store = new SessionStore()
+    store.applySession(
+      baseSession({
+        revision: 7,
+        playbackNode: { deviceId: 'd1', lastSeen: new Date().toISOString() },
+        transport: { state: 'playing', entryId: 'e1', trackId: 't1', positionMs: 100, updatedAt: new Date().toISOString() },
+      }),
+      true,
+    )
+    store.applyProjection({
+      positionMs: 5500,
+      state: 'playing',
+      lastSeen: new Date().toISOString(),
+    })
+    const s = store.getState().session!
+    expect(s.revision).toBe(7)
+    expect(s.transport.positionMs).toBe(5500)
+    expect(store.getState().nodeOnline).toBe(true)
   })
 })

@@ -74,6 +74,97 @@ func TestJoinInvalidPIN(t *testing.T) {
 	}
 }
 
+func TestSeekRequiresPlaybackACL(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanControlPlayback: false, GuestsCanSkip: true},
+		Queue:       []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:   Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 0, UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	pos := int64(5000)
+	_, err := svc.ApplyTransport(ctx, "s1", guest, TransportOp{Op: "seek", PositionMs: &pos, ExpectedRevision: 1})
+	if err != ErrForbidden {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+	// Host can always seek.
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	next, err := svc.ApplyTransport(ctx, "s1", host, TransportOp{Op: "seek", PositionMs: &pos, ExpectedRevision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.PositionMs != 5000 {
+		t.Fatalf("position=%d", next.Transport.PositionMs)
+	}
+}
+
+func TestKickRevokesMemberToken(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost},
+			{MemberID: "g1", Username: "guest", Role: RoleGuest},
+		},
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	tokenHash := auth.HashToken("guest-token-xyz")
+	if err := store.PutMember(ctx, kv.MemberRecord{
+		SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest, TokenHash: tokenHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	_, err := svc.Kick(ctx, "s1", host, KickRequest{MemberID: "g1", ExpectedRevision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.GetMember(ctx, tokenHash)
+	if err != kv.ErrNotFound {
+		t.Fatalf("expected token revoked, got %v", err)
+	}
+}
+
+func TestHeartbeatBroadcastsProjectionWithoutRevisionBump(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 3,
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: now.Add(-time.Second)},
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 100, UpdatedAt: now},
+	}, "")
+	client := svc.Hub.Subscribe("s1", "member", "g1")
+	t.Cleanup(func() { svc.Hub.Unsubscribe(client) })
+
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	pos := int64(4200)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{PositionMs: &pos, TransportState: TransportPlaying}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Revision != 3 {
+		t.Fatalf("revision bumped: %d", doc.Revision)
+	}
+	if doc.Transport.PositionMs != 4200 {
+		t.Fatalf("position=%d", doc.Transport.PositionMs)
+	}
+	select {
+	case ev := <-client.Events():
+		if ev.Name != "projection" {
+			t.Fatalf("event=%s", ev.Name)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no projection event")
+	}
+}
+
 func TestRemoveCurrentEntryRepairsTransport(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()

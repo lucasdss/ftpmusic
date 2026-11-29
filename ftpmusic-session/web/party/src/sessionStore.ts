@@ -1,4 +1,4 @@
-import type { SessionDocument } from './types'
+import type { SessionDocument, TransportState } from './types'
 import { eventsUrl, getSession } from './api'
 
 export type SessionListener = (state: SessionState) => void
@@ -10,6 +10,14 @@ export interface SessionState {
   endedReason?: string
   connected: boolean
   error?: string
+}
+
+export interface ProjectionPayload {
+  positionMs?: number
+  state?: TransportState
+  trackId?: string
+  entryId?: string
+  lastSeen?: string
 }
 
 export class SessionStore {
@@ -46,6 +54,32 @@ export class SessionStore {
     })
   }
 
+  /** Apply playback-node projection without changing CAS revision. */
+  applyProjection(proj: ProjectionPayload) {
+    const cur = this.state.session
+    if (!cur) return
+    const next: SessionDocument = {
+      ...cur,
+      transport: {
+        ...cur.transport,
+        positionMs: proj.positionMs ?? cur.transport.positionMs,
+        state: proj.state ?? cur.transport.state,
+        trackId: proj.trackId || cur.transport.trackId,
+        entryId: proj.entryId || cur.transport.entryId,
+      },
+      playbackNode: cur.playbackNode
+        ? {
+            ...cur.playbackNode,
+            lastSeen: proj.lastSeen || cur.playbackNode.lastSeen,
+          }
+        : cur.playbackNode,
+    }
+    const nodeOnline = next.playbackNode
+      ? Date.now() - new Date(next.playbackNode.lastSeen).getTime() <= 45_000
+      : this.state.nodeOnline
+    this.set({ session: next, nodeOnline })
+  }
+
   async connect(sessionId: string) {
     this.disconnect()
     try {
@@ -77,6 +111,12 @@ export class SessionStore {
       if (data.session) {
         this.applySession(data.session)
       }
+    })
+
+    es.addEventListener('projection', (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as ProjectionPayload
+      this.applyProjection(data)
+      this.set({ connected: true })
     })
 
     es.addEventListener('heartbeat', () => {

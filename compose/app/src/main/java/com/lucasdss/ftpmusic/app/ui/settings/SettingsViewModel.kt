@@ -27,6 +27,7 @@ import com.lucasdss.ftpmusic.app.data.update.AppUpdateAvailabilityHolder
 import com.lucasdss.ftpmusic.app.data.update.AppUpdateChecker
 import com.lucasdss.ftpmusic.app.data.update.FlexibleInstallEvent
 import com.lucasdss.ftpmusic.app.data.update.UpdateCheckResult
+import com.lucasdss.ftpmusic.app.party.PartyHealthProbe
 import com.lucasdss.ftpmusic.app.playback.AutoConnectAlertNotifier
 import com.lucasdss.ftpmusic.app.playback.CastPreferences
 import com.lucasdss.ftpmusic.app.playback.OverwriteBehavior
@@ -191,6 +192,7 @@ class SettingsViewModel @Inject constructor(
     private val appUpdateAvailabilityHolder: AppUpdateAvailabilityHolder,
     private val coverStylePackPreference: CoverStylePackPreference,
     private val coverCatalog: DefaultCollectionCoverCatalog,
+    private val partyHealthProbe: PartyHealthProbe,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -830,6 +832,9 @@ class SettingsViewModel @Inject constructor(
         }
         // Persist atomically + publish so the UI recomposes with the new config.
         serverConfigStore.set(input.url, input.username, input.password)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { partyHealthProbe.probe() }
+        }
         _state.value = _state.value.copy(
             serverUrl = input.url,
             username = input.username,

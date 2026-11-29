@@ -135,6 +135,11 @@ export function getAlbum(sessionId: string, albumId: string) {
   return api<LibraryAlbumDetail>(`/rest/ext/party/sessions/${sessionId}/library/album/${albumId}`)
 }
 
+/** Cookie-authenticated cover proxy URL for <img src>. */
+export function coverUrl(sessionId: string, coverId: string, size = 300): string {
+  return `/rest/ext/party/sessions/${sessionId}/library/cover/${encodeURIComponent(coverId)}?size=${size}`
+}
+
 export function clientTag(): string {
   return crypto.randomUUID()
 }

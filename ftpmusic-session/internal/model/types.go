@@ -256,3 +256,12 @@ type DeltaEvent struct {
 	ClientTag string   `json:"clientTag,omitempty"`
 	Session   *SessionDocument `json:"session,omitempty"`
 }
+
+// ProjectionEvent is pushed after a playback-node heartbeat (no CAS revision bump).
+type ProjectionEvent struct {
+	PositionMs int64          `json:"positionMs"`
+	State      TransportState `json:"state"`
+	TrackID    string         `json:"trackId,omitempty"`
+	EntryID    string         `json:"entryId,omitempty"`
+	LastSeen   time.Time      `json:"lastSeen"`
+}

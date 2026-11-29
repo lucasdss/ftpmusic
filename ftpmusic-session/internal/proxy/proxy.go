@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -115,4 +116,44 @@ func (g *Gateway) DoJSON(method string, auth url.Values, extra url.Values) ([]by
 		return nil, resp.StatusCode, err
 	}
 	return body, resp.StatusCode, nil
+}
+
+// CoverResult is a proxied getCoverArt response.
+type CoverResult struct {
+	Body        []byte
+	ContentType string
+	Status      int
+}
+
+// DoCover fetches cover art bytes from Navidrome (size-capped at 2 MiB).
+func (g *Gateway) DoCover(auth url.Values, coverID string, size int) (CoverResult, error) {
+	u := *g.target
+	u.Path = strings.TrimRight(u.Path, "/") + "/rest/getCoverArt.view"
+	q := u.Query()
+	for k, vs := range auth {
+		for _, v := range vs {
+			q.Set(k, v)
+		}
+	}
+	q.Set("id", coverID)
+	if size > 0 {
+		q.Set("size", strconv.Itoa(size))
+	}
+	u.RawQuery = q.Encode()
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(u.String())
+	if err != nil {
+		return CoverResult{}, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return CoverResult{Status: resp.StatusCode}, err
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	return CoverResult{Body: body, ContentType: ct, Status: resp.StatusCode}, nil
 }

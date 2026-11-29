@@ -34,6 +34,7 @@ type (
 	LibraryAlbumDetail     = model.LibraryAlbumDetail
 	Change                 = model.Change
 	DeltaEvent             = model.DeltaEvent
+	ProjectionEvent        = model.ProjectionEvent
 )
 
 const (

@@ -60,3 +60,13 @@ is still draft; plugins do not serve guest SPAs (JSONForms is admin config only)
   never run mesh SoT and sidecar SoT for the same party.
 - `createShare` / public playlist share stay read-only invite/bootstrap tools
   (ADR-0076 / ADR-0167); they are not Jam control SoT.
+
+## Amendments (2026-11-29 remediation)
+
+- Guest **cover proxy**: `GET …/library/cover/{coverId}` (memberToken) → ND
+  `getCoverArt` with host creds.
+- Playback-node **heartbeat** patches projection **without** bumping CAS
+  revision and fans out SSE `event: projection` (throttled) so SPA progress
+  updates without fighting queue/transport intents.
+- **Kick** revokes member token rows; **seek** uses the same guest ACL as
+  play/pause. See [`specs/web-jam-spa-mobile-remediation-spec.md`](../../specs/web-jam-spa-mobile-remediation-spec.md).

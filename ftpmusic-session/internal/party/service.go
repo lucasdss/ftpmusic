@@ -37,8 +37,10 @@ type Service struct {
 	IdleTTL      time.Duration
 	NodeLeaseTTL time.Duration
 	PublicBase   string
-	SearchRate int
-	rate       rateLimiter
+	SearchRate   int
+	rate         rateLimiter
+	projMu       sync.Mutex
+	lastProjAt   map[string]time.Time // sessionID -> last SSE projection
 }
 
 type rateLimiter struct {
@@ -62,8 +64,9 @@ func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *aut
 		IdleTTL:      idleTTL,
 		NodeLeaseTTL: nodeLeaseTTL,
 		PublicBase:   strings.TrimRight(publicBase, "/"),
-		SearchRate: searchRate,
-		rate:       rateLimiter{buckets: make(map[string]*minuteBucket)},
+		SearchRate:   searchRate,
+		rate:         rateLimiter{buckets: make(map[string]*minuteBucket)},
+		lastProjAt:   make(map[string]time.Time),
 	}
 }
 
@@ -388,7 +391,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if member.Role != RoleHost {
 			switch op.Op {
-			case "play", "pause":
+			case "play", "pause", "seek":
 				if !cur.Permissions.GuestsCanControlPlayback {
 					return cur, nil, ErrForbidden
 				}
@@ -514,7 +517,7 @@ func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, me
 	return next, nil
 }
 
-// Heartbeat updates projection fields without fighting queue CAS when possible.
+// Heartbeat updates projection fields without bumping CAS revision, then fans out SSE projection.
 func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.MemberRecord, req HeartbeatRequest) error {
 	if member.Role != RoleHost {
 		return ErrForbidden
@@ -526,9 +529,10 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 	if doc.PlaybackNode == nil || doc.PlaybackNode.DeviceID == "" {
 		return ErrNoPlaybackLease
 	}
-	_, _, _, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+	next, err := s.Store.PatchProjection(ctx, sessionID, func(cur SessionDocument) (SessionDocument, error) {
+		now := time.Now().UTC()
 		if cur.PlaybackNode != nil {
-			cur.PlaybackNode.LastSeen = time.Now().UTC()
+			cur.PlaybackNode.LastSeen = now
 		}
 		if req.PositionMs != nil {
 			cur.Transport.PositionMs = *req.PositionMs
@@ -542,17 +546,43 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 		if req.EntryID != "" {
 			cur.Transport.EntryID = req.EntryID
 		}
-		cur.Transport.UpdatedAt = time.Now().UTC()
-		return cur, []Change{{Type: "heartbeat", Data: cur.Transport}}, nil
+		cur.Transport.UpdatedAt = now
+		return cur, nil
 	})
-	if errors.Is(err, kv.ErrConflict) {
+	if err != nil {
 		_ = s.Store.TouchActivity(ctx, sessionID)
 		return nil
 	}
-	return err
+	s.maybeBroadcastProjection(sessionID, next)
+	return nil
 }
 
-// Kick removes a member (host only).
+func (s *Service) maybeBroadcastProjection(sessionID string, doc SessionDocument) {
+	const minInterval = 500 * time.Millisecond
+	s.projMu.Lock()
+	last := s.lastProjAt[sessionID]
+	now := time.Now()
+	if now.Sub(last) < minInterval {
+		s.projMu.Unlock()
+		return
+	}
+	s.lastProjAt[sessionID] = now
+	s.projMu.Unlock()
+
+	lastSeen := now.UTC()
+	if doc.PlaybackNode != nil {
+		lastSeen = doc.PlaybackNode.LastSeen
+	}
+	s.Hub.BroadcastProjection(sessionID, ProjectionEvent{
+		PositionMs: doc.Transport.PositionMs,
+		State:      doc.Transport.State,
+		TrackID:    doc.Transport.TrackID,
+		EntryID:    doc.Transport.EntryID,
+		LastSeen:   lastSeen,
+	})
+}
+
+// Kick removes a member (host only) and revokes their memberToken row(s).
 func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRecord, req KickRequest) (SessionDocument, error) {
 	if member.Role != RoleHost {
 		return SessionDocument{}, ErrForbidden
@@ -575,6 +605,7 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 		return SessionDocument{}, err
 	}
 	if applied {
+		_ = s.Store.DeleteMembersByMemberID(ctx, sessionID, req.MemberID)
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
 	}
 	return next, nil
@@ -643,6 +674,28 @@ func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) 
 		return LibrarySong{}, err
 	}
 	return s.fetchSong(ctx, creds, songID)
+}
+
+// GetCover proxies getCoverArt with host creds (rate-limited like search).
+func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.MemberRecord, coverID string, size int) (proxy.CoverResult, error) {
+	_ = ctx
+	if coverID == "" {
+		return proxy.CoverResult{}, fmt.Errorf("coverId required")
+	}
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return proxy.CoverResult{}, fmt.Errorf("rate limited")
+	}
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return proxy.CoverResult{}, err
+	}
+	if size <= 0 {
+		size = 300
+	}
+	if size > 800 {
+		size = 800
+	}
+	return s.GW.DoCover(auth.HostCredsValues(creds), coverID, size)
 }
 
 // NodeOnline reports whether the playback node lease is fresh.

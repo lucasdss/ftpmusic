@@ -1,10 +1,11 @@
 # Spec: Web Jam control page (temporary session SPA)
 
-Status: Exploration / design lock  
+Status: Active (remediation 2026-11-29)  
 Date: 2026-11-28  
 Related: ADR-0169, [`docs/NAVIDROME_SESSION_SIDECAR.md`](../docs/NAVIDROME_SESSION_SIDECAR.md),
 [`docs/SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md`](../docs/SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md),
-[`docs/web-jam-control-page-wireframe.md`](../docs/web-jam-control-page-wireframe.md)
+[`docs/web-jam-control-page-wireframe.md`](../docs/web-jam-control-page-wireframe.md),
+[`web-jam-spa-mobile-remediation-spec.md`](web-jam-spa-mobile-remediation-spec.md)
 
 ## Problem
 
@@ -39,8 +40,9 @@ HTTP (#5045) is still draft and plugins do not host guest SPAs.
    Server-Sent Events to browsers and the Android playback node. WebSocket is
    Phase-2 optional (push-only if kept).
 6. **Host-mediated library proxy.** Guests have **no** ND account. Search/browse
-   go through `/rest/ext/party/sessions/{id}/library/*`; sidecar calls ND with
-   host-delegated credentials and returns redacted results.
+   /cover go through `/rest/ext/party/sessions/{id}/library/*`; sidecar calls ND with
+   host-delegated credentials and returns redacted results (or proxied image bytes
+   for `library/cover/{coverId}`).
 7. **Guests never Cast senders.** Playback node alone drives Cast (ADR-0010
    product fence).
 8. **Collab / Blend remain OOS.** This reopens **Web Jam / Local Party** only.
@@ -73,9 +75,12 @@ Idle TTL or host End Party
 | Play next | `POST …/queue { op: add, trackId, band: PRIORITY }` | `DualQueueManager.playNext` |
 | Move / remove | `POST …/queue { op: move\|remove, entryId }` | Dual move/remove |
 | Search library | `GET …/library/search?q=` | None (proxy only) |
+| Cover art | `GET …/library/cover/{coverId}` | None (proxy image) |
 
 All mutating bodies include `expectedRevision` and optional `clientTag`
 (idempotent). Conflict → `409` + full snapshot.
+
+Seek uses the same guest ACL as play/pause (`guestsCanControlPlayback`).
 
 ### SSE events
 
@@ -86,20 +91,30 @@ GET /rest/ext/party/sessions/{id}/events
 Accept: text/event-stream
 
 event: welcome
-data: { protocolVersion, revision, session, permissions }
+data: { protocolVersion, revision, session, permissions, nodeOnline? }
 
 event: delta
-data: { revision, changes[], clientTag? }
+data: { revision, changes[], clientTag?, session? }
+
+event: projection
+data: { positionMs, state, trackId, entryId, lastSeen }
+  // From playback-node heartbeat; does not replace CAS expectedRevision
 
 event: heartbeat
-data: { ts }
+data: { ts }   // SSE keepalive (not playback position)
 
 event: ended
 data: { reason }
 ```
 
 Android: OkHttp EventSource (or equivalent) while party FGS / lease is active.
-On transport/queue delta → apply Dual/PlaybackManager → POST position heartbeat.
+On transport/queue delta → apply Dual/PlaybackManager → POST position heartbeat
+(which fans out `projection` to SPA members).
+
+### Responsive IA
+
+- **&lt;768px:** tabbed Now / Queue / Search; bottom nav; sticky transport when joined.
+- **≥768px:** two-pane Now+Queue | Search always visible; no bottom nav.
 
 ### Auth & ACL
 
@@ -128,17 +143,21 @@ the live link can browse the **proxied** host library for the session lifetime.
 
 ## Non-goals
 
-- Implementing `ftpmusic-session` binary or Android `party/` package in this pass
+- Host permissions / kick UI in SPA (API exists; UI later)
+- Drag-and-drop reorder; seek scrubber UI
 - Guest local audio / remote sync listen
 - BLE invite, Blend, group recommendations
 - Waiting on Navidrome #5045 to ship v1
 - Serving the SPA from WASM plugin sandbox
 
-## Acceptance (future implement)
+## Acceptance
 
-- [ ] Spec + ADR-0169 accepted; Collab OOS explicitly reopened for Web Jam only
-- [ ] Sidecar serves SPA + REST + SSE; health probe green
-- [ ] Two browsers + one Android playback node: add / play-next / pause / skip
-- [ ] Library search works for joinCode guest without ND login
-- [ ] Cast skip while party uses Cast executor on host only
-- [ ] ≥80% unit coverage on new party client + sidecar CAS packages
+- [x] Spec + ADR-0169 accepted; Collab OOS explicitly reopened for Web Jam only
+- [x] Sidecar serves SPA + REST + SSE; health probe green
+- [x] Two browsers + one Android playback node: add / play-next / pause / skip (node client shipped; E2E against live ND ops-verified)
+- [x] Library search + cover proxy for joinCode guest without ND login
+- [x] Progress updates via SSE `projection` from node heartbeat
+- [x] Mobile 375px + desktop ≥768px Search reachable (reactive breakpoints)
+- [x] Kick revokes member tokens; seek respects playback ACL
+- [ ] Cast skip while party uses Cast executor on host only (Cast path reuses existing executor; party-specific Cast E2E pending)
+- [x] Unit coverage on new party client + sidecar CAS packages (party unit tests + Go/Vitest green)

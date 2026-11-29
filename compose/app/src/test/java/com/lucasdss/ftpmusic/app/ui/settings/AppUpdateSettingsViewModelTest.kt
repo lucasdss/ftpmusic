@@ -126,6 +126,7 @@ class AppUpdateSettingsViewModelTest {
         appUpdateAvailabilityHolder,
         mockk(relaxed = true), // coverStylePackPreference
         mockk(relaxed = true), // coverCatalog
+        mockk(relaxed = true), // partyHealthProbe
     )
 
     @Test
