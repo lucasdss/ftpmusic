@@ -212,3 +212,48 @@ func TestRemoveCurrentEntryRepairsTransport(t *testing.T) {
 		t.Fatalf("expected stopped empty, got %+v", next.Transport)
 	}
 }
+
+func TestPlayEntrySeatsTransport(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanControlPlayback: true},
+		Queue: []QueueEntry{
+			{EntryID: "e1", TrackID: "t1"},
+			{EntryID: "e2", TrackID: "t2"},
+		},
+		Transport: Transport{State: TransportPaused, EntryID: "e1", TrackID: "t1", PositionMs: 100, UpdatedAt: time.Now().UTC()},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	pos := int64(2500)
+	next, err := svc.ApplyTransport(ctx, "s1", host, TransportOp{
+		Op: "playEntry", EntryID: "e2", PositionMs: &pos, ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.EntryID != "e2" || next.Transport.TrackID != "t2" {
+		t.Fatalf("transport=%+v", next.Transport)
+	}
+	if next.Transport.State != TransportPlaying {
+		t.Fatalf("state=%s", next.Transport.State)
+	}
+	if next.Transport.PositionMs != 2500 {
+		t.Fatalf("position=%d", next.Transport.PositionMs)
+	}
+
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	// Flip ACL off and ensure guest playEntry is forbidden.
+	seedSession(t, store, model.SessionDocument{
+		ID: "s2", JoinCode: "code654321", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanControlPlayback: false},
+		Queue:       []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:   Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest.SessionID = "s2"
+	_, err = svc.ApplyTransport(ctx, "s2", guest, TransportOp{Op: "playEntry", EntryID: "e1", ExpectedRevision: 1})
+	if err != ErrForbidden {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+}

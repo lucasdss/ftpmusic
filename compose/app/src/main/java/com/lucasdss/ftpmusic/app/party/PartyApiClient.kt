@@ -155,6 +155,92 @@ class PartyApiClient @Inject constructor(
         http.newCall(req).execute().use { /* ignore */ }
     }
 
+    fun queueOp(
+        sessionId: String,
+        memberToken: String,
+        op: String,
+        expectedRevision: Long,
+        trackId: String? = null,
+        entryId: String? = null,
+        band: String? = null,
+        toIndex: Int? = null,
+        clientTag: String? = null,
+    ): PartyCasResult {
+        val body = JSONObject()
+            .put("op", op)
+            .put("expectedRevision", expectedRevision)
+            .apply {
+                if (!trackId.isNullOrBlank()) put("trackId", trackId)
+                if (!entryId.isNullOrBlank()) put("entryId", entryId)
+                if (!band.isNullOrBlank()) put("band", band)
+                if (toIndex != null) put("toIndex", toIndex)
+                if (!clientTag.isNullOrBlank()) put("clientTag", clientTag)
+            }
+            .toString()
+            .toRequestBody(jsonMedia)
+        return postCas(
+            path = "/rest/ext/party/sessions/$sessionId/queue",
+            memberToken = memberToken,
+            body = body,
+        )
+    }
+
+    fun transportOp(
+        sessionId: String,
+        memberToken: String,
+        op: String,
+        expectedRevision: Long,
+        positionMs: Long? = null,
+        entryId: String? = null,
+        clientTag: String? = null,
+    ): PartyCasResult {
+        val body = JSONObject()
+            .put("op", op)
+            .put("expectedRevision", expectedRevision)
+            .apply {
+                if (positionMs != null) put("positionMs", positionMs)
+                if (!entryId.isNullOrBlank()) put("entryId", entryId)
+                if (!clientTag.isNullOrBlank()) put("clientTag", clientTag)
+            }
+            .toString()
+            .toRequestBody(jsonMedia)
+        return postCas(
+            path = "/rest/ext/party/sessions/$sessionId/transport",
+            memberToken = memberToken,
+            body = body,
+        )
+    }
+
+    private fun postCas(path: String, memberToken: String, body: okhttp3.RequestBody): PartyCasResult {
+        val base = baseUrl()
+        if (base.isBlank()) return PartyCasResult.Err("server not configured")
+        val req = Request.Builder()
+            .url("$base$path")
+            .header("Authorization", "Bearer $memberToken")
+            .post(body)
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                when {
+                    resp.code == 409 -> {
+                        val session = runCatching { PartyJson.parseSession(JSONObject(raw)) }.getOrNull()
+                        if (session != null) PartyCasResult.Conflict(session)
+                        else PartyCasResult.Err("conflict: $raw")
+                    }
+                    resp.isSuccessful -> {
+                        val session = runCatching { PartyJson.parseSession(JSONObject(raw)) }.getOrNull()
+                        if (session != null) PartyCasResult.Ok(session)
+                        else PartyCasResult.Err("bad response")
+                    }
+                    else -> PartyCasResult.Err("HTTP ${resp.code}: $raw")
+                }
+            }
+        } catch (e: Exception) {
+            PartyCasResult.Err(e.message ?: "network error")
+        }
+    }
+
     fun eventsUrl(sessionId: String): String =
         "${baseUrl()}/rest/ext/party/sessions/$sessionId/events?role=playbackNode"
 

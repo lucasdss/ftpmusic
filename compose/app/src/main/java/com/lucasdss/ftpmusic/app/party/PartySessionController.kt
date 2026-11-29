@@ -31,6 +31,7 @@ class PartySessionController @Inject constructor(
     private val node: PartyPlaybackNode,
     private val fence: PartyActiveFence,
     private val playbackManager: PlaybackManager,
+    private val mirror: PartySessionMirror,
 ) {
     private val _state = MutableStateFlow(PartyHostState())
     val state: StateFlow<PartyHostState> = _state.asStateFlow()
@@ -79,11 +80,14 @@ class PartySessionController @Inject constructor(
             try {
                 api.registerPlaybackNode(created.session.id, created.memberToken, deviceId)
                 memberToken = created.memberToken
+                mirror.setCreds(created.session.id, created.memberToken)
+                mirror.updateSession(created.session)
                 node.start(created.session.id, created.memberToken)
             } catch (e: Exception) {
                 runCatching { api.endSession(created.session.id, created.memberToken) }
                 node.stop()
                 memberToken = null
+                mirror.clear()
                 throw e
             }
             val relative = created.spaUrl.ifBlank { "/party/${created.session.joinCode}" }
@@ -100,6 +104,7 @@ class PartySessionController @Inject constructor(
         } catch (e: Exception) {
             node.stop()
             memberToken = null
+            mirror.clear()
             val err = PartyHostState(error = e.message ?: "Failed to start party")
             _state.value = err
             err
@@ -121,6 +126,7 @@ class PartySessionController @Inject constructor(
                 node.stop()
             }
             memberToken = null
+            mirror.clear()
             _state.value = PartyHostState()
         }
     }

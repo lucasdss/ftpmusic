@@ -37,6 +37,7 @@ class PartyPlaybackNode @Inject constructor(
     private val playbackManager: PlaybackManager,
     private val storage: SecureStorage,
     private val auth: SubsonicAuthHelper,
+    private val mirror: PartySessionMirror,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val applyMutex = Mutex()
@@ -135,6 +136,7 @@ class PartyPlaybackNode @Inject constructor(
     private suspend fun applySession(session: PartySessionDocument) = applyMutex.withLock {
         val prev = lastSession
         lastSession = session
+        mirror.updateSession(session)
         val intent = PartyQueueApplier.toIntent(session)
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
         val transportChanged = PartyQueueApplier.transportChanged(prev, session)

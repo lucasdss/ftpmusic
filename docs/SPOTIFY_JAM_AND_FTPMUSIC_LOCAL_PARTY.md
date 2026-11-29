@@ -122,6 +122,11 @@ register playback node + SSE → Invite sheet (QR + absolute link). Welcome skip
 Dual rebuild when track IDs already match (mid-track safe). End clears party
 playback.
 
+**Host control (Spotify-style):** While party is live, host app play/pause/skip/
+seek/queue add-remove-move go through sidecar CAS (`PartyHostCommander`); audio
+follows via playback-node SSE apply — same SoT as SPA guests. Full album replace
+from the app is blocked with a toast (use Party web search or End Party).
+
 **FTP Music:** Any logged-in user with library access can host (no Premium
 analogue). Entry points: Now Playing / Cast picker row / Queue sheet action
 “Start Party”.

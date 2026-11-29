@@ -97,8 +97,23 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 | Queue becomes empty | `clearPartyPlayback` (full Dual + Exo/Cast wipe; not trim-`clearQueue`) |
 | play / pause | `applyPartyTransport` play/pause; index JumpTo respects `playWhenReady` |
 | skip / next (transport entry change) | JumpTo / `playFromIndex` without Dual rebuild; seek when `\|Δ\|>2s` including target `0` |
+| `playEntry` | Seat transport on entry; playing; optional position |
 | seek | Same transport path; `positionMs >= 0` with 2s threshold |
 | Host End / SSE `ended` | `clearPartyPlayback` then node `stop` / fence off |
+
+### Host app = CAS peer (Spotify-style)
+
+While party active, host phone controls mutate the session via the same REST CAS
+as the SPA (`PartyHostCommander`); Dual/Exo update only through SSE apply:
+
+| Host app action | CAS |
+|-----------------|-----|
+| Play / pause / skip / prev / seek | `transport` ops |
+| Tap queue row | `transport playEntry` |
+| Play Next | `queue add` band PRIORITY |
+| Add to Queue | `queue add` band CONTEXT |
+| Remove / reorder / clear upcoming | `queue remove` / `move` |
+| Play album / replace context | Blocked + toast (use SPA search or End Party) |
 
 ## Performance contracts (2026-11-29)
 

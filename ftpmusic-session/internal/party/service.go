@@ -403,7 +403,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if member.Role != RoleHost {
 			switch op.Op {
-			case "play", "pause", "seek":
+			case "play", "pause", "seek", "playEntry":
 				if !cur.Permissions.GuestsCanControlPlayback {
 					return cur, nil, ErrForbidden
 				}
@@ -438,6 +438,29 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 			cur.Transport.UpdatedAt = now
 			cur.Transport.PositionMs = 0
 			advanceQueue(&cur, -1)
+		case "playEntry":
+			if op.EntryID == "" {
+				return cur, nil, fmt.Errorf("entryId required")
+			}
+			found := false
+			for _, e := range cur.Queue {
+				if e.EntryID == op.EntryID {
+					cur.Transport.EntryID = e.EntryID
+					cur.Transport.TrackID = e.TrackID
+					found = true
+					break
+				}
+			}
+			if !found {
+				return cur, nil, fmt.Errorf("entry not in queue")
+			}
+			cur.Transport.State = TransportPlaying
+			cur.Transport.UpdatedAt = now
+			if op.PositionMs != nil {
+				cur.Transport.PositionMs = *op.PositionMs
+			} else {
+				cur.Transport.PositionMs = 0
+			}
 		case "seek":
 			if op.PositionMs == nil {
 				return cur, nil, fmt.Errorf("positionMs required")

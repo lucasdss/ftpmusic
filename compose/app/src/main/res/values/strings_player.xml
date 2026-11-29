@@ -113,4 +113,6 @@
     <string name="player_party_invite_hint">Guests open the link or scan the QR in a browser. Playback stays on this phone.</string>
     <string name="player_party_invite_done">Done</string>
     <string name="player_party_qr_cd">Party join QR code</string>
+    <string name="player_party_use_spa_queue">Party is live — add or replace tracks from the Party web page, or End Party first</string>
+    <string name="player_party_cas_failed">Couldn’t update the party — try again</string>
 </resources>

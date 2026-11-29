@@ -463,6 +463,8 @@ class MediaService : MediaLibraryService() {
     /** N11-3: authenticated album verification + guarded purge after a confirmed removal. */
     @Inject lateinit var albumReconciler: AlbumReconciler
 
+    @Inject lateinit var partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander
+
     // Cached CastContext — avoids repeated getSharedInstance() calls
     private val castCtx: CastContext? by lazy {
         try {
@@ -5640,6 +5642,37 @@ class MediaService : MediaLibraryService() {
     @VisibleForTesting
     internal fun handlePlaybackControl(control: PlaybackControl) {
         val player = PlayerHolder.player ?: return
+        // Spotify-style: while Party is live, transport CAS only — Dual/player
+        // follow via PartyPlaybackNode SSE apply.
+        if (partyHostCommander.isPartyActive()) {
+            when (control) {
+                PlaybackControl.PLAY_PAUSE -> {
+                    if (player.isPlaying) {
+                        partyHostCommander.pause(player.currentPosition.coerceAtLeast(0L))
+                    } else {
+                        partyHostCommander.play()
+                    }
+                    return
+                }
+                PlaybackControl.SKIP_NEXT -> {
+                    partyHostCommander.skip()
+                    return
+                }
+                PlaybackControl.SKIP_PREV -> {
+                    partyHostCommander.previous()
+                    return
+                }
+                is PlaybackControl.SEEK_TO -> {
+                    val duration = player.duration.takeIf { it > 0 } ?: return
+                    val pos = (control.fraction.coerceIn(0f, 1f) * duration).toLong()
+                    partyHostCommander.seek(pos)
+                    return
+                }
+                else -> {
+                    // volume / sleep / speed / repeat stay local
+                }
+            }
+        }
         when (control) {
             PlaybackControl.PLAY_PAUSE -> {
                 android.util.Log.d(

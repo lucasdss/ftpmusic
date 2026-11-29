@@ -137,6 +137,7 @@ type QueueOp struct {
 // TransportOp is a transport intent mutation.
 type TransportOp struct {
 	Op               string `json:"op"`
+	EntryID          string `json:"entryId"`
 	PositionMs       *int64 `json:"positionMs"`
 	ExpectedRevision int64  `json:"expectedRevision"`
 	ClientTag        string `json:"clientTag"`
