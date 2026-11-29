@@ -379,6 +379,16 @@ interface TrackDao {
     )
     suspend fun getTrackByExactTitleArtist(title: String, artist: String): TrackEntity?
 
+    /** ADR-0171: all exact title+artist hits for duration collision guard. */
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE LOWER(title) = LOWER(:title)
+          AND LOWER(IFNULL(artist, '')) = LOWER(:artist)
+        """,
+    )
+    suspend fun getTracksByExactTitleArtist(title: String, artist: String): List<TrackEntity>
+
     /** Full scan for FTS rebuild only — not for UI. Joins album year for decade search. */
     @Query(
         """
@@ -1062,6 +1072,40 @@ interface PlaylistDao {
         "SELECT COUNT(*) FROM playlists WHERE fixed_cover_kind = 'local' AND fixed_cover_value = :relativePath",
     )
     suspend fun countPointersTo(relativePath: String): Int
+}
+
+// ── Playlist pending entries (ADR-0171 external import) ────────────────────────
+
+@Dao
+interface PlaylistPendingEntryDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<PlaylistPendingEntryEntity>)
+
+    @Query(
+        "SELECT * FROM playlist_pending_entries WHERE playlist_id = :playlistId " +
+            "ORDER BY position ASC",
+    )
+    suspend fun getByPlaylist(playlistId: String): List<PlaylistPendingEntryEntity>
+
+    @Query(
+        "SELECT * FROM playlist_pending_entries WHERE matched_local_id IS NULL " +
+            "ORDER BY playlist_id ASC, position ASC",
+    )
+    suspend fun getAllUnresolved(): List<PlaylistPendingEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM playlist_pending_entries WHERE playlist_id = :playlistId")
+    suspend fun countForPlaylist(playlistId: String): Int
+
+    @Query("DELETE FROM playlist_pending_entries WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM playlist_pending_entries WHERE playlist_id = :playlistId")
+    suspend fun deleteByPlaylistId(playlistId: String)
+
+    @Query(
+        "UPDATE playlist_pending_entries SET playlist_id = :newId WHERE playlist_id = :oldId",
+    )
+    suspend fun remapPlaylistId(oldId: String, newId: String)
 }
 
 // ── Pending Playlist Changes DAO ────────────────────────────────────────────────

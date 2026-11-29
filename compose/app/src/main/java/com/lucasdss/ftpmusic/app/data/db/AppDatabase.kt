@@ -14,6 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GenreEntity::class,
         PlaylistEntity::class,
         PlaylistEntryEntity::class,
+        PlaylistPendingEntryEntity::class,
         PendingPlaylistChangeEntity::class,
         CachedAlbumEntity::class,
         CachedArtistEntity::class,
@@ -41,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtPaletteCacheEntity::class,
         // search_fts is FTS5 managed outside Room entities (ADR 0084) — see FTS5_CALLBACK
     ],
-    version = 72,
+    version = 73,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -52,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cacheQueueDao(): CacheQueueDao
     abstract fun queueDao(): QueueDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun playlistPendingEntryDao(): PlaylistPendingEntryDao
     abstract fun pendingPlaylistChangeDao(): PendingPlaylistChangeDao
     abstract fun cachedMetadataDao(): CachedMetadataDao
     abstract fun lyricsCacheDao(): LyricsCacheDao
@@ -1393,6 +1395,44 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
         val ALL_MIGRATIONS_72 = ALL_MIGRATIONS_71 + MIGRATION_71_72
+
+        /**
+         * ADR-0171: external playlist import unresolved rows (local-only pending).
+         */
+        val MIGRATION_72_73 = object : Migration(72, 73) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playlist_pending_entries` (
+                      `id` TEXT NOT NULL,
+                      `playlist_id` TEXT NOT NULL,
+                      `position` INTEGER NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `artist_name` TEXT,
+                      `album_name` TEXT,
+                      `duration_ms` INTEGER,
+                      `isrc` TEXT,
+                      `external_source` TEXT,
+                      `external_id` TEXT,
+                      `mbid` TEXT,
+                      `identity_key` TEXT NOT NULL,
+                      `created_at` INTEGER NOT NULL,
+                      `matched_local_id` TEXT,
+                      PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_playlist_pending_playlist_id` " +
+                        "ON `playlist_pending_entries` (`playlist_id`)",
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_playlist_pending_identity` " +
+                        "ON `playlist_pending_entries` (`identity_key`)",
+                )
+            }
+        }
+        val ALL_MIGRATIONS_73 = ALL_MIGRATIONS_72 + MIGRATION_72_73
 
         /**
          * Fresh installs + repair: create FTS5 (not a Room entity).

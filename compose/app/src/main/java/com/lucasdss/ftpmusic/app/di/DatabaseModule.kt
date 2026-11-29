@@ -17,6 +17,7 @@ import com.lucasdss.ftpmusic.app.data.db.LyricsCacheDao
 import com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.QueueDao
 import com.lucasdss.ftpmusic.app.data.db.QueueJournalDao
@@ -70,7 +71,7 @@ object DatabaseModule {
         // SupportSQLite path required: existing migrations only override
         // migrate(SupportSQLiteDatabase). BundledSQLiteDriver deferred until
         // all migrations dual-override migrate(SQLiteConnection) — ADR 0084.
-        .addMigrations(*AppDatabase.ALL_MIGRATIONS_72)
+        .addMigrations(*AppDatabase.ALL_MIGRATIONS_73)
         .addCallback(AppDatabase.FTS5_CALLBACK)
         // NO fallbackToDestructiveMigration: all migrations registered,
         // so a future version-bump that forgets one must FAIL loudly (recoverable)
@@ -88,6 +89,10 @@ object DatabaseModule {
     @Provides fun provideQueueDao(db: AppDatabase): QueueDao = db.queueDao()
 
     @Provides fun providePlaylistDao(db: AppDatabase): PlaylistDao = db.playlistDao()
+
+    @Provides
+    fun providePlaylistPendingEntryDao(db: AppDatabase): PlaylistPendingEntryDao =
+        db.playlistPendingEntryDao()
 
     @Provides fun provideCachedMetadataDao(db: AppDatabase): CachedMetadataDao = db.cachedMetadataDao()
 
@@ -130,10 +135,19 @@ object DatabaseModule {
         @ApplicationContext context: Context,
         pendingDao: PendingPlaylistChangeDao,
         playlistDao: PlaylistDao,
+        pendingEntryDao: PlaylistPendingEntryDao,
         api: SubsonicApi,
         authHelper: SubsonicAuthHelper,
         offlineModeManager: com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager,
-    ): PlaylistSyncWorker = PlaylistSyncWorker(context, pendingDao, playlistDao, api, authHelper, offlineModeManager)
+    ): PlaylistSyncWorker = PlaylistSyncWorker(
+        context,
+        pendingDao,
+        playlistDao,
+        api,
+        authHelper,
+        offlineModeManager,
+        pendingEntryDao = pendingEntryDao,
+    )
 
     @Provides
     @Singleton

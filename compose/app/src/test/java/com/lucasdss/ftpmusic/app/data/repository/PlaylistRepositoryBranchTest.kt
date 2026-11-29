@@ -43,10 +43,12 @@ class PlaylistRepositoryBranchTest {
             api,
             playlistDao,
             pendingChangeDao,
+            mockk(relaxed = true),
             syncWorker,
             trackDao,
             storage,
             downloadManager,
+            mockk(relaxed = true),
             mockk(relaxed = true),
             mockk(relaxed = true),
         )

@@ -525,7 +525,7 @@ fun PlaylistDetailScreen(
                     item { HorizontalDivider() }
 
                     // Track list
-                    if (state.tracks.isEmpty() && !state.isLoading) {
+                    if (state.tracks.isEmpty() && state.pendingEntries.isEmpty() && !state.isLoading) {
                         item {
                             Box(
                                 Modifier.fillMaxWidth().padding(spacing3XL()),
@@ -775,6 +775,62 @@ fun PlaylistDetailScreen(
                             }
                         }
                         } // ReorderableItem
+                    }
+
+                    // ADR-0171: unresolved external-import rows (not in Play/Shuffle).
+                    if (state.pendingEntries.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Waiting for library (${state.pendingEntries.size})",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = textBodyM(),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(
+                                    horizontal = spacingL(),
+                                    vertical = spacingS(),
+                                ),
+                            )
+                        }
+                        items(
+                            state.pendingEntries.size,
+                            key = { i -> "pending-${state.pendingEntries[i].id}" },
+                            contentType = { _ -> "pending" },
+                        ) { i ->
+                            val pending = state.pendingEntries[i]
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacingL(), vertical = spacingXS()),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        pending.title,
+                                        color = Color(0xFF888888),
+                                        fontSize = textBodyM(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        listOfNotNull(
+                                            pending.artistName,
+                                            "Waiting for library",
+                                        ).joinToString(" · "),
+                                        color = Color(0xFF666666),
+                                        fontSize = textLabelM(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.removePendingEntry(pending.id) }) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove pending",
+                                        tint = Color(0xFF888888),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     item { Spacer(Modifier.height(adp(80f))) }

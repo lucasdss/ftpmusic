@@ -14,6 +14,7 @@ import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntryEntity
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.model.Track
@@ -37,6 +38,8 @@ import kotlinx.coroutines.sync.withLock
 data class PlaylistDetailState(
     val playlist: PlaylistEntity? = null,
     val tracks: List<Track> = emptyList(),
+    /** ADR-0171: unresolved external-import rows (not playable). */
+    val pendingEntries: List<PlaylistPendingEntryEntity> = emptyList(),
     val isLoading: Boolean = false,
     val isSyncing: Boolean = false,
     val error: String? = null,
@@ -162,6 +165,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 }
                 // Load tracks from database
                 val entries = playlistDao.getEntries(playlistId)
+                val pending = playlistRepository.getPendingEntries(playlistId)
                 if (entries.isNotEmpty()) {
                     val trackIds = entries.map { it.trackId }
                     val trackEntities = trackDao.getTracksByIds(trackIds)
@@ -179,9 +183,16 @@ class PlaylistDetailViewModel @Inject constructor(
                             )
                         }
                     }.distinctBy { it.id }.toList()
-                    _state.value = _state.value.copy(tracks = tracks, isLoading = false)
+                    _state.value = _state.value.copy(
+                        tracks = tracks,
+                        pendingEntries = pending,
+                        isLoading = false,
+                    )
                 } else {
-                    _state.value = _state.value.copy(isLoading = false)
+                    _state.value = _state.value.copy(
+                        pendingEntries = pending,
+                        isLoading = false,
+                    )
                 }
                 // Background refresh from server (updates metadata + entries)
                 refreshFromServer(playlistId, cached)
@@ -1192,6 +1203,21 @@ class PlaylistDetailViewModel @Inject constructor(
                 }
             }
             watcherJobs.add(job)
+        }
+    }
+
+    /** ADR-0171: drop an unresolved external-import row. */
+    fun removePendingEntry(pendingId: String) {
+        if (pendingId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                playlistRepository.removePendingEntry(pendingId)
+                _state.value = _state.value.copy(
+                    pendingEntries = _state.value.pendingEntries.filterNot { it.id == pendingId },
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic-playlist", "removePendingEntry failed: ${e.message}")
+            }
         }
     }
 

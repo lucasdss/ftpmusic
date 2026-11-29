@@ -3538,6 +3538,7 @@ class LibraryViewModelTest {
             PlaylistEntity(id = "new-1", name = "Road Trip", trackCount = 2),
         )
         coEvery { playlistDao.getEntries(any()) } returns emptyList()
+        coEvery { playlistRepo.addToPlaylist(any(), any()) } returns 2
         viewModel = playlistVm()
 
         viewModel.addTracksToNewPlaylist("new-1", listOf("t1", "t2"))

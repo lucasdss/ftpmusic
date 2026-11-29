@@ -6,10 +6,14 @@ import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntryEntity
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryDao
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.db.TrackEntity
+import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalPlaylistMatcher
+import com.lucasdss.ftpmusic.app.data.playlistimport.ImportTrackRef
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
-import com.lucasdss.ftpmusic.app.data.repository.WaveformRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
@@ -22,10 +26,12 @@ class PlaylistRepositoryTest {
     private val api: SubsonicApi = mockk(relaxed = true)
     private val playlistDao: PlaylistDao = mockk(relaxed = true)
     private val pendingChangeDao: PendingPlaylistChangeDao = mockk(relaxed = true)
+    private val pendingEntryDao: PlaylistPendingEntryDao = mockk(relaxed = true)
     private val syncWorker: PlaylistSyncWorker = mockk(relaxed = true)
     private val trackDao: TrackDao = mockk(relaxed = true)
     private val storage: SecureStorage = mockk(relaxed = true)
     private val downloadManager: DownloadManager = mockk(relaxed = true)
+    private val matcher: ExternalPlaylistMatcher = mockk(relaxed = true)
 
     private lateinit var repo: PlaylistRepository
 
@@ -37,12 +43,14 @@ class PlaylistRepositoryTest {
             api,
             playlistDao,
             pendingChangeDao,
+            pendingEntryDao,
             syncWorker,
             trackDao,
             storage,
             downloadManager,
             mockk(relaxed = true),
             mockk(relaxed = true),
+            matcher,
         )
     }
 
@@ -543,5 +551,55 @@ class PlaylistRepositoryTest {
         val id = repo.createPlaylistWithTracksSynced("Queue Mix", listOf("t1"))
         assertNull(id)
         verify(exactly = 0) { syncWorker.consumeIdRemap(any()) }
+    }
+
+    @Test
+    fun `importExternal matches and pending`() = runTest {
+        coEvery { syncWorker.flushNowAndAwait() } returns false
+        coEvery { playlistDao.getEntries(any()) } returns emptyList()
+        coEvery { playlistDao.addTracksToPlaylist(any(), any()) } returns 1
+        coEvery { matcher.match(match { it.title == "Hit" }) } returns
+            TrackEntity(id = "t-hit", title = "Hit", artist = "A")
+        coEvery { matcher.match(match { it.title == "Miss" }) } returns null
+
+        val result = repo.importExternal(
+            "From Spotify",
+            listOf(
+                ImportTrackRef(0, "Hit", "A"),
+                ImportTrackRef(1, "Miss", "B"),
+            ),
+        )
+        assertEquals(1, result.matched)
+        assertEquals(1, result.pending)
+        assertTrue(result.playlistId.startsWith("new-"))
+        coVerify { pendingEntryDao.upsertAll(match { it.size == 1 && it[0].title == "Miss" }) }
+        coVerify { playlistDao.addTracksToPlaylist(result.playlistId, listOf("t-hit")) }
+    }
+
+    @Test
+    fun `reconcilePendingEntries promotes and deletes pending`() = runTest {
+        val pending = PlaylistPendingEntryEntity(
+            id = "pend-1",
+            playlistId = "pl-1",
+            position = 0,
+            title = "Later",
+            artistName = "Band",
+            identityKey = "nm:TRACK:later|band",
+        )
+        coEvery { pendingEntryDao.getAllUnresolved() } returns listOf(pending)
+        coEvery { matcher.match(any()) } returns TrackEntity(id = "t-new", title = "Later", artist = "Band")
+        coEvery { playlistDao.getEntries("pl-1") } returns emptyList()
+        coEvery { playlistDao.addTracksToPlaylist("pl-1", listOf("t-new")) } returns 1
+
+        val n = repo.reconcilePendingEntries()
+        assertEquals(1, n)
+        coVerify { pendingEntryDao.deleteById("pend-1") }
+        coVerify { playlistDao.addTracksToPlaylist("pl-1", listOf("t-new")) }
+    }
+
+    @Test
+    fun `onPlaylistDeleted clears pending entries`() = runTest {
+        repo.onPlaylistDeleted("pl-x")
+        coVerify { pendingEntryDao.deleteByPlaylistId("pl-x") }
     }
 }

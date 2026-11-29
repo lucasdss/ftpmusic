@@ -37,6 +37,9 @@ import com.lucasdss.ftpmusic.app.data.model.Artist
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
+import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalImportResult
+import com.lucasdss.ftpmusic.app.data.playlistimport.ImportTrackRef
+import com.lucasdss.ftpmusic.app.data.playlistimport.PlaylistImportParsers
 import com.lucasdss.ftpmusic.app.data.repository.GenreCoverRepository
 import com.lucasdss.ftpmusic.app.data.repository.PlaylistRepository
 import com.lucasdss.ftpmusic.app.data.search.SearchQueryNormalizer
@@ -81,6 +84,17 @@ data class PlaylistView(
     val fixedCoverValue: String? = null,
     val primaryArtist: String? = null,
     val primaryAlbum: String? = null,
+)
+
+/** ADR-0171: file/paste external playlist import preview sheet. */
+data class ExternalImportUi(
+    val draftName: String,
+    val rows: List<ImportTrackRef>,
+    val truncated: Boolean,
+    val skippedBlank: Int,
+    val isImporting: Boolean = false,
+    val error: String? = null,
+    val result: ExternalImportResult? = null,
 )
 
 data class LibraryState(
@@ -1457,6 +1471,71 @@ class LibraryViewModel @Inject constructor(
                 loadPlaylists()
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-library", "importPlaylist failed: ${e.message}")
+            }
+        }
+    }
+
+    private val _externalImport = MutableStateFlow<ExternalImportUi?>(null)
+    val externalImport: StateFlow<ExternalImportUi?> = _externalImport.asStateFlow()
+
+    /** Parse CSV/text/M3U and open the confirm sheet (ADR-0171). */
+    fun prepareExternalImport(
+        text: String,
+        fileName: String? = null,
+        defaultName: String = "Imported playlist",
+    ) {
+        val parsed = PlaylistImportParsers.parse(text, fileName = fileName)
+        if (parsed.rows.isEmpty()) {
+            _externalImport.value = ExternalImportUi(
+                draftName = defaultName,
+                rows = emptyList(),
+                truncated = parsed.truncated,
+                skippedBlank = parsed.skippedBlank,
+                error = "No tracks found in that file or paste",
+            )
+            return
+        }
+        val nameFromFile = fileName
+            ?.substringAfterLast('/')
+            ?.substringBeforeLast('.')
+            ?.takeIf { it.isNotBlank() && !it.equals("playlist", ignoreCase = true) }
+        _externalImport.value = ExternalImportUi(
+            draftName = nameFromFile ?: defaultName,
+            rows = parsed.rows,
+            truncated = parsed.truncated,
+            skippedBlank = parsed.skippedBlank,
+        )
+    }
+
+    fun updateExternalImportName(name: String) {
+        val cur = _externalImport.value ?: return
+        _externalImport.value = cur.copy(draftName = name)
+    }
+
+    fun clearExternalImport() {
+        _externalImport.value = null
+    }
+
+    fun confirmExternalImport() {
+        val cur = _externalImport.value ?: return
+        if (cur.rows.isEmpty() || cur.isImporting) return
+        viewModelScope.launch {
+            _externalImport.value = cur.copy(isImporting = true, error = null)
+            try {
+                val result = playlistRepo.importExternal(
+                    name = cur.draftName,
+                    rows = cur.rows,
+                    truncated = cur.truncated,
+                    skippedBlank = cur.skippedBlank,
+                )
+                _externalImport.value = cur.copy(isImporting = false, result = result)
+                loadPlaylists()
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic-library", "confirmExternalImport failed: ${e.message}")
+                _externalImport.value = cur.copy(
+                    isImporting = false,
+                    error = e.message ?: "Import failed",
+                )
             }
         }
     }

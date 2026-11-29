@@ -10,14 +10,21 @@ import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntryEntity
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryDao
+import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
+import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalImportResult
+import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalPlaylistMatcher
+import com.lucasdss.ftpmusic.app.data.playlistimport.ImportParseResult
+import com.lucasdss.ftpmusic.app.data.playlistimport.ImportTrackRef
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
 import com.lucasdss.ftpmusic.app.ui.library.PlaylistView
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -28,12 +35,14 @@ class PlaylistRepository @Inject constructor(
     private val api: SubsonicApi,
     private val playlistDao: PlaylistDao,
     private val pendingChangeDao: PendingPlaylistChangeDao,
+    private val pendingEntryDao: PlaylistPendingEntryDao,
     private val syncWorker: PlaylistSyncWorker,
     private val trackDao: TrackDao,
     private val storage: SecureStorage,
     private val downloadManager: DownloadManager,
     private val coverStore: CollectionCoverStore,
     private val userCoverLibrary: UserCoverLibrary,
+    private val externalMatcher: ExternalPlaylistMatcher,
 ) {
     companion object {
         const val COVER_PREFIX = "pl"
@@ -466,8 +475,159 @@ class PlaylistRepository @Inject constructor(
     /**
      * Playlist delete no longer removes retained library images (ADR 0151).
      * Legacy entity-scoped files under `pl_{id}.*` are cleaned if present.
+     * ADR-0171: also drop unresolved external-import rows.
      */
     suspend fun onPlaylistDeleted(playlistId: String) {
         coverStore.deleteForPrefix(COVER_PREFIX, playlistId)
+        try {
+            pendingEntryDao.deleteByPlaylistId(playlistId)
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "clear pending entries failed: ${e.message}")
+        }
+    }
+
+    /**
+     * ADR-0171 phase 4: OAuth connector → same [importExternal] pipeline.
+     */
+    suspend fun importExternalFromConnector(
+        name: String,
+        connector: com.lucasdss.ftpmusic.app.data.playlistimport.ExternalPlaylistConnector,
+        remotePlaylistId: String,
+    ): ExternalImportResult {
+        val rows = connector.fetchPlaylist(remotePlaylistId)
+        return importExternal(name = name, rows = rows)
+    }
+
+    /**
+     * ADR-0171: create local playlist from external import rows.
+     * Matched → local-first entries; unmatched → [playlist_pending_entries].
+     */
+    suspend fun importExternal(
+        name: String,
+        rows: List<ImportTrackRef>,
+        truncated: Boolean = false,
+        skippedBlank: Int = 0,
+    ): ExternalImportResult {
+        val capped = rows.take(ImportParseResult.MAX_ROWS)
+        val playlistId = createPlaylist(name.trim().ifBlank { "Imported playlist" })
+        val matchedIds = mutableListOf<String>()
+        val pending = mutableListOf<PlaylistPendingEntryEntity>()
+        for (ref in capped) {
+            val title = ref.title.trim()
+            if (title.isEmpty()) continue
+            val hit = try {
+                externalMatcher.match(ref)
+            } catch (e: Exception) {
+                Log.w("ftpmusic-playlist", "match failed pos=${ref.position}: ${e.message}")
+                null
+            }
+            if (hit != null) {
+                matchedIds.add(hit.id)
+            } else {
+                pending.add(
+                    PlaylistPendingEntryEntity(
+                        id = UUID.randomUUID().toString(),
+                        playlistId = playlistId,
+                        position = ref.position,
+                        title = title,
+                        artistName = ref.artist?.trim()?.takeIf { it.isNotEmpty() },
+                        albumName = ref.album?.trim()?.takeIf { it.isNotEmpty() },
+                        durationMs = ref.durationMs,
+                        isrc = ref.isrc?.trim()?.takeIf { it.isNotEmpty() },
+                        externalSource = ref.sourceHint.name.lowercase(),
+                        externalId = ref.externalId,
+                        mbid = ref.mbid?.trim()?.takeIf { it.isNotEmpty() },
+                        identityKey = ref.identityKey(),
+                    ),
+                )
+            }
+        }
+        if (matchedIds.isNotEmpty()) {
+            // Preserve import relative order among matched ids.
+            addToPlaylist(playlistId, matchedIds.distinct())
+        }
+        if (pending.isNotEmpty()) {
+            pending.chunked(200).forEach { chunk ->
+                pendingEntryDao.upsertAll(chunk)
+            }
+        }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playlist",
+            "importExternal playlistId=$playlistId matched=${matchedIds.size} " +
+                "pending=${pending.size} truncated=$truncated",
+        )
+        return ExternalImportResult(
+            playlistId = playlistId,
+            matched = matchedIds.distinct().size,
+            pending = pending.size,
+            skippedBlank = skippedBlank,
+            truncated = truncated || rows.size > ImportParseResult.MAX_ROWS,
+        )
+    }
+
+    suspend fun getPendingEntries(playlistId: String): List<PlaylistPendingEntryEntity> =
+        try {
+            pendingEntryDao.getByPlaylist(playlistId)
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "getPendingEntries failed: ${e.message}")
+            emptyList()
+        }
+
+    suspend fun removePendingEntry(pendingId: String) {
+        try {
+            pendingEntryDao.deleteById(pendingId)
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "removePendingEntry failed: ${e.message}")
+        }
+    }
+
+    /**
+     * ADR-0171: promote unresolved pending rows when library gains a match.
+     * Append-matched policy — do not re-interleave by stale import position.
+     */
+    suspend fun reconcilePendingEntries(): Int {
+        val unresolved = try {
+            pendingEntryDao.getAllUnresolved()
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "reconcile pending list failed: ${e.message}")
+            return 0
+        }
+        if (unresolved.isEmpty()) return 0
+        var promoted = 0
+        for (row in unresolved) {
+            val ref = ImportTrackRef(
+                position = row.position,
+                title = row.title,
+                artist = row.artistName,
+                album = row.albumName,
+                durationMs = row.durationMs,
+                isrc = row.isrc,
+                mbid = row.mbid,
+                externalId = row.externalId,
+                sourceHint = ImportTrackRef.SourceHint.entries
+                    .firstOrNull { it.name.equals(row.externalSource, ignoreCase = true) }
+                    ?: ImportTrackRef.SourceHint.GENERIC,
+            )
+            val hit = try {
+                externalMatcher.match(ref)
+            } catch (e: Exception) {
+                Log.w("ftpmusic-playlist", "reconcile match failed id=${row.id}: ${e.message}")
+                null
+            } ?: continue
+            try {
+                addToPlaylist(row.playlistId, listOf(hit.id))
+                pendingEntryDao.deleteById(row.id)
+                promoted++
+            } catch (e: Exception) {
+                Log.w("ftpmusic-playlist", "reconcile promote failed id=${row.id}: ${e.message}")
+            }
+        }
+        if (promoted > 0) {
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-playlist",
+                "reconcilePendingEntries promoted=$promoted",
+            )
+        }
+        return promoted
     }
 }

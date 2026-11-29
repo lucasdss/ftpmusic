@@ -35,6 +35,8 @@ class PlaylistSyncWorker(
     /** Coroutine scope. Uses Dispatchers.Main by default so tests can
      *  override via Dispatchers.setMain(testDispatcher). */
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main),
+    /** ADR-0171: remap unresolved import rows on temp→server playlist id. */
+    private val pendingEntryDao: PlaylistPendingEntryDao? = null,
 ) {
     companion object {
         private const val TAG = "ftpmusic-sync"
@@ -204,6 +206,11 @@ class PlaylistSyncWorker(
                             )
                             // Remap all pending changes that reference the temp ID
                             pendingDao.remapPlaylistId(change.playlistId, serverId)
+                            try {
+                                pendingEntryDao?.remapPlaylistId(change.playlistId, serverId)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "pending entry remap failed: ${e.message}")
+                            }
                             idRemaps[change.playlistId] = serverId
                         } else {
                             idRemaps[change.playlistId] = serverId

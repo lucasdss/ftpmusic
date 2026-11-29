@@ -640,6 +640,13 @@ class MetadataSyncWorker(
                     if (e is CancellationException) throw e
                     Log.w(TAG, "desired reconcile: ${e.message}")
                 }
+                // ADR-0171: promote external-import pending rows into playlists.
+                try {
+                    playlistRepository?.reconcilePendingEntries()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "playlist pending reconcile: ${e.message}")
+                }
                 // ADR-0166: first-setup listen seed from Subsonic aggregates.
                 if (resolvedMode == LibrarySyncMode.FULL) {
                     try {

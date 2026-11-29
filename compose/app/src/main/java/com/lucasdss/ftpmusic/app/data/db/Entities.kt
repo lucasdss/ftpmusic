@@ -168,6 +168,34 @@ data class PlaylistEntryEntity(
     val position: Int,
 )
 
+/**
+ * Unresolved external-import rows (ADR-0171). Local-only until promote into
+ * [PlaylistEntryEntity] after library match. Not Desired wishlist.
+ */
+@Entity(
+    tableName = "playlist_pending_entries",
+    indices = [
+        Index(value = ["playlist_id"], name = "idx_playlist_pending_playlist_id"),
+        Index(value = ["identity_key"], name = "idx_playlist_pending_identity"),
+    ],
+)
+data class PlaylistPendingEntryEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "playlist_id") val playlistId: String,
+    val position: Int,
+    val title: String,
+    @ColumnInfo(name = "artist_name") val artistName: String? = null,
+    @ColumnInfo(name = "album_name") val albumName: String? = null,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    val isrc: String? = null,
+    @ColumnInfo(name = "external_source") val externalSource: String? = null,
+    @ColumnInfo(name = "external_id") val externalId: String? = null,
+    val mbid: String? = null,
+    @ColumnInfo(name = "identity_key") val identityKey: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "matched_local_id") val matchedLocalId: String? = null,
+)
+
 /** v43: Bookmarked internet radio stations (local-only favorites — Subsonic
  *  has no star endpoint for radio). Bookmarked stations appear on Home and
  *  in the Favorites tab. */

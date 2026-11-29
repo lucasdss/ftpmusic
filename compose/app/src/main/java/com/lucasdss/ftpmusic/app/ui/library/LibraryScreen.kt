@@ -105,8 +105,11 @@ fun LibraryContent(
     var searchQuery by rememberSaveable(selectedTab) { mutableStateOf("") }
     var showCreatePlaylistSheet by remember { mutableStateOf(false) }
     var showAddFromServerSheet by remember { mutableStateOf(false) }
+    var showPasteImportSheet by remember { mutableStateOf(false) }
+    var pasteImportText by remember { mutableStateOf("") }
     var newPlaylistName by remember { mutableStateOf("") }
     var createStep by remember { mutableStateOf(CreateSheetStep.NAME) }
+    val externalImport by viewModel.externalImport.collectAsStateWithLifecycle()
     var menuPlaylist by remember { mutableStateOf<PlaylistView?>(null) }
     var showRemovePlaylistConfirm by remember { mutableStateOf(false) }
     // The playlist targeted by the confirm dialog — captured when the menu item
@@ -130,6 +133,25 @@ fun LibraryContent(
     var showDeleteRadioConfirm by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val importFileLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val name = runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                }
+            }.getOrNull()
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            if (text != null) {
+                viewModel.prepareExternalImport(text, fileName = name)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ftpmusic-library", "import file read failed: ${e.message}")
+        }
+    }
     val coverArtFallback = remember { CoverArtFallbackService.getInstance(context) }
     val coverToast by viewModel.coverToast.collectAsStateWithLifecycle()
     val playlistToast by viewModel.playlistToast.collectAsStateWithLifecycle()
@@ -1412,6 +1434,74 @@ fun LibraryContent(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                    // ADR-0171: Import from file (CSV / M3U / text)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                importFileLauncher.launch(
+                                    arrayOf(
+                                        "text/*",
+                                        "application/vnd.apple.mpegurl",
+                                        "audio/x-mpegurl",
+                                        "application/octet-stream",
+                                        "*/*",
+                                    ),
+                                )
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.UploadFile,
+                            null,
+                            tint = BrandTeal,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        FittingText(
+                            text = "Import from file",
+                            color = BrandTeal,
+                            fontSize = textBodyM(),
+                            minFontSize = textMicro(),
+                            modifier = Modifier.weight(1f),
+                            fillMaxWidth = false,
+                        )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            null,
+                            tint = Color(0xFF444444),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    // ADR-0171: Paste list
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { showPasteImportSheet = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.ContentPaste,
+                            null,
+                            tint = BrandTeal,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        FittingText(
+                            text = "Paste playlist",
+                            color = BrandTeal,
+                            fontSize = textBodyM(),
+                            minFontSize = textMicro(),
+                            modifier = Modifier.weight(1f),
+                            fillMaxWidth = false,
+                        )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            null,
+                            tint = Color(0xFF444444),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     HorizontalDivider(color = Color(0xFF2A2A3E), modifier = Modifier.padding(horizontal = 16.dp))
                     Spacer(Modifier.height(12.dp))
                     // Title
@@ -1661,6 +1751,183 @@ fun LibraryContent(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ADR-0171: paste playlist text
+    if (showPasteImportSheet) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                showPasteImportSheet = false
+                pasteImportText = ""
+            },
+            containerColor = Surface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        ) {
+            Column(Modifier.padding(bottom = 32.dp)) {
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
+                }
+                Text(
+                    "Paste playlist",
+                    color = Color.White,
+                    fontSize = textHeadingS(),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                )
+                Text(
+                    "One track per line as Artist - Title, or paste a CSV / M3U export.",
+                    color = Color(0xFF888888),
+                    fontSize = textLabelM(),
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = pasteImportText,
+                    onValueChange = { pasteImportText = it },
+                    minLines = 6,
+                    maxLines = 12,
+                    placeholder = { Text("Artist - Title…", color = Color(0xFF666666)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = BrandTeal,
+                        unfocusedBorderColor = Color(0xFF333344),
+                        focusedContainerColor = Color(0xFF252538),
+                        unfocusedContainerColor = Color(0xFF252538),
+                        cursorColor = BrandTeal,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        viewModel.prepareExternalImport(pasteImportText)
+                        showPasteImportSheet = false
+                        pasteImportText = ""
+                    },
+                    enabled = pasteImportText.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
+                ) {
+                    Text("Preview import", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    // ADR-0171: confirm external import
+    val importUi = externalImport
+    if (importUi != null) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                if (!importUi.isImporting) {
+                    val createdId = importUi.result?.playlistId
+                    viewModel.clearExternalImport()
+                    if (createdId != null) onPlaylistClick(createdId)
+                }
+            },
+            containerColor = Surface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        ) {
+            Column(Modifier.padding(bottom = 32.dp)) {
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
+                }
+                Text(
+                    if (importUi.result != null) "Import complete" else "Import playlist",
+                    color = Color.White,
+                    fontSize = textHeadingS(),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                )
+                if (importUi.result == null) {
+                    OutlinedTextField(
+                        value = importUi.draftName,
+                        onValueChange = { viewModel.updateExternalImportName(it) },
+                        singleLine = true,
+                        label = { Text("Playlist name") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = BrandTeal,
+                            unfocusedBorderColor = Color(0xFF333344),
+                            focusedContainerColor = Color(0xFF252538),
+                            unfocusedContainerColor = Color(0xFF252538),
+                            cursorColor = BrandTeal,
+                            focusedLabelColor = BrandTeal,
+                            unfocusedLabelColor = Color(0xFF888888),
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${importUi.rows.size} tracks" +
+                            if (importUi.truncated) " (truncated at 5000)" else "",
+                        color = Color(0xFFCCCCCC),
+                        fontSize = textBodyM(),
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    if (importUi.error != null) {
+                        Text(
+                            importUi.error!!,
+                            color = Color(0xFFFF5252),
+                            fontSize = textLabelM(),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = { viewModel.clearExternalImport() },
+                            enabled = !importUi.isImporting,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252538)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) { Text("Cancel", color = Color.White) }
+                        Button(
+                            onClick = { viewModel.confirmExternalImport() },
+                            enabled = !importUi.isImporting && importUi.rows.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
+                            Text(
+                                if (importUi.isImporting) "Importing…" else "Confirm",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                } else {
+                    val r = importUi.result!!
+                    Text(
+                        "Matched ${r.matched} · Waiting for library ${r.pending}",
+                        color = Color(0xFFCCCCCC),
+                        fontSize = textBodyM(),
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            val id = r.playlistId
+                            viewModel.clearExternalImport()
+                            onPlaylistClick(id)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
+                    ) {
+                        Text("Open playlist", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
