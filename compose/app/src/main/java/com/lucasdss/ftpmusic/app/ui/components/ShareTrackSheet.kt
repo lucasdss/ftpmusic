@@ -41,21 +41,33 @@ import com.lucasdss.ftpmusic.app.ui.textBodyM
 import com.lucasdss.ftpmusic.app.ui.textHeadingS
 import com.lucasdss.ftpmusic.app.ui.textLabelM
 
+/** Confirm payload for [ShareTrackSheet] (ADR-0167 + ADR-0170). */
+sealed class ShareTrackAction {
+    data class Link(val expiresAtMs: Long) : ShareTrackAction()
+    data object ShareFile : ShareTrackAction()
+    data object SaveToDownloads : ShareTrackAction()
+}
+
+private enum class ShareSheetMode { LINK, FILE, DOWNLOADS }
+
 /**
- * Expiry picker + confirm for guest createShare (ADR-0167).
- * Parent supplies [onConfirm] with chosen expiresAtMs; parent creates + chooser.
+ * Mode picker + confirm for track share (link / file / Downloads).
+ * [onConfirm] receives the action; for file/Downloads call [onComplete] when
+ * materialize finishes so the sheet can dismiss after preparing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareTrackSheet(
     title: String,
     artist: String?,
-    onConfirm: (expiresAtMs: Long) -> Unit,
+    onConfirm: (action: ShareTrackAction, onComplete: () -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var mode by remember { mutableStateOf(ShareSheetMode.LINK) }
     var preset by remember { mutableStateOf(ShareExpiryPreset.DEFAULT) }
+    var preparing by remember { mutableStateOf(false) }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!preparing) onDismiss() },
         containerColor = Surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
@@ -93,17 +105,21 @@ fun ShareTrackSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = spacingS()),
                 )
-                val subtitle = artist?.takeIf { it.isNotBlank() }
+                val subtitleArtist = artist?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.player_share_track_unknown_artist)
                 Text(
-                    subtitle,
+                    subtitleArtist,
                     color = Color(0xFF888888),
                     fontSize = textLabelM(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(R.string.player_share_track_subtitle),
+                    when (mode) {
+                        ShareSheetMode.LINK -> stringResource(R.string.player_share_track_subtitle)
+                        ShareSheetMode.FILE -> stringResource(R.string.player_share_track_subtitle_file)
+                        ShareSheetMode.DOWNLOADS -> stringResource(R.string.player_share_track_subtitle_downloads)
+                    },
                     color = Color(0xFF888888),
                     fontSize = textLabelM(),
                     modifier = Modifier.padding(top = spacingS()),
@@ -114,43 +130,91 @@ fun ShareTrackSheet(
                 modifier = Modifier.padding(horizontal = spacingL()),
             )
             Text(
-                stringResource(R.string.player_share_track_expires),
+                stringResource(R.string.player_share_track_mode),
                 color = Color(0xFFAAAAAA),
                 fontSize = textLabelM(),
                 modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingS()),
             )
             SegmentedChipRow {
-                ExpiryChip(
-                    label = stringResource(R.string.player_share_track_expiry_1d),
-                    selected = preset == ShareExpiryPreset.ONE_DAY,
-                    onClick = { preset = ShareExpiryPreset.ONE_DAY },
-                    modifier = Modifier.weight(1f).testTag("share_expiry_1d"),
+                SegmentedChip(
+                    label = stringResource(R.string.player_share_track_mode_link),
+                    selected = mode == ShareSheetMode.LINK,
+                    onClick = { if (!preparing) mode = ShareSheetMode.LINK },
+                    modifier = Modifier.weight(1f).testTag("share_mode_link"),
                 )
-                ExpiryChip(
-                    label = stringResource(R.string.player_share_track_expiry_7d),
-                    selected = preset == ShareExpiryPreset.SEVEN_DAYS,
-                    onClick = { preset = ShareExpiryPreset.SEVEN_DAYS },
-                    modifier = Modifier.weight(1f).testTag("share_expiry_7d"),
+                SegmentedChip(
+                    label = stringResource(R.string.player_share_track_mode_file),
+                    selected = mode == ShareSheetMode.FILE,
+                    onClick = { if (!preparing) mode = ShareSheetMode.FILE },
+                    modifier = Modifier.weight(1f).testTag("share_mode_file"),
                 )
-                ExpiryChip(
-                    label = stringResource(R.string.player_share_track_expiry_30d),
-                    selected = preset == ShareExpiryPreset.THIRTY_DAYS,
-                    onClick = { preset = ShareExpiryPreset.THIRTY_DAYS },
-                    modifier = Modifier.weight(1f).testTag("share_expiry_30d"),
+                SegmentedChip(
+                    label = stringResource(R.string.player_share_track_mode_downloads),
+                    selected = mode == ShareSheetMode.DOWNLOADS,
+                    onClick = { if (!preparing) mode = ShareSheetMode.DOWNLOADS },
+                    modifier = Modifier.weight(1f).testTag("share_mode_downloads"),
                 )
-                ExpiryChip(
-                    label = stringResource(R.string.player_share_track_expiry_1y),
-                    selected = preset == ShareExpiryPreset.ONE_YEAR,
-                    onClick = { preset = ShareExpiryPreset.ONE_YEAR },
-                    modifier = Modifier.weight(1f).testTag("share_expiry_1y"),
+            }
+            if (mode == ShareSheetMode.LINK) {
+                Text(
+                    stringResource(R.string.player_share_track_expires),
+                    color = Color(0xFFAAAAAA),
+                    fontSize = textLabelM(),
+                    modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingS()),
                 )
+                SegmentedChipRow {
+                    ExpiryChip(
+                        label = stringResource(R.string.player_share_track_expiry_1d),
+                        selected = preset == ShareExpiryPreset.ONE_DAY,
+                        onClick = { if (!preparing) preset = ShareExpiryPreset.ONE_DAY },
+                        modifier = Modifier.weight(1f).testTag("share_expiry_1d"),
+                    )
+                    ExpiryChip(
+                        label = stringResource(R.string.player_share_track_expiry_7d),
+                        selected = preset == ShareExpiryPreset.SEVEN_DAYS,
+                        onClick = { if (!preparing) preset = ShareExpiryPreset.SEVEN_DAYS },
+                        modifier = Modifier.weight(1f).testTag("share_expiry_7d"),
+                    )
+                    ExpiryChip(
+                        label = stringResource(R.string.player_share_track_expiry_30d),
+                        selected = preset == ShareExpiryPreset.THIRTY_DAYS,
+                        onClick = { if (!preparing) preset = ShareExpiryPreset.THIRTY_DAYS },
+                        modifier = Modifier.weight(1f).testTag("share_expiry_30d"),
+                    )
+                    ExpiryChip(
+                        label = stringResource(R.string.player_share_track_expiry_1y),
+                        selected = preset == ShareExpiryPreset.ONE_YEAR,
+                        onClick = { if (!preparing) preset = ShareExpiryPreset.ONE_YEAR },
+                        modifier = Modifier.weight(1f).testTag("share_expiry_1y"),
+                    )
+                }
             }
             Spacer(Modifier.height(spacingL()))
             Button(
                 onClick = {
-                    onConfirm(preset.expiresAtMs())
-                    onDismiss()
+                    if (preparing) return@Button
+                    when (mode) {
+                        ShareSheetMode.LINK -> {
+                            onConfirm(ShareTrackAction.Link(preset.expiresAtMs())) { }
+                            onDismiss()
+                        }
+                        ShareSheetMode.FILE -> {
+                            preparing = true
+                            onConfirm(ShareTrackAction.ShareFile) {
+                                preparing = false
+                                onDismiss()
+                            }
+                        }
+                        ShareSheetMode.DOWNLOADS -> {
+                            preparing = true
+                            onConfirm(ShareTrackAction.SaveToDownloads) {
+                                preparing = false
+                                onDismiss()
+                            }
+                        }
+                    }
                 },
+                enabled = !preparing,
                 colors = ButtonDefaults.buttonColors(containerColor = BrandTeal, contentColor = Color.Black),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -158,7 +222,13 @@ fun ShareTrackSheet(
                     .testTag("share_track_confirm"),
             ) {
                 Text(
-                    stringResource(R.string.player_share_track_confirm),
+                    when {
+                        preparing -> stringResource(R.string.player_share_track_preparing)
+                        mode == ShareSheetMode.FILE -> stringResource(R.string.player_share_track_confirm_file)
+                        mode == ShareSheetMode.DOWNLOADS ->
+                            stringResource(R.string.player_share_track_confirm_downloads)
+                        else -> stringResource(R.string.player_share_track_confirm)
+                    },
                     fontWeight = FontWeight.SemiBold,
                 )
             }

@@ -89,6 +89,7 @@ import com.lucasdss.ftpmusic.app.ui.components.DownloadDot
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.InteractiveStarRating
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.player.CastButton
 import com.lucasdss.ftpmusic.app.ui.theme.LocalReduceMotion
@@ -148,7 +149,13 @@ fun PlayerBar(
     onShareQueue: () -> Unit = {},
     onSaveQueueAsPlaylist: (String) -> Unit = {},
     onSaveTrackToPlaylist: () -> Unit = {},
-    onShareTrack: (trackId: String, title: String, artist: String?, expiresAtMs: Long) -> Unit = { _, _, _, _ -> },
+    onShareTrack: (
+        trackId: String,
+        title: String,
+        artist: String?,
+        action: ShareTrackAction,
+        onComplete: () -> Unit,
+    ) -> Unit = { _, _, _, _, _ -> },
     onPlayHistoryTrack: (String) -> Unit = {},
     onRemoveFromQueueBatch: (Set<Int>) -> Unit = {},
     onQueueSheetOpened: () -> Unit = {},
@@ -287,12 +294,13 @@ fun PlayerBar(
                             ShareTrackSheet(
                                 title = state.title.orEmpty(),
                                 artist = state.artist,
-                                onConfirm = { expiresAtMs ->
+                                onConfirm = { action, onComplete ->
                                     onShareTrack(
                                         shareId,
                                         state.title.orEmpty(),
                                         state.artist,
-                                        expiresAtMs,
+                                        action,
+                                        onComplete,
                                     )
                                 },
                                 onDismiss = { showShareTrack = false },

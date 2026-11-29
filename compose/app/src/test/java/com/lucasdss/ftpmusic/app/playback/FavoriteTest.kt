@@ -61,6 +61,7 @@ class FavoriteTest {
         playbackManager: PlaybackManager = mockk(relaxed = true),
         shareRepository: com.lucasdss.ftpmusic.app.data.repository.TrackSharer =
             com.lucasdss.ftpmusic.app.data.repository.ShareRepository.NO_OP,
+        trackFileExporter: com.lucasdss.ftpmusic.app.data.export.TrackFileExporter? = null,
     ): Pair<PlaybackViewModel, FakePlaybackStateProvider> {
         val provider = FakePlaybackStateProvider()
         val viewModel = PlaybackViewModel(
@@ -72,6 +73,8 @@ class FavoriteTest {
             queueDao,
             playlistRepository,
             shareRepository,
+            trackFileExporter,
+            ioDispatcher = testDispatcher,
         )
         return viewModel to provider
     }
@@ -728,6 +731,122 @@ class FavoriteTest {
             viewModel.shareTrack(context, "t1", "Song", null, System.currentTimeMillis() + 1000)
             testDispatcher.scheduler.advanceUntilIdle()
             io.mockk.verify(exactly = 0) { context.startActivity(any()) }
+        } finally {
+            unmockkStatic(android.widget.Toast::class)
+        }
+    }
+
+    @Test
+    fun `shareTrackFile opens chooser on Ready`() = runTest {
+        val exporter = mockk<com.lucasdss.ftpmusic.app.data.export.TrackFileExporter>()
+        val readyFile = java.io.File.createTempFile("share", ".mp3")
+        val ready = com.lucasdss.ftpmusic.app.data.export.TrackFileExporter.ExportResult.Ready(
+            file = readyFile,
+            mimeType = "audio/mpeg",
+            displayName = "Song - Artist.mp3",
+        )
+        coEvery {
+            exporter.materialize(any(), any(), any(), any(), any(), any())
+        } returns ready
+        every { exporter.buildShareIntent(ready) } returns android.content.Intent(android.content.Intent.ACTION_SEND)
+        every { exporter.sweepExports(any()) } returns Unit
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "Song", artist = "Artist", suffix = "mp3")
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            trackDao,
+            trackFileExporter = exporter,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "ok"
+        mockkStatic(android.widget.Toast::class)
+        mockkStatic(android.content.Intent::class)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any<Int>())
+            } returns mockk(relaxed = true)
+            val chooserIntent = mockk<android.content.Intent>(relaxed = true)
+            every { android.content.Intent.createChooser(any(), any()) } returns chooserIntent
+            every { chooserIntent.addFlags(any()) } returns chooserIntent
+            var completed = false
+            viewModel.shareTrackFile(context, "t1", "Song", "Artist") { completed = true }
+            testDispatcher.scheduler.advanceUntilIdle()
+            io.mockk.verify { context.startActivity(chooserIntent) }
+            assertTrue(completed)
+        } finally {
+            readyFile.delete()
+            unmockkStatic(android.widget.Toast::class)
+            unmockkStatic(android.content.Intent::class)
+        }
+    }
+
+    @Test
+    fun `saveTrackToDownloads toasts success`() = runTest {
+        val exporter = mockk<com.lucasdss.ftpmusic.app.data.export.TrackFileExporter>()
+        val readyFile = java.io.File.createTempFile("save", ".mp3")
+        val ready = com.lucasdss.ftpmusic.app.data.export.TrackFileExporter.ExportResult.Ready(
+            file = readyFile,
+            mimeType = "audio/mpeg",
+            displayName = "Song.mp3",
+        )
+        coEvery {
+            exporter.materialize(any(), any(), any(), any(), any(), any())
+        } returns ready
+        every { exporter.saveToDownloads(ready) } returns true
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "Song")
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            trackDao,
+            trackFileExporter = exporter,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "saved"
+        mockkStatic(android.widget.Toast::class)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any<Int>())
+            } returns mockk(relaxed = true)
+            var completed = false
+            viewModel.saveTrackToDownloads(context, "t1", "Song", null) { completed = true }
+            testDispatcher.scheduler.advanceUntilIdle()
+            io.mockk.verify { exporter.saveToDownloads(ready) }
+            assertTrue(completed)
+        } finally {
+            readyFile.delete()
+            unmockkStatic(android.widget.Toast::class)
+        }
+    }
+
+    @Test
+    fun `shareTrackFile toasts offline when no cache and no stream`() = runTest {
+        val exporter = mockk<com.lucasdss.ftpmusic.app.data.export.TrackFileExporter>()
+        coEvery {
+            exporter.materialize(any(), any(), any(), any(), any(), any())
+        } returns com.lucasdss.ftpmusic.app.data.export.TrackFileExporter.ExportResult.Failed(
+            com.lucasdss.ftpmusic.app.data.export.TrackFileExporter.FailReason.OFFLINE_NO_CACHE,
+        )
+        val (viewModel, _) = vm(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            trackFileExporter = exporter,
+        )
+        val context = mockk<android.content.Context>(relaxed = true)
+        every { context.getString(any()) } returns "offline"
+        every { context.getString(any(), *anyVararg()) } returns "offline"
+        mockkStatic(android.widget.Toast::class)
+        val toast = mockk<android.widget.Toast>(relaxed = true)
+        try {
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<CharSequence>(), any())
+            } returns toast
+            every {
+                android.widget.Toast.makeText(any<android.content.Context>(), any<Int>(), any())
+            } returns toast
+            viewModel.shareTrackFile(context, "t1", "Song", "Artist")
+            testDispatcher.scheduler.advanceUntilIdle()
+            io.mockk.verify(exactly = 0) { context.startActivity(any()) }
+            io.mockk.verify(atLeast = 1) { toast.show() }
         } finally {
             unmockkStatic(android.widget.Toast::class)
         }

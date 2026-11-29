@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.db.QueueDao
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.export.TrackFileExporter
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository
@@ -17,6 +18,7 @@ import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
 import com.lucasdss.ftpmusic.app.ui.player.CastButtonState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,7 +44,11 @@ class PlaybackViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val reactionController: CurrentTrackReactionController,
     private val shareRepository: TrackSharer,
+    private val trackFileExporter: TrackFileExporter? = null,
 ) : ViewModel() {
+    /** Override in JVM tests so export work stays on the test scheduler. */
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
     /** JVM-unit-test convenience: builds a real controller over the same mocks. */
     constructor(
         provider: PlaybackStateProvider,
@@ -53,6 +59,8 @@ class PlaybackViewModel @Inject constructor(
         queueDao: QueueDao,
         playlistRepository: PlaylistRepository,
         shareRepository: TrackSharer = ShareRepository.NO_OP,
+        trackFileExporter: TrackFileExporter? = null,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) : this(
         provider,
         playbackManager,
@@ -63,7 +71,10 @@ class PlaybackViewModel @Inject constructor(
         playlistRepository,
         CurrentTrackReactionController(favoriteRepository, trackDao),
         shareRepository,
-    )
+        trackFileExporter,
+    ) {
+        this.ioDispatcher = ioDispatcher
+    }
 
     private val authHelper = SubsonicAuthHelper()
 
@@ -613,6 +624,163 @@ class PlaybackViewModel @Inject constructor(
     }
 
     /**
+     * Share audio file attachment via FileProvider (ADR-0170).
+     * [onComplete] runs on main after success or failure (sheet dismiss).
+     */
+    fun shareTrackFile(
+        context: android.content.Context,
+        trackId: String,
+        title: String,
+        artist: String?,
+        onComplete: () -> Unit = {},
+    ) {
+        exportTrackFile(context, trackId, title, artist, saveToDownloads = false, onComplete = onComplete)
+    }
+
+    /**
+     * Save audio copy into system Downloads (ADR-0170).
+     */
+    fun saveTrackToDownloads(
+        context: android.content.Context,
+        trackId: String,
+        title: String,
+        artist: String?,
+        onComplete: () -> Unit = {},
+    ) {
+        exportTrackFile(context, trackId, title, artist, saveToDownloads = true, onComplete = onComplete)
+    }
+
+    private fun exportTrackFile(
+        context: android.content.Context,
+        trackId: String,
+        title: String,
+        artist: String?,
+        saveToDownloads: Boolean,
+        onComplete: () -> Unit,
+    ) {
+        val exporter = trackFileExporter
+        if (exporter == null || shareInFlight || trackId.isBlank()) {
+            onComplete()
+            return
+        }
+        viewModelScope.launch {
+            if (!shareMutex.tryLock()) {
+                onComplete()
+                return@launch
+            }
+            shareInFlight = true
+            try {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.player_share_track_preparing),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                val entity = trackDao.getTrack(trackId)
+                val streamUrl = try {
+                    buildStreamUrl(trackId).takeIf { it.isNotBlank() }
+                } catch (_: Exception) {
+                    null
+                }
+                // Single IO block so materialize + optional MediaStore write finish together
+                // (nested Dispatchers.IO races unit-test schedulers).
+                val outcome = withContext(ioDispatcher) {
+                    when (
+                        val result = exporter.materialize(
+                            trackId = trackId,
+                            title = title.ifBlank { entity?.title.orEmpty() },
+                            artist = artist ?: entity?.artist,
+                            suffix = entity?.suffix,
+                            contentType = entity?.contentType,
+                            streamUrl = streamUrl,
+                        )
+                    ) {
+                        is TrackFileExporter.ExportResult.Ready -> {
+                            if (saveToDownloads) {
+                                TrackExportUi.Saved(exporter.saveToDownloads(result))
+                            } else {
+                                TrackExportUi.Share(result)
+                            }
+                        }
+                        is TrackFileExporter.ExportResult.Failed ->
+                            TrackExportUi.Failed(result.reason)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    when (outcome) {
+                        is TrackExportUi.Saved -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(
+                                    if (outcome.ok) {
+                                        R.string.player_share_track_downloads_success
+                                    } else {
+                                        R.string.player_share_track_downloads_failed
+                                    },
+                                ),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        is TrackExportUi.Share -> {
+                            val shareIntent = exporter.buildShareIntent(outcome.ready)
+                            val chooser = android.content.Intent.createChooser(
+                                shareIntent,
+                                context.getString(R.string.player_share_track_file_chooser_title),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(chooser)
+                            exporter.sweepExports(keep = outcome.ready.file)
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.player_share_track_file_success),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        is TrackExportUi.Failed -> {
+                            val msg = when (outcome.reason) {
+                                TrackFileExporter.FailReason.OFFLINE_NO_CACHE ->
+                                    R.string.player_share_track_file_offline
+                                TrackFileExporter.FailReason.MEDIASTORE ->
+                                    R.string.player_share_track_downloads_failed
+                                else ->
+                                    if (saveToDownloads) {
+                                        R.string.player_share_track_downloads_failed
+                                    } else {
+                                        R.string.player_share_track_file_failed
+                                    }
+                            }
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(msg),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic", "exportTrackFile failed: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(
+                            if (saveToDownloads) {
+                                R.string.player_share_track_downloads_failed
+                            } else {
+                                R.string.player_share_track_file_failed
+                            },
+                        ),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } finally {
+                shareInFlight = false
+                shareMutex.unlock()
+                withContext(Dispatchers.Main) { onComplete() }
+            }
+        }
+    }
+
+    /**
      * Save queue as local-first playlist, publish public on Navidrome, share deep link.
      * ADR-0076 — replaces prior server-only shareQueue exception (ADR-0015 row 18).
      */
@@ -894,3 +1062,10 @@ data class QueueHistoryTrack(
     val artist: String? = null,
     val coverArtId: String? = null,
 )
+
+/** Internal UI outcome after track file materialize (ADR-0170). */
+private sealed class TrackExportUi {
+    data class Saved(val ok: Boolean) : TrackExportUi()
+    data class Share(val ready: TrackFileExporter.ExportResult.Ready) : TrackExportUi()
+    data class Failed(val reason: TrackFileExporter.FailReason) : TrackExportUi()
+}

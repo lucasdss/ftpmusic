@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR-0170: FileProvider paths for share-export audio attachments only. -->
+<paths>
+    <cache-path name="share_exports" path="share_exports/" />
+</paths>

@@ -1231,14 +1231,43 @@ fun FtpmusicNavHost() {
                         val onShareQueue =
                             remember(playbackViewModel, appContext) { { playbackViewModel.shareQueue(appContext) } }
                         val onShareTrack = remember(playbackViewModel, appContext) {
-                            { trackId: String, title: String, artist: String?, expiresAtMs: Long ->
-                                playbackViewModel.shareTrack(
-                                    appContext,
-                                    trackId,
-                                    title,
-                                    artist,
-                                    expiresAtMs,
-                                )
+                            {
+                                    trackId: String,
+                                    title: String,
+                                    artist: String?,
+                                    action: com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction,
+                                    onComplete: () -> Unit,
+                                ->
+                                when (action) {
+                                    is com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction.Link -> {
+                                        playbackViewModel.shareTrack(
+                                            appContext,
+                                            trackId,
+                                            title,
+                                            artist,
+                                            action.expiresAtMs,
+                                        )
+                                        onComplete()
+                                    }
+                                    com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction.ShareFile -> {
+                                        playbackViewModel.shareTrackFile(
+                                            appContext,
+                                            trackId,
+                                            title,
+                                            artist,
+                                            onComplete,
+                                        )
+                                    }
+                                    com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction.SaveToDownloads -> {
+                                        playbackViewModel.saveTrackToDownloads(
+                                            appContext,
+                                            trackId,
+                                            title,
+                                            artist,
+                                            onComplete,
+                                        )
+                                    }
+                                }
                             }
                         }
                         val onSaveQueueAsPlaylist = remember(playbackViewModel, appContext) {

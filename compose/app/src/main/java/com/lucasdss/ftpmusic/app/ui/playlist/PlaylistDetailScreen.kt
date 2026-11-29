@@ -66,6 +66,7 @@ import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverSubject
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
+import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
@@ -787,14 +788,37 @@ fun PlaylistDetailScreen(
         ShareTrackSheet(
             title = track.title,
             artist = track.artist,
-            onConfirm = { expiresAtMs ->
-                playbackViewModel.shareTrack(
-                    context,
-                    track.id,
-                    track.title,
-                    track.artist,
-                    expiresAtMs,
-                )
+            onConfirm = { action, onComplete ->
+                when (action) {
+                    is ShareTrackAction.Link -> {
+                        playbackViewModel.shareTrack(
+                            context,
+                            track.id,
+                            track.title,
+                            track.artist,
+                            action.expiresAtMs,
+                        )
+                        onComplete()
+                    }
+                    ShareTrackAction.ShareFile -> {
+                        playbackViewModel.shareTrackFile(
+                            context,
+                            track.id,
+                            track.title,
+                            track.artist,
+                            onComplete,
+                        )
+                    }
+                    ShareTrackAction.SaveToDownloads -> {
+                        playbackViewModel.saveTrackToDownloads(
+                            context,
+                            track.id,
+                            track.title,
+                            track.artist,
+                            onComplete,
+                        )
+                    }
+                }
             },
             onDismiss = { shareTrack = null },
         )
