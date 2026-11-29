@@ -78,8 +78,9 @@ class SharesViewModelTest {
 
     @Test
     fun `delete success removes row`() = runTest {
-        coEvery { shareRepository.listShares() } returns ShareListResult.Success(
-            listOf(sampleShare("s1"), sampleShare("s2")),
+        coEvery { shareRepository.listShares() } returnsMany listOf(
+            ShareListResult.Success(listOf(sampleShare("s1"), sampleShare("s2"))),
+            ShareListResult.Success(listOf(sampleShare("s2"))),
         )
         coEvery { shareRepository.deleteShare("s1") } returns ShareDeleteResult.Success
         val vm = SharesViewModel(shareRepository)
@@ -90,6 +91,7 @@ class SharesViewModelTest {
         assertEquals(ShareDeleteResult.Success, done)
         assertEquals(listOf("s2"), vm.state.value.shares.map { it.id })
         coVerify { shareRepository.deleteShare("s1") }
+        coVerify(exactly = 2) { shareRepository.listShares() }
     }
 
     @Test

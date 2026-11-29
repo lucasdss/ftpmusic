@@ -150,9 +150,24 @@ class SharesViewModel @Inject constructor(
             try {
                 val result = shareRepository.deleteShare(shareId)
                 if (result is ShareDeleteResult.Success) {
-                    _state.value = _state.value.copy(
-                        shares = _state.value.shares.filterNot { it.id == shareId },
-                    )
+                    // Spec §4: refresh list after delete. Mutex serializes with refresh()
+                    // so an in-flight load cannot resurrect the deleted row.
+                    loadMutex.withLock {
+                        when (val list = shareRepository.listShares()) {
+                            is ShareListResult.Success -> {
+                                _state.value = SharesUiState(
+                                    shares = list.shares,
+                                    status = SharesLoadStatus.Ready,
+                                    refreshing = false,
+                                )
+                            }
+                            else -> {
+                                _state.value = _state.value.copy(
+                                    shares = _state.value.shares.filterNot { it.id == shareId },
+                                )
+                            }
+                        }
+                    }
                 }
                 onDone(result)
             } finally {

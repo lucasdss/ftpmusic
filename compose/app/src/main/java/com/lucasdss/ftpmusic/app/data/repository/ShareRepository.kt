@@ -259,14 +259,34 @@ class ShareRepository @Inject constructor(
             (map["id"] as? String) ?: map["id"]?.toString().orEmpty()
 
         /**
-         * Subsonic may return expires as epoch ms (number) or ISO-8601 string.
-         * Numbers are preferred; ISO strings are left as null (display uses raw later if needed).
+         * Subsonic/Navidrome share expires: epoch ms/sec (number) or ISO-8601 / RFC3339
+         * string (Navidrome `time.Time`). Same shape as [MetadataSyncWorker.parsePlayDateMs].
          */
-        fun parseExpiresMs(raw: Any?): Long? = when (raw) {
-            null -> null
-            is Number -> raw.toLong().takeIf { it > 0L }
-            is String -> raw.toLongOrNull()?.takeIf { it > 0L }
-            else -> null
+        fun parseExpiresMs(raw: Any?): Long? {
+            when (raw) {
+                null -> return null
+                is Number -> {
+                    val n = raw.toLong()
+                    return if (n in 1..9_999_999_999L) n * 1000L else n.takeIf { it > 0L }
+                }
+                is String -> {
+                    val trimmed = raw.trim()
+                    if (trimmed.isEmpty()) return null
+                    trimmed.toLongOrNull()?.let { n ->
+                        return if (n in 1..9_999_999_999L) n * 1000L else n.takeIf { it > 0L }
+                    }
+                    return try {
+                        java.time.Instant.parse(trimmed).toEpochMilli()
+                    } catch (_: Exception) {
+                        try {
+                            java.time.OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                else -> return null
+            }
         }
     }
 }

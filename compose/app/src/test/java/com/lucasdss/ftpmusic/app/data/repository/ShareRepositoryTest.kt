@@ -195,6 +195,50 @@ class ShareRepositoryTest {
     }
 
     @Test
+    fun `parseExpiresMs handles epoch ms sec and Navidrome RFC3339`() {
+        assertEquals(1_800_000_000_000L, ShareRepository.parseExpiresMs(1_800_000_000_000L))
+        assertEquals(1_800_000_000_000L, ShareRepository.parseExpiresMs(1_800_000_000L))
+        assertEquals(
+            java.time.Instant.parse("2016-03-02T20:30:00Z").toEpochMilli(),
+            ShareRepository.parseExpiresMs("2016-03-02T20:30:00Z"),
+        )
+        assertEquals(
+            java.time.Instant.parse("2024-01-15T12:00:00Z").toEpochMilli(),
+            ShareRepository.parseExpiresMs("2024-01-15T12:00:00+00:00"),
+        )
+        assertEquals(null, ShareRepository.parseExpiresMs(null))
+        assertEquals(null, ShareRepository.parseExpiresMs(""))
+        assertEquals(null, ShareRepository.parseExpiresMs("not-a-date"))
+    }
+
+    @Test
+    fun `parseListSharesResponse parses Navidrome ISO expires`() {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "shares" to mapOf(
+                    "share" to listOf(
+                        mapOf(
+                            "id" to "s1",
+                            "url" to "https://nd.example/share/s1",
+                            "description" to "Track A",
+                            "visitCount" to 1,
+                            "expires" to "2016-03-02T20:30:00Z",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val result = ShareRepository.parseListSharesResponse(response, auth)
+        assertTrue(result is ShareListResult.Success)
+        val share = (result as ShareListResult.Success).shares.single()
+        assertEquals(
+            java.time.Instant.parse("2016-03-02T20:30:00Z").toEpochMilli(),
+            share.expiresAtMs,
+        )
+    }
+
+    @Test
     fun `parseListSharesResponse empty when shares missing`() {
         val response = mapOf("subsonic-response" to mapOf("status" to "ok"))
         val result = ShareRepository.parseListSharesResponse(response, auth)
