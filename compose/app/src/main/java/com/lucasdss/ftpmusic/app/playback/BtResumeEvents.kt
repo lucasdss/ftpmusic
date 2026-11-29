@@ -18,9 +18,12 @@ object BtResumeEvents {
      * `allow`, `skip`, `selected_null_mac`, `Started`, `NotificationFallback`,
      * `notif_disabled`, `info_notif_disabled`, `warm_a2dp`, `tap_play`,
      * `autoplay`, `autoplay_rebind`, `empty_queue`, `offline_empty`, `skip_playing`,
-     * `play_suppressed`, `ignore_remote_stop`, `play_gated`.
+     * `play_suppressed`, `ignore_remote_stop`, `play_gated`,
+     * `route_rebind`, `route_skip_paused`, `route_skip_casting`, `route_skip_no_player`,
+     * `route_rebind_debounced`.
      * Path B allow/Started extras include `source=warm|cold` (ADR-0154).
      * Skip/rebind extras include `isPlaying` / `a2dpOut` / `source` for Tesla triage.
+     * `route_rebind` is resume-independent: policy-skip + already `isPlaying`.
      */
     fun record(reason: String, extras: String = "") {
         val safeReason = reason.replace('\n', ' ').take(48)

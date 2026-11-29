@@ -86,6 +86,15 @@ class BtConnectionReceiver : BroadcastReceiver() {
             starter: (Context) -> BtAutoplayStarter.StartResult = {
                 BtAutoplayStarter.startAutoplay(it, source = source)
             },
+            /** Resume-independent HU latch fix; default probes [PlayerHolder]. */
+            routeReassert: () -> Unit = {
+                BtRouteReassert.reassertFromPlayerHolder(
+                    nowMs = nowMs,
+                    lastAcceptedAtMsByKey = debounceMap,
+                    sdkInt = sdkInt,
+                    source = source,
+                )
+            },
         ): Boolean {
             val sourceTag = "source=$source"
             val enabled = BtResumeStorage.isEnabled(storage)
@@ -126,6 +135,8 @@ class BtConnectionReceiver : BroadcastReceiver() {
                 )
                 BtResumeEvents.record("selected_null_mac", "sdk=$sdkInt $sourceTag")
                 postSelectedNullMacNotif(context)
+                // Already-playing sessions still need HU latch reassert (no Path B).
+                routeReassert()
                 return true
             }
             val allow = BtResumePolicy.shouldResume(
@@ -150,6 +161,8 @@ class BtConnectionReceiver : BroadcastReceiver() {
                     "skip",
                     "enabled=$enabled mode=$mode casting=$casting sdk=$sdkInt $sourceTag",
                 )
+                // Resume-OFF / policy-skip: reassert route only if already playing.
+                routeReassert()
                 return false
             }
             android.util.Log.i(

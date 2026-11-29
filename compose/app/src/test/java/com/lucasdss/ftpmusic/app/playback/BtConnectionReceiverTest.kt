@@ -167,11 +167,68 @@ class BtConnectionReceiverTest {
                 nowMs = 50_000L + it,
                 starter = starter,
                 postSelectedNullMacNotif = postNotif,
+                routeReassert = {},
             )
         }
         verify(exactly = 1) { postNotif.invoke(ctx) }
         verify(exactly = 0) { starter.invoke(any()) }
         assertTrue(BtResumeEvents.recent().any { it.contains("selected_null_mac") })
         assertTrue(BtResumeEvents.recent().any { it.contains("selected_null_mac_debounced") })
+    }
+
+    @Test
+    fun `policy skip invokes routeReassert without starter`() {
+        val storage = mockk<SecureStorage>()
+        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "false"
+        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
+        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
+        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
+        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
+        val routeReassert = mockk<() -> Unit>(relaxed = true)
+        assertFalse(
+            BtConnectionReceiver.dispatchBtConnect(
+                context = mockk(relaxed = true),
+                storage = storage,
+                deviceMac = "AA:BB:CC:DD:EE:FF",
+                casting = false,
+                nowMs = 50_000,
+                starter = starter,
+                source = BtConnectionReceiver.SOURCE_WARM,
+                routeReassert = routeReassert,
+            ),
+        )
+        verify(exactly = 0) { starter.invoke(any()) }
+        verify(exactly = 1) { routeReassert.invoke() }
+        assertTrue(BtResumeEvents.recent().any { it.contains("skip") })
+    }
+
+    @Test
+    fun `selected_null_mac invokes routeReassert after Resume notif`() {
+        val storage = mockk<SecureStorage>()
+        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
+        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
+        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
+            """["11:22:33:44:55:66"]"""
+        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
+        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
+        val postNotif = mockk<(Context) -> Unit>(relaxed = true)
+        val routeReassert = mockk<() -> Unit>(relaxed = true)
+        assertTrue(
+            BtConnectionReceiver.dispatchBtConnect(
+                context = mockk(relaxed = true),
+                storage = storage,
+                deviceMac = null,
+                casting = false,
+                nowMs = 80_000,
+                starter = starter,
+                postSelectedNullMacNotif = postNotif,
+                routeReassert = routeReassert,
+            ),
+        )
+        verify(exactly = 1) { postNotif.invoke(any()) }
+        verify(exactly = 0) { starter.invoke(any()) }
+        verify(exactly = 1) { routeReassert.invoke() }
     }
 }
