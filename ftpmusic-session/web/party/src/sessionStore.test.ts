@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMs, canControl, canSkip } from './sessionStore'
+import { formatMs, canControl, canSkip, isHost } from './sessionStore'
 import type { SessionDocument } from './types'
 
 function baseSession(overrides: Partial<SessionDocument> = {}): SessionDocument {
@@ -49,5 +49,23 @@ describe('permissions', () => {
     expect(canControl(s, false)).toBe(false)
     expect(canSkip(s, false)).toBe(false)
     expect(canSkip(s, true)).toBe(true)
+  })
+})
+
+describe('isHost', () => {
+  it('matches host by memberId', () => {
+    const s = baseSession({
+      members: [
+        {
+          memberId: 'h1',
+          username: 'host',
+          displayName: 'Host',
+          role: 'host',
+          joinedAt: new Date().toISOString(),
+        },
+      ],
+    })
+    expect(isHost(s, 'h1')).toBe(true)
+    expect(isHost(s, 'guest')).toBe(false)
   })
 })

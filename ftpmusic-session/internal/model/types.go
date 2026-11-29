@@ -170,6 +170,7 @@ type CreateSessionResponse struct {
 	Session     SessionDocument `json:"session"`
 	JoinCode    string          `json:"joinCode"`
 	MemberToken string          `json:"memberToken"`
+	MemberID    string          `json:"memberId"`
 	SPAURL      string          `json:"spaUrl"`
 	EventsURL   string          `json:"eventsUrl"`
 }
@@ -178,14 +179,16 @@ type CreateSessionResponse struct {
 type JoinResponse struct {
 	Session     SessionDocument `json:"session"`
 	MemberToken string          `json:"memberToken"`
+	MemberID    string          `json:"memberId"`
 	EventsURL   string          `json:"eventsUrl"`
 }
 
 // ResolveResponse maps a join code to session endpoints.
 type ResolveResponse struct {
-	SessionID string `json:"sessionId"`
-	EventsURL string `json:"eventsUrl"`
-	SPAURL    string `json:"spaUrl"`
+	SessionID   string `json:"sessionId"`
+	EventsURL   string `json:"eventsUrl"`
+	SPAURL      string `json:"spaUrl"`
+	PinRequired bool   `json:"pinRequired"`
 }
 
 // HealthResponse is the feature-detect payload.

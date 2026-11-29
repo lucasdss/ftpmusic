@@ -1,0 +1,123 @@
+package party
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
+)
+
+func testService(t *testing.T) (*Service, *kv.Store) {
+	t.Helper()
+	store, err := kv.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New("http://127.0.0.1:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, sse.NewHub(), gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	return svc, store
+}
+
+func seedSession(t *testing.T, store *kv.Store, doc model.SessionDocument, pinHash string) {
+	t.Helper()
+	now := time.Now().UTC()
+	if doc.CreatedAt.IsZero() {
+		doc.CreatedAt = now
+		doc.LastActivityAt = now
+		doc.ExpiresAt = now.Add(time.Hour)
+	}
+	if err := store.PutSession(context.Background(), doc, pinHash, model.HostCreds{User: doc.HostUser}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolvePinRequired(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	hash, err := auth.HashPIN("1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "aabbccddee", HostUser: "host", Revision: 1, PinRequired: true,
+		Transport: model.Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, hash)
+	resp, err := svc.Resolve(ctx, "aabbccddee")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.PinRequired || resp.SessionID != "s1" {
+		t.Fatalf("%+v", resp)
+	}
+}
+
+func TestJoinInvalidPIN(t *testing.T) {
+	svc, store := testService(t)
+	hash, _ := auth.HashPIN("1234")
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "aabbccddee", HostUser: "host", Revision: 1, PinRequired: true,
+		Transport: model.Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, hash)
+	_, err := svc.Join(context.Background(), "s1", JoinRequest{JoinCode: "aabbccddee", Pin: "0000", DisplayName: "Ada"})
+	if err != ErrInvalidPIN {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestRemoveCurrentEntryRepairsTransport(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanReorder: true},
+		Queue: []QueueEntry{
+			{EntryID: "e1", TrackID: "t1"},
+			{EntryID: "e2", TrackID: "t2"},
+			{EntryID: "e3", TrackID: "t3"},
+		},
+		Transport: Transport{State: TransportPlaying, EntryID: "e2", TrackID: "t2", PositionMs: 9000, UpdatedAt: now},
+	}
+	seedSession(t, store, doc, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+
+	next, err := svc.ApplyQueue(ctx, "s1", host, QueueOp{Op: "remove", EntryID: "e2", ExpectedRevision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Queue) != 2 {
+		t.Fatalf("queue=%d", len(next.Queue))
+	}
+	if next.Transport.EntryID != "e3" || next.Transport.TrackID != "t3" {
+		t.Fatalf("transport=%+v", next.Transport)
+	}
+	if next.Transport.PositionMs != 0 {
+		t.Fatalf("position not reset: %d", next.Transport.PositionMs)
+	}
+
+	next, err = svc.ApplyQueue(ctx, "s1", host, QueueOp{Op: "remove", EntryID: "e3", ExpectedRevision: next.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.EntryID != "e1" {
+		t.Fatalf("expected fallback to e1, got %+v", next.Transport)
+	}
+
+	next, err = svc.ApplyQueue(ctx, "s1", host, QueueOp{Op: "remove", EntryID: "e1", ExpectedRevision: next.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.EntryID != "" || next.Transport.State != TransportStopped {
+		t.Fatalf("expected stopped empty, got %+v", next.Transport)
+	}
+}

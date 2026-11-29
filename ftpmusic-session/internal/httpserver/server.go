@@ -98,7 +98,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
-	setMemberCookie(w, resp.MemberToken)
+	setMemberCookie(w, r, resp.MemberToken)
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -115,10 +115,14 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, kv.ErrNotFound) {
 			status = http.StatusNotFound
 		}
+		if errors.Is(err, party.ErrInvalidPIN) {
+			http.Error(w, "invalid pin", http.StatusForbidden)
+			return
+		}
 		http.Error(w, err.Error(), status)
 		return
 	}
-	setMemberCookie(w, resp.MemberToken)
+	setMemberCookie(w, r, resp.MemberToken)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -173,7 +177,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
-		if err.Error() == "forbidden" {
+		if errors.Is(err, party.ErrForbidden) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -205,7 +209,7 @@ func (s *Server) handleTransport(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
-		if err.Error() == "forbidden" {
+		if errors.Is(err, party.ErrForbidden) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -253,12 +257,18 @@ func (s *Server) handlePlaybackNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	creds := auth.ExtractSubsonicCreds(r)
+	ndUser, err := s.svc.Auth.Validate(creds)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	var req party.PlaybackNodeRequest
 	if err := decodeJSON(r, &req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	doc, err := s.svc.RegisterPlaybackNode(r.Context(), id, member, req)
+	doc, err := s.svc.RegisterPlaybackNode(r.Context(), id, member, req, ndUser)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
@@ -282,6 +292,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.Heartbeat(r.Context(), id, member, req); err != nil {
+		if errors.Is(err, party.ErrNoPlaybackLease) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
@@ -330,6 +344,7 @@ func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	clearMemberCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -528,15 +543,36 @@ func writeStoreErr(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-func setMemberCookie(w http.ResponseWriter, token string) {
+func setMemberCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "memberToken",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int((4 * time.Hour).Seconds()),
 	})
+}
+
+func clearMemberCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "memberToken",
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+}
+
+func requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.ToLower(r.Header.Get("X-Forwarded-Proto"))
+	return proto == "https"
 }
 
 func queryInt(r *http.Request, key string, def int) int {

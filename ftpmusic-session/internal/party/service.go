@@ -19,6 +19,15 @@ import (
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
 )
 
+var (
+	// ErrInvalidPIN is returned when a PIN-protected session is joined without the correct PIN.
+	ErrInvalidPIN = errors.New("invalid pin")
+	// ErrForbidden is returned when the member lacks permission.
+	ErrForbidden = errors.New("forbidden")
+	// ErrNoPlaybackLease is returned when heartbeat runs before a node is registered.
+	ErrNoPlaybackLease = errors.New("playback node not registered")
+)
+
 // Service owns party session lifecycle and mutations.
 type Service struct {
 	Store        *kv.Store
@@ -154,6 +163,7 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 		Session:     doc,
 		JoinCode:    joinCode,
 		MemberToken: memberToken,
+		MemberID:    hostMember.MemberID,
 		SPAURL:      s.PublicBase + "/party/" + joinCode,
 		EventsURL:   s.PublicBase + "/rest/ext/party/sessions/" + doc.ID + "/events",
 	}, nil
@@ -170,7 +180,7 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		return JoinResponse{}, fmt.Errorf("invalid join code")
 	}
 	if doc.PinRequired && !auth.CheckPIN(req.Pin, pinHash) {
-		return JoinResponse{}, fmt.Errorf("invalid pin")
+		return JoinResponse{}, ErrInvalidPIN
 	}
 	display := strings.TrimSpace(req.DisplayName)
 	if display == "" {
@@ -220,6 +230,7 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 	return JoinResponse{
 		Session:     next,
 		MemberToken: memberToken,
+		MemberID:    member.MemberID,
 		EventsURL:   s.PublicBase + "/rest/ext/party/sessions/" + sessionID + "/events",
 	}, nil
 }
@@ -231,9 +242,10 @@ func (s *Service) Resolve(ctx context.Context, code string) (ResolveResponse, er
 		return ResolveResponse{}, err
 	}
 	return ResolveResponse{
-		SessionID: doc.ID,
-		EventsURL: s.PublicBase + "/rest/ext/party/sessions/" + doc.ID + "/events",
-		SPAURL:    s.PublicBase + "/party/" + doc.JoinCode,
+		SessionID:   doc.ID,
+		EventsURL:   s.PublicBase + "/rest/ext/party/sessions/" + doc.ID + "/events",
+		SPAURL:      s.PublicBase + "/party/" + doc.JoinCode,
+		PinRequired: doc.PinRequired,
 	}, nil
 }
 
@@ -309,13 +321,15 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 			return cur, []Change{{Type: "queue_add", Data: entry}}, nil
 		case "remove":
 			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
-				return cur, nil, fmt.Errorf("forbidden")
+				return cur, nil, ErrForbidden
 			}
 			found := false
+			removedIdx := -1
 			out := make([]QueueEntry, 0, len(cur.Queue))
-			for _, e := range cur.Queue {
+			for i, e := range cur.Queue {
 				if e.EntryID == op.EntryID {
 					found = true
+					removedIdx = i
 					continue
 				}
 				out = append(out, e)
@@ -323,11 +337,17 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 			if !found {
 				return cur, nil, fmt.Errorf("entry not found")
 			}
+			wasCurrent := cur.Transport.EntryID == op.EntryID
 			cur.Queue = out
-			return cur, []Change{{Type: "queue_remove", Data: map[string]string{"entryId": op.EntryID}}}, nil
+			changes := []Change{{Type: "queue_remove", Data: map[string]string{"entryId": op.EntryID}}}
+			if wasCurrent {
+				repairTransportAfterRemove(&cur, removedIdx)
+				changes = append(changes, Change{Type: "transport", Data: cur.Transport})
+			}
+			return cur, changes, nil
 		case "move":
 			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
-				return cur, nil, fmt.Errorf("forbidden")
+				return cur, nil, ErrForbidden
 			}
 			if op.ToIndex == nil {
 				return cur, nil, fmt.Errorf("toIndex required")
@@ -370,11 +390,11 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 			switch op.Op {
 			case "play", "pause":
 				if !cur.Permissions.GuestsCanControlPlayback {
-					return cur, nil, fmt.Errorf("forbidden")
+					return cur, nil, ErrForbidden
 				}
 			case "skip", "previous":
 				if !cur.Permissions.GuestsCanSkip && !cur.Permissions.GuestsCanControlPlayback {
-					return cur, nil, fmt.Errorf("forbidden")
+					return cur, nil, ErrForbidden
 				}
 			}
 		}
@@ -429,7 +449,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 // PatchPermissions updates guest permissions (host only).
 func (s *Service) PatchPermissions(ctx context.Context, sessionID string, member kv.MemberRecord, patch PermissionsPatch) (SessionDocument, error) {
 	if member.Role != RoleHost {
-		return SessionDocument{}, fmt.Errorf("forbidden")
+		return SessionDocument{}, ErrForbidden
 	}
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, patch.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if patch.GuestsCanControlPlayback != nil {
@@ -456,9 +476,9 @@ func (s *Service) PatchPermissions(ctx context.Context, sessionID string, member
 }
 
 // RegisterPlaybackNode sets/refreshes the host playback device lease.
-func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, member kv.MemberRecord, req PlaybackNodeRequest) (SessionDocument, error) {
+func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, member kv.MemberRecord, req PlaybackNodeRequest, ndUser string) (SessionDocument, error) {
 	if member.Role != RoleHost {
-		return SessionDocument{}, fmt.Errorf("forbidden")
+		return SessionDocument{}, ErrForbidden
 	}
 	if req.DeviceID == "" {
 		return SessionDocument{}, fmt.Errorf("deviceId required")
@@ -466,6 +486,9 @@ func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, me
 	doc, _, err := s.Store.GetSession(ctx, sessionID)
 	if err != nil {
 		return SessionDocument{}, err
+	}
+	if ndUser == "" || !strings.EqualFold(ndUser, doc.HostUser) {
+		return SessionDocument{}, ErrForbidden
 	}
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		cur.PlaybackNode = &PlaybackNode{DeviceID: req.DeviceID, LastSeen: time.Now().UTC()}
@@ -494,11 +517,14 @@ func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, me
 // Heartbeat updates projection fields without fighting queue CAS when possible.
 func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.MemberRecord, req HeartbeatRequest) error {
 	if member.Role != RoleHost {
-		return fmt.Errorf("forbidden")
+		return ErrForbidden
 	}
 	doc, _, err := s.Store.GetSession(ctx, sessionID)
 	if err != nil {
 		return err
+	}
+	if doc.PlaybackNode == nil || doc.PlaybackNode.DeviceID == "" {
+		return ErrNoPlaybackLease
 	}
 	_, _, _, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if cur.PlaybackNode != nil {
@@ -529,7 +555,7 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 // Kick removes a member (host only).
 func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRecord, req KickRequest) (SessionDocument, error) {
 	if member.Role != RoleHost {
-		return SessionDocument{}, fmt.Errorf("forbidden")
+		return SessionDocument{}, ErrForbidden
 	}
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, req.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		out := make([]Member, 0, len(cur.Members))
@@ -557,7 +583,7 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 // EndSession deletes the party and broadcasts ended.
 func (s *Service) EndSession(ctx context.Context, sessionID string, member kv.MemberRecord) error {
 	if member.Role != RoleHost {
-		return fmt.Errorf("forbidden")
+		return ErrForbidden
 	}
 	if err := s.Store.DeleteSession(ctx, sessionID); err != nil {
 		return err
@@ -682,6 +708,27 @@ func (s *Service) allowSearch(sessionID, memberID string) bool {
 	}
 	b.count++
 	return true
+}
+
+func repairTransportAfterRemove(cur *SessionDocument, removedIdx int) {
+	now := time.Now().UTC()
+	cur.Transport.PositionMs = 0
+	cur.Transport.UpdatedAt = now
+	if len(cur.Queue) == 0 {
+		cur.Transport.State = TransportStopped
+		cur.Transport.TrackID = ""
+		cur.Transport.EntryID = ""
+		return
+	}
+	idx := removedIdx
+	if idx >= len(cur.Queue) {
+		idx = len(cur.Queue) - 1
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	cur.Transport.EntryID = cur.Queue[idx].EntryID
+	cur.Transport.TrackID = cur.Queue[idx].TrackID
 }
 
 func insertAt(q []QueueEntry, idx int, e QueueEntry) []QueueEntry {

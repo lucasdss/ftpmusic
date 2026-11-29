@@ -6,11 +6,11 @@ import type {
   SessionDocument,
 } from './types'
 
-const tokenKey = 'memberToken'
+const memberIdKey = 'memberId'
+const legacyTokenKey = 'memberToken'
 
 export function getJoinCodeFromPath(): string {
   const parts = window.location.pathname.split('/').filter(Boolean)
-  // /party/{joinCode}
   const idx = parts.indexOf('party')
   if (idx >= 0 && parts[idx + 1] && parts[idx + 1] !== 'assets') {
     return parts[idx + 1]
@@ -18,31 +18,39 @@ export function getJoinCodeFromPath(): string {
   return ''
 }
 
-export function getMemberToken(): string {
-  return localStorage.getItem(tokenKey) || readCookie(tokenKey) || ''
+export function clearLegacyMemberToken() {
+  try {
+    localStorage.removeItem(legacyTokenKey)
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
-export function setMemberToken(token: string) {
-  localStorage.setItem(tokenKey, token)
+export function getStoredMemberId(): string {
+  try {
+    return sessionStorage.getItem(memberIdKey) || ''
+  } catch {
+    return ''
+  }
 }
 
-function readCookie(name: string): string {
-  const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))
-  return m ? decodeURIComponent(m[1]) : ''
+export function setStoredMemberId(id: string) {
+  try {
+    if (id) sessionStorage.setItem(memberIdKey, id)
+    else sessionStorage.removeItem(memberIdKey)
+  } catch {
+    /* ignore */
+  }
 }
 
 async function api<T>(
   path: string,
   init: RequestInit = {},
-  opts: { auth?: boolean } = { auth: true },
+  _opts: { auth?: boolean } = { auth: true },
 ): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json')
-  }
-  if (opts.auth !== false) {
-    const token = getMemberToken()
-    if (token) headers.set('Authorization', `Bearer ${token}`)
   }
   const res = await fetch(path, { ...init, headers, credentials: 'include' })
   if (res.status === 204) {
@@ -132,6 +140,5 @@ export function clientTag(): string {
 }
 
 export function eventsUrl(sessionId: string, role: 'member' | 'playbackNode' = 'member'): string {
-  const token = encodeURIComponent(getMemberToken())
-  return `/rest/ext/party/sessions/${sessionId}/events?role=${role}&memberToken=${token}`
+  return `/rest/ext/party/sessions/${sessionId}/events?role=${role}`
 }

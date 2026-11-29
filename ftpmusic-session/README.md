@@ -31,6 +31,10 @@ cp .env.example .env
 make build          # builds SPA + gateway binary
 make test           # Go + SPA unit tests
 make run            # listens on :8080 by default
+
+From the repo root, use `make session-test` / `make session-build` (or
+`make test-all`) so sidecar changes are covered outside the Android-only
+`make test` path.
 ```
 
 Open `http://127.0.0.1:8080/rest/ext/party/health` — should return

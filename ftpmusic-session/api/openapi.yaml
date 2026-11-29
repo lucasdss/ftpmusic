@@ -185,7 +185,7 @@ paths:
   /rest/ext/party/sessions/{id}/playback-node:
     post:
       summary: Register or refresh playback-node lease
-      security: [{ memberToken: [] }]
+      security: [{ subsonicAuth: [], memberToken: [] }]
       parameters:
         - $ref: "#/components/parameters/SessionId"
       requestBody:
@@ -200,6 +200,10 @@ paths:
       responses:
         "200":
           description: Lease refreshed
+        "401":
+          description: Missing or invalid Navidrome Subsonic auth
+        "403":
+          description: Not the host member / ND user mismatch
 
   /rest/ext/party/sessions/{id}/playback-node/heartbeat:
     post:
@@ -305,6 +309,7 @@ components:
         session: { $ref: "#/components/schemas/SessionDocument" }
         joinCode: { type: string }
         memberToken: { type: string }
+        memberId: { type: string }
         spaUrl: { type: string, format: uri }
         eventsUrl: { type: string, format: uri }
     JoinResponse:
@@ -313,14 +318,16 @@ components:
       properties:
         session: { $ref: "#/components/schemas/SessionDocument" }
         memberToken: { type: string }
+        memberId: { type: string }
         eventsUrl: { type: string, format: uri }
     ResolveResponse:
       type: object
-      required: [sessionId, eventsUrl, spaUrl]
+      required: [sessionId, eventsUrl, spaUrl, pinRequired]
       properties:
         sessionId: { type: string }
         eventsUrl: { type: string, format: uri }
         spaUrl: { type: string, format: uri }
+        pinRequired: { type: boolean }
     SessionDocument:
       type: object
       description: See docs/NAVIDROME_SESSION_SIDECAR.md §5.2

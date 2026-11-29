@@ -246,7 +246,13 @@ button.primary,
 
 .row-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.row-actions button {
+  min-width: 48px;
+  min-height: 48px;
 }
 
 .row-btn {

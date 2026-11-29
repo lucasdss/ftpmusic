@@ -61,6 +61,7 @@ export interface SessionDocument {
 export interface JoinResponse {
   session: SessionDocument
   memberToken: string
+  memberId: string
   eventsUrl: string
 }
 
@@ -68,6 +69,7 @@ export interface ResolveResponse {
   sessionId: string
   eventsUrl: string
   spaUrl: string
+  pinRequired: boolean
 }
 
 export interface LibrarySong {

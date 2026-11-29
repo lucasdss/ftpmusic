@@ -75,7 +75,14 @@ func TestJoinQueueAndSnapshotWithoutNDValidateOnJoin(t *testing.T) {
 	if res.StatusCode != 200 {
 		t.Fatalf("resolve %d", res.StatusCode)
 	}
+	var resolved model.ResolveResponse
+	if err := json.NewDecoder(res.Body).Decode(&resolved); err != nil {
+		t.Fatal(err)
+	}
 	_ = res.Body.Close()
+	if resolved.PinRequired {
+		t.Fatalf("expected pinRequired false: %+v", resolved)
+	}
 
 	// Join guest
 	joinBody := `{"joinCode":"deadbeef01","displayName":"Ada"}`
@@ -94,8 +101,11 @@ func TestJoinQueueAndSnapshotWithoutNDValidateOnJoin(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&joinResp); err != nil {
 		t.Fatal(err)
 	}
-	if joinResp.MemberToken == "" || joinResp.Session.Revision < 2 {
+	if joinResp.MemberToken == "" || joinResp.MemberID == "" || joinResp.Session.Revision < 2 {
 		t.Fatalf("%+v", joinResp)
+	}
+	if !strings.Contains(res.Header.Get("Set-Cookie"), "memberToken=") {
+		t.Fatalf("missing memberToken cookie: %s", res.Header.Get("Set-Cookie"))
 	}
 
 	// Snapshot with member token
@@ -111,6 +121,137 @@ func TestJoinQueueAndSnapshotWithoutNDValidateOnJoin(t *testing.T) {
 	}
 
 	_ = svc // keep wired
+}
+
+func TestResolveReportsPinRequired(t *testing.T) {
+	srv, store, _ := testServerParts(t)
+	ctx := context.Background()
+	hash, err := auth.HashPIN("9999")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "pin1", JoinCode: "pinjoin001", HostUser: "host", Revision: 1, PinRequired: true,
+		Transport: model.Transport{State: model.TransportStopped, UpdatedAt: now},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+	}
+	if err := store.PutSession(ctx, doc, hash, model.HostCreds{User: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(srv.URL + "/rest/ext/party/resolve?code=pinjoin001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body model.ResolveResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.PinRequired {
+		t.Fatalf("pinRequired=%v", body.PinRequired)
+	}
+}
+
+func TestPlaybackNodeRequiresSubsonicAndHost(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","user":{"username":"host"}}}`))
+	}))
+	t.Cleanup(nd.Close)
+
+	dir := t.TempDir()
+	store, err := kv.Open(filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(nd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := sse.NewHub()
+	svc := party.NewService(store, hub, gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	api := New(config.Config{StaticDir: filepath.Join(dir, "static"), SSEHeartbeat: time.Second}, gw, svc, hub, slog.Default())
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "sess1", JoinCode: "deadbeef01", HostUser: "host", Revision: 1,
+		Members:   []model.Member{{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: now}},
+		Transport: model.Transport{State: model.TransportStopped, UpdatedAt: now},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	hostTok, _ := auth.NewMemberToken()
+	guestTok, _ := auth.NewMemberToken()
+	_ = store.PutMember(ctx, kv.MemberRecord{SessionID: "sess1", MemberID: "host1", Username: "host", Role: model.RoleHost, TokenHash: auth.HashToken(hostTok)})
+	_ = store.PutMember(ctx, kv.MemberRecord{SessionID: "sess1", MemberID: "g1", Username: "guest:g1", Role: model.RoleGuest, TokenHash: auth.HashToken(guestTok)})
+
+	post := func(token, query string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sess1/playback-node"+query, strings.NewReader(`{"deviceId":"phone-1"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	res := post(hostTok, "")
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no ND auth: %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	res = post(guestTok, "?u=host&p=secret&v=1.16.1&c=test")
+	if res.StatusCode != http.StatusForbidden {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("guest: %d %s", res.StatusCode, b)
+	}
+	_ = res.Body.Close()
+
+	res = post(hostTok, "?u=host&p=secret&v=1.16.1&c=test")
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("host: %d %s", res.StatusCode, b)
+	}
+	_ = res.Body.Close()
+}
+
+func TestMemberCookieSecureOnForwardedHTTPS(t *testing.T) {
+	srv, store, _ := testServerParts(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "sess1", JoinCode: "deadbeef01", HostUser: "host", Revision: 1,
+		Members:   []model.Member{{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: now}},
+		Transport: model.Transport{State: model.TransportStopped, UpdatedAt: now},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sess1/join", strings.NewReader(`{"joinCode":"deadbeef01","displayName":"Ada"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	cookie := res.Header.Get("Set-Cookie")
+	if !strings.Contains(cookie, "Secure") {
+		t.Fatalf("expected Secure cookie, got %q", cookie)
+	}
 }
 
 func testServer(t *testing.T) *httptest.Server {

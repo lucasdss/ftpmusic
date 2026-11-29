@@ -56,7 +56,7 @@ export class SessionStore {
     }
 
     const url = eventsUrl(sessionId, 'member')
-    const es = new EventSource(url)
+    const es = new EventSource(url, { withCredentials: true })
     this.source = es
 
     es.addEventListener('welcome', (ev) => {

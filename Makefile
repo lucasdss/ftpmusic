@@ -11,7 +11,7 @@ export JAVA_HOME
 
 GRADLE := cd compose && ./gradlew
 
-.PHONY: all build install clean-install test test-report lint quality format install-hooks logs ui-logs uninstall verify-native-symbols bundle-release
+.PHONY: all build install clean-install test test-report lint quality format install-hooks logs ui-logs uninstall verify-native-symbols bundle-release session-test session-build test-all
 
 # ── Default: build debug APK ──────────────────────────────────────────────
 all: build
@@ -37,6 +37,15 @@ clean-install:
 # ── Tests ─────────────────────────────────────────────────────────────────
 test:
 	$(GRADLE) testDebugUnitTest
+
+# Web Jam sidecar (Go gateway + SPA). Android `make test` is unchanged.
+session-test:
+	$(MAKE) -C ftpmusic-session test
+
+session-build:
+	$(MAKE) -C ftpmusic-session build
+
+test-all: test session-test
 
 test-report:
 	$(GRADLE) testDebugUnitTest jacocoTestReport

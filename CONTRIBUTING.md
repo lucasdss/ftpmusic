@@ -38,6 +38,8 @@ when formatting changes files; re-stage and commit again.
 3. Add or update tests for behavior changes. New logic should keep the
    modified files at or above the project's 80% line/branch coverage gate.
 4. Run `make test`, `make quality`, and `make build` before pushing.
+   Changes under `ftpmusic-session/` also need `make session-test` and
+   `make session-build` (or `make test-all`).
 5. Do not commit secrets: server credentials, API keys, keystores, or
    `keystore.properties`. Live-server integration tests read credentials
    from `FTPMUSIC_TEST_SERVER`, `FTPMUSIC_TEST_USER`, `FTPMUSIC_TEST_PASS`.

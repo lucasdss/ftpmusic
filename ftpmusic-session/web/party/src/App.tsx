@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  clearLegacyMemberToken,
   clientTag,
   endSession,
   getAlbum,
   getJoinCodeFromPath,
-  getMemberToken,
+  getSession,
+  getStoredMemberId,
   join,
   queueOp,
   resolve,
   searchLibrary,
-  setMemberToken,
+  setStoredMemberId,
   transportOp,
 } from './api'
 import {
@@ -29,7 +31,8 @@ const store = new SessionStore()
 export default function App() {
   const joinCode = useMemo(() => getJoinCodeFromPath(), [])
   const [state, setState] = useState<SessionState>(store.getState())
-  const [joined, setJoined] = useState(!!getMemberToken())
+  const [joined, setJoined] = useState(false)
+  const [memberId, setMemberId] = useState(() => getStoredMemberId())
   const [displayName, setDisplayName] = useState('')
   const [pin, setPin] = useState('')
   const [joining, setJoining] = useState(false)
@@ -43,6 +46,7 @@ export default function App() {
   useEffect(() => store.subscribe(setState), [])
 
   useEffect(() => {
+    clearLegacyMemberToken()
     let cancelled = false
     ;(async () => {
       if (!joinCode) return
@@ -50,9 +54,15 @@ export default function App() {
         const r = await resolve(joinCode)
         if (cancelled) return
         setSessionId(r.sessionId)
-        if (getMemberToken()) {
+        if (r.pinRequired) setPinRequired(true)
+        try {
+          const snap = await getSession(r.sessionId)
+          if (cancelled) return
+          store.applySession(snap)
           setJoined(true)
           await store.connect(r.sessionId)
+        } catch {
+          setJoined(false)
         }
       } catch (e) {
         if (!cancelled) setJoinError((e as Error).message || 'Party not found')
@@ -84,12 +94,17 @@ export default function App() {
         pin: pin || undefined,
         displayName: displayName || 'Guest',
       })
-      setMemberToken(resp.memberToken)
+      setStoredMemberId(resp.memberId)
+      setMemberId(resp.memberId)
       store.applySession(resp.session)
       setJoined(true)
       await store.connect(sessionId)
     } catch (err) {
-      setJoinError((err as Error).message || 'Join failed')
+      const msg = (err as Error).message || 'Join failed'
+      setJoinError(msg)
+      if (/invalid pin/i.test(msg) || (err as Error & { status?: number }).status === 403) {
+        setPinRequired(true)
+      }
     } finally {
       setJoining(false)
     }
@@ -117,10 +132,7 @@ export default function App() {
   }
 
   const session = state.session
-  const host = !!session?.members.some((m) => m.role === 'host' && m.displayName === displayName)
-  // Heuristic: if only one member and we just created, treat as host via permissions end button visibility from members role after join response.
-  const meIsHost = !!session?.members.find((m) => m.role === 'host' && session.members.length === 1)
-  const isHostUser = host || meIsHost
+  const isHostUser = !!session?.members.some((m) => m.memberId === memberId && m.role === 'host')
   const track = currentTrack(session)
   const transportEnabled = !!session && state.nodeOnline !== false && canControl(session, isHostUser)
   // Spec: when node offline, disable transport but allow queue edits.
@@ -304,23 +316,58 @@ export default function App() {
                       <div className="a">{q.artist || 'Unknown'}</div>
                     </div>
                     {canReorder(session, isHostUser) && (
-                      <button
-                        className="icon-btn"
-                        aria-label={`Remove ${q.title || 'track'}`}
-                        disabled={busy}
-                        onClick={() =>
-                          withMutation(() =>
-                            queueOp(session.id, {
-                              op: 'remove',
-                              entryId: q.entryId,
-                              expectedRevision: session.revision,
-                              clientTag: clientTag(),
-                            }),
-                          )
-                        }
-                      >
-                        ⋮
-                      </button>
+                      <div className="row-actions">
+                        <button
+                          aria-label={`Move ${q.title || 'track'} up`}
+                          disabled={busy || i === 0}
+                          onClick={() =>
+                            withMutation(() =>
+                              queueOp(session.id, {
+                                op: 'move',
+                                entryId: q.entryId,
+                                toIndex: i - 1,
+                                expectedRevision: session.revision,
+                                clientTag: clientTag(),
+                              }),
+                            )
+                          }
+                        >
+                          ↑
+                        </button>
+                        <button
+                          aria-label={`Move ${q.title || 'track'} down`}
+                          disabled={busy || i === session.queue.length - 1}
+                          onClick={() =>
+                            withMutation(() =>
+                              queueOp(session.id, {
+                                op: 'move',
+                                entryId: q.entryId,
+                                toIndex: i + 1,
+                                expectedRevision: session.revision,
+                                clientTag: clientTag(),
+                              }),
+                            )
+                          }
+                        >
+                          ↓
+                        </button>
+                        <button
+                          aria-label={`Remove ${q.title || 'track'}`}
+                          disabled={busy}
+                          onClick={() =>
+                            withMutation(() =>
+                              queueOp(session.id, {
+                                op: 'remove',
+                                entryId: q.entryId,
+                                expectedRevision: session.revision,
+                                clientTag: clientTag(),
+                              }),
+                            )
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
                     )}
                   </li>
                 ))}
