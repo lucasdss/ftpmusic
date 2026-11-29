@@ -1,0 +1,155 @@
+package sse
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
+)
+
+// Client is a single SSE subscriber.
+type Client struct {
+	SessionID string
+	Role      string
+	MemberID  string
+	ch        chan Event
+	done      chan struct{}
+}
+
+// Event is a named SSE payload.
+type Event struct {
+	Name string
+	ID   string
+	Data any
+}
+
+// Hub fans out party events to SSE subscribers.
+type Hub struct {
+	mu      sync.RWMutex
+	clients map[string]map[*Client]struct{} // sessionID -> clients
+}
+
+// NewHub creates an empty SSE hub.
+func NewHub() *Hub {
+	return &Hub{clients: make(map[string]map[*Client]struct{})}
+}
+
+// Subscribe registers a client and returns it. Caller must Unsubscribe when done.
+func (h *Hub) Subscribe(sessionID, role, memberID string) *Client {
+	c := &Client{
+		SessionID: sessionID,
+		Role:      role,
+		MemberID:  memberID,
+		ch:        make(chan Event, 16),
+		done:      make(chan struct{}),
+	}
+	h.mu.Lock()
+	if h.clients[sessionID] == nil {
+		h.clients[sessionID] = make(map[*Client]struct{})
+	}
+	h.clients[sessionID][c] = struct{}{}
+	h.mu.Unlock()
+	return c
+}
+
+// Unsubscribe removes a client.
+func (h *Hub) Unsubscribe(c *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if set, ok := h.clients[c.SessionID]; ok {
+		delete(set, c)
+		if len(set) == 0 {
+			delete(h.clients, c.SessionID)
+		}
+	}
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
+	}
+}
+
+// Broadcast sends an event to all subscribers of a session.
+func (h *Hub) Broadcast(sessionID string, ev Event) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for c := range h.clients[sessionID] {
+		select {
+		case c.ch <- ev:
+		default:
+			// Drop if slow; client can resync via snapshot.
+		}
+	}
+}
+
+// BroadcastEnded notifies and then clients should close.
+func (h *Hub) BroadcastEnded(sessionID, reason string) {
+	h.Broadcast(sessionID, Event{
+		Name: "ended",
+		Data: map[string]string{"reason": reason},
+	})
+}
+
+// BroadcastDelta pushes a CAS delta with optional full session snapshot.
+func (h *Hub) BroadcastDelta(sessionID string, delta model.DeltaEvent) {
+	id := fmt.Sprintf("%d", delta.Revision)
+	h.Broadcast(sessionID, Event{Name: "delta", ID: id, Data: delta})
+}
+
+// Serve writes the SSE stream for a client until context cancel or ended.
+func Serve(w http.ResponseWriter, r *http.Request, c *Client, heartbeat time.Duration, welcome Event) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	writeEvent(w, flusher, welcome)
+
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+
+	ctx := r.Context()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.done:
+			return
+		case ev := <-c.ch:
+			writeEvent(w, flusher, ev)
+			if ev.Name == "ended" {
+				return
+			}
+		case t := <-ticker.C:
+			writeEvent(w, flusher, Event{
+				Name: "heartbeat",
+				Data: map[string]string{"ts": t.UTC().Format(time.RFC3339Nano)},
+			})
+		}
+	}
+}
+
+func writeEvent(w http.ResponseWriter, flusher http.Flusher, ev Event) {
+	if ev.ID != "" {
+		fmt.Fprintf(w, "id: %s\n", ev.ID)
+	}
+	if ev.Name != "" {
+		fmt.Fprintf(w, "event: %s\n", ev.Name)
+	}
+	raw, err := json.Marshal(ev.Data)
+	if err != nil {
+		raw = []byte(`{}`)
+	}
+	fmt.Fprintf(w, "data: %s\n\n", raw)
+	flusher.Flush()
+}

@@ -1,0 +1,838 @@
+package party
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
+)
+
+// Service owns party session lifecycle and mutations.
+type Service struct {
+	Store        *kv.Store
+	Hub          *sse.Hub
+	GW           *proxy.Gateway
+	Auth         *auth.Validator
+	IdleTTL      time.Duration
+	NodeLeaseTTL time.Duration
+	PublicBase   string
+	SearchRate int
+	rate       rateLimiter
+}
+
+type rateLimiter struct {
+	mu sync.Mutex
+	// sessionID|memberID -> minute bucket counts
+	buckets map[string]*minuteBucket
+}
+
+type minuteBucket struct {
+	minute int64
+	count  int
+}
+
+// NewService constructs a party service.
+func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *auth.Validator, idleTTL, nodeLeaseTTL time.Duration, publicBase string, searchRate int) *Service {
+	return &Service{
+		Store:        store,
+		Hub:          hub,
+		GW:           gw,
+		Auth:         validator,
+		IdleTTL:      idleTTL,
+		NodeLeaseTTL: nodeLeaseTTL,
+		PublicBase:   strings.TrimRight(publicBase, "/"),
+		SearchRate: searchRate,
+		rate:       rateLimiter{buckets: make(map[string]*minuteBucket)},
+	}
+}
+
+// CreateSession creates a new party for the authenticated host.
+func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, req CreateSessionRequest) (CreateSessionResponse, error) {
+	user, err := s.Auth.Validate(creds)
+	if err != nil {
+		return CreateSessionResponse{}, fmt.Errorf("auth: %w", err)
+	}
+	joinCode, err := auth.NewJoinCode()
+	if err != nil {
+		return CreateSessionResponse{}, err
+	}
+	memberToken, err := auth.NewMemberToken()
+	if err != nil {
+		return CreateSessionResponse{}, err
+	}
+	pinHash, err := auth.HashPIN(req.Pin)
+	if err != nil {
+		return CreateSessionResponse{}, err
+	}
+	ttl := s.IdleTTL
+	if req.IdleTTLSeconds > 0 {
+		ttl = time.Duration(req.IdleTTLSeconds) * time.Second
+	}
+	now := time.Now().UTC()
+	display := req.DisplayName
+	if display == "" {
+		display = user
+	}
+	hostMember := Member{
+		MemberID:    uuid.NewString(),
+		Username:    user,
+		DisplayName: display,
+		Role:        RoleHost,
+		JoinedAt:    now,
+	}
+	doc := SessionDocument{
+		ID:       uuid.NewString(),
+		JoinCode: joinCode,
+		HostUser: user,
+		Revision: 1,
+		Permissions: Permissions{
+			GuestsCanControlPlayback: true,
+			GuestsCanReorder:         true,
+			GuestsCanSkip:            true,
+		},
+		Members: []Member{hostMember},
+		Queue:   nil,
+		Transport: Transport{
+			State:     TransportStopped,
+			UpdatedAt: now,
+		},
+		PinRequired:    pinHash != "",
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(ttl),
+		LastActivityAt: now,
+	}
+
+	// Seed queue with validated track metadata when possible.
+	for _, trackID := range req.SeedTrackIDs {
+		song, err := s.fetchSong(ctx, creds.ToHostCreds(), trackID)
+		if err != nil {
+			continue
+		}
+		doc.Queue = append(doc.Queue, QueueEntry{
+			EntryID:  uuid.NewString(),
+			TrackID:  song.ID,
+			Title:    song.Title,
+			Artist:   song.Artist,
+			CoverID:  song.CoverID,
+			Duration: song.Duration,
+			QueuedBy: user,
+			Band:     BandContext,
+		})
+	}
+	if len(doc.Queue) > 0 {
+		doc.Transport.TrackID = doc.Queue[0].TrackID
+		doc.Transport.EntryID = doc.Queue[0].EntryID
+	}
+
+	if err := s.Store.PutSession(ctx, doc, pinHash, creds.ToHostCreds()); err != nil {
+		return CreateSessionResponse{}, err
+	}
+	if err := s.Store.PutMember(ctx, kv.MemberRecord{
+		SessionID: doc.ID,
+		MemberID:  hostMember.MemberID,
+		Username:  user,
+		Role:      RoleHost,
+		TokenHash: auth.HashToken(memberToken),
+	}); err != nil {
+		_ = s.Store.DeleteSession(ctx, doc.ID)
+		return CreateSessionResponse{}, err
+	}
+
+	return CreateSessionResponse{
+		Session:     doc,
+		JoinCode:    joinCode,
+		MemberToken: memberToken,
+		SPAURL:      s.PublicBase + "/party/" + joinCode,
+		EventsURL:   s.PublicBase + "/rest/ext/party/sessions/" + doc.ID + "/events",
+	}, nil
+}
+
+// Join adds a guest to an existing session.
+func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (JoinResponse, error) {
+	doc, pinHash, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return JoinResponse{}, err
+	}
+	if req.JoinCode != "" && !auth.ConstantTimeEqual(req.JoinCode, doc.JoinCode) {
+		// Also allow join by resolving code-only path; mismatch is forbidden.
+		return JoinResponse{}, fmt.Errorf("invalid join code")
+	}
+	if doc.PinRequired && !auth.CheckPIN(req.Pin, pinHash) {
+		return JoinResponse{}, fmt.Errorf("invalid pin")
+	}
+	display := strings.TrimSpace(req.DisplayName)
+	if display == "" {
+		display = "Guest"
+	}
+	memberToken, err := auth.NewMemberToken()
+	if err != nil {
+		return JoinResponse{}, err
+	}
+	memberID := uuid.NewString()
+	member := Member{
+		MemberID:    memberID,
+		Username:    "guest:" + memberID[:8],
+		DisplayName: display,
+		Role:        RoleGuest,
+		JoinedAt:    time.Now().UTC(),
+	}
+
+	next, changes, _, err := s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		cur.Members = append(cur.Members, member)
+		return cur, []Change{{Type: "member_joined", Data: member}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		// Retry once with fresh revision.
+		doc, _, err2 := s.Store.GetSession(ctx, sessionID)
+		if err2 != nil {
+			return JoinResponse{}, err2
+		}
+		next, changes, _, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+			cur.Members = append(cur.Members, member)
+			return cur, []Change{{Type: "member_joined", Data: member}}, nil
+		})
+	}
+	if err != nil {
+		return JoinResponse{}, err
+	}
+	if err := s.Store.PutMember(ctx, kv.MemberRecord{
+		SessionID: sessionID,
+		MemberID:  member.MemberID,
+		Username:  member.Username,
+		Role:      RoleGuest,
+		TokenHash: auth.HashToken(memberToken),
+	}); err != nil {
+		return JoinResponse{}, err
+	}
+	s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+	return JoinResponse{
+		Session:     next,
+		MemberToken: memberToken,
+		EventsURL:   s.PublicBase + "/rest/ext/party/sessions/" + sessionID + "/events",
+	}, nil
+}
+
+// Resolve maps a join code to session endpoints.
+func (s *Service) Resolve(ctx context.Context, code string) (ResolveResponse, error) {
+	doc, _, err := s.Store.GetSessionByJoinCode(ctx, code)
+	if err != nil {
+		return ResolveResponse{}, err
+	}
+	return ResolveResponse{
+		SessionID: doc.ID,
+		EventsURL: s.PublicBase + "/rest/ext/party/sessions/" + doc.ID + "/events",
+		SPAURL:    s.PublicBase + "/party/" + doc.JoinCode,
+	}, nil
+}
+
+// Snapshot returns the current session document.
+func (s *Service) Snapshot(ctx context.Context, sessionID string, sinceRevision *int64) (SessionDocument, bool, error) {
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return SessionDocument{}, false, err
+	}
+	if sinceRevision != nil && doc.Revision == *sinceRevision {
+		return doc, true, nil // unchanged
+	}
+	return doc, false, nil
+}
+
+// MemberFromToken resolves membership.
+func (s *Service) MemberFromToken(ctx context.Context, token string) (kv.MemberRecord, error) {
+	if token == "" {
+		return kv.MemberRecord{}, fmt.Errorf("missing member token")
+	}
+	return s.Store.GetMember(ctx, auth.HashToken(token))
+}
+
+// ApplyQueue mutates the queue under CAS.
+func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.MemberRecord, op QueueOp) (SessionDocument, error) {
+	if op.Op == "add" {
+		creds, err := s.Store.GetHostCreds(ctx, sessionID)
+		if err != nil {
+			return SessionDocument{}, err
+		}
+		song, err := s.fetchSong(ctx, creds, op.TrackID)
+		if err != nil {
+			return SessionDocument{}, fmt.Errorf("invalid track: %w", err)
+		}
+		op.Title = song.Title
+		op.Artist = song.Artist
+		op.CoverID = song.CoverID
+		op.Duration = song.Duration
+	}
+
+	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
+		switch op.Op {
+		case "add":
+			band := op.Band
+			if band == "" {
+				band = BandContext
+			}
+			entry := QueueEntry{
+				EntryID:  uuid.NewString(),
+				TrackID:  op.TrackID,
+				Title:    op.Title,
+				Artist:   op.Artist,
+				CoverID:  op.CoverID,
+				Duration: op.Duration,
+				QueuedBy: member.Username,
+				Band:     band,
+			}
+			if band == BandPriority {
+				// Insert after current transport entry if present, else front.
+				idx := 0
+				if cur.Transport.EntryID != "" {
+					for i, e := range cur.Queue {
+						if e.EntryID == cur.Transport.EntryID {
+							idx = i + 1
+							break
+						}
+					}
+				}
+				cur.Queue = insertAt(cur.Queue, idx, entry)
+			} else {
+				cur.Queue = append(cur.Queue, entry)
+			}
+			return cur, []Change{{Type: "queue_add", Data: entry}}, nil
+		case "remove":
+			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
+				return cur, nil, fmt.Errorf("forbidden")
+			}
+			found := false
+			out := make([]QueueEntry, 0, len(cur.Queue))
+			for _, e := range cur.Queue {
+				if e.EntryID == op.EntryID {
+					found = true
+					continue
+				}
+				out = append(out, e)
+			}
+			if !found {
+				return cur, nil, fmt.Errorf("entry not found")
+			}
+			cur.Queue = out
+			return cur, []Change{{Type: "queue_remove", Data: map[string]string{"entryId": op.EntryID}}}, nil
+		case "move":
+			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
+				return cur, nil, fmt.Errorf("forbidden")
+			}
+			if op.ToIndex == nil {
+				return cur, nil, fmt.Errorf("toIndex required")
+			}
+			var entry QueueEntry
+			idx := -1
+			for i, e := range cur.Queue {
+				if e.EntryID == op.EntryID {
+					entry = e
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				return cur, nil, fmt.Errorf("entry not found")
+			}
+			without := append(append([]QueueEntry{}, cur.Queue[:idx]...), cur.Queue[idx+1:]...)
+			cur.Queue = insertAt(without, *op.ToIndex, entry)
+			return cur, []Change{{Type: "queue_move", Data: map[string]any{"entryId": op.EntryID, "toIndex": *op.ToIndex}}}, nil
+		default:
+			return cur, nil, fmt.Errorf("unknown op")
+		}
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		return next, &ConflictError{Session: next}
+	}
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	if applied && len(changes) > 0 {
+		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
+	}
+	return next, nil
+}
+
+// ApplyTransport mutates transport intent under CAS.
+func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member kv.MemberRecord, op TransportOp) (SessionDocument, error) {
+	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
+		if member.Role != RoleHost {
+			switch op.Op {
+			case "play", "pause":
+				if !cur.Permissions.GuestsCanControlPlayback {
+					return cur, nil, fmt.Errorf("forbidden")
+				}
+			case "skip", "previous":
+				if !cur.Permissions.GuestsCanSkip && !cur.Permissions.GuestsCanControlPlayback {
+					return cur, nil, fmt.Errorf("forbidden")
+				}
+			}
+		}
+		now := time.Now().UTC()
+		switch op.Op {
+		case "play":
+			cur.Transport.State = TransportPlaying
+			cur.Transport.UpdatedAt = now
+			if cur.Transport.EntryID == "" && len(cur.Queue) > 0 {
+				cur.Transport.EntryID = cur.Queue[0].EntryID
+				cur.Transport.TrackID = cur.Queue[0].TrackID
+			}
+		case "pause":
+			cur.Transport.State = TransportPaused
+			cur.Transport.UpdatedAt = now
+			if op.PositionMs != nil {
+				cur.Transport.PositionMs = *op.PositionMs
+			}
+		case "skip":
+			cur.Transport.State = TransportPlaying
+			cur.Transport.UpdatedAt = now
+			cur.Transport.PositionMs = 0
+			advanceQueue(&cur, 1)
+		case "previous":
+			cur.Transport.State = TransportPlaying
+			cur.Transport.UpdatedAt = now
+			cur.Transport.PositionMs = 0
+			advanceQueue(&cur, -1)
+		case "seek":
+			if op.PositionMs == nil {
+				return cur, nil, fmt.Errorf("positionMs required")
+			}
+			cur.Transport.PositionMs = *op.PositionMs
+			cur.Transport.UpdatedAt = now
+		default:
+			return cur, nil, fmt.Errorf("unknown op")
+		}
+		return cur, []Change{{Type: "transport", Data: cur.Transport}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		return next, &ConflictError{Session: next}
+	}
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	if applied && len(changes) > 0 {
+		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
+	}
+	return next, nil
+}
+
+// PatchPermissions updates guest permissions (host only).
+func (s *Service) PatchPermissions(ctx context.Context, sessionID string, member kv.MemberRecord, patch PermissionsPatch) (SessionDocument, error) {
+	if member.Role != RoleHost {
+		return SessionDocument{}, fmt.Errorf("forbidden")
+	}
+	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, patch.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		if patch.GuestsCanControlPlayback != nil {
+			cur.Permissions.GuestsCanControlPlayback = *patch.GuestsCanControlPlayback
+		}
+		if patch.GuestsCanReorder != nil {
+			cur.Permissions.GuestsCanReorder = *patch.GuestsCanReorder
+		}
+		if patch.GuestsCanSkip != nil {
+			cur.Permissions.GuestsCanSkip = *patch.GuestsCanSkip
+		}
+		return cur, []Change{{Type: "permissions", Data: cur.Permissions}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		return next, &ConflictError{Session: next}
+	}
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	if applied {
+		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+	}
+	return next, nil
+}
+
+// RegisterPlaybackNode sets/refreshes the host playback device lease.
+func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, member kv.MemberRecord, req PlaybackNodeRequest) (SessionDocument, error) {
+	if member.Role != RoleHost {
+		return SessionDocument{}, fmt.Errorf("forbidden")
+	}
+	if req.DeviceID == "" {
+		return SessionDocument{}, fmt.Errorf("deviceId required")
+	}
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		cur.PlaybackNode = &PlaybackNode{DeviceID: req.DeviceID, LastSeen: time.Now().UTC()}
+		return cur, []Change{{Type: "playback_node", Data: cur.PlaybackNode}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		// Best-effort refresh: retry once.
+		doc, _, err2 := s.Store.GetSession(ctx, sessionID)
+		if err2 != nil {
+			return SessionDocument{}, err2
+		}
+		next, changes, applied, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+			cur.PlaybackNode = &PlaybackNode{DeviceID: req.DeviceID, LastSeen: time.Now().UTC()}
+			return cur, []Change{{Type: "playback_node", Data: cur.PlaybackNode}}, nil
+		})
+	}
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	if applied {
+		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+	}
+	return next, nil
+}
+
+// Heartbeat updates projection fields without fighting queue CAS when possible.
+func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.MemberRecord, req HeartbeatRequest) error {
+	if member.Role != RoleHost {
+		return fmt.Errorf("forbidden")
+	}
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	_, _, _, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		if cur.PlaybackNode != nil {
+			cur.PlaybackNode.LastSeen = time.Now().UTC()
+		}
+		if req.PositionMs != nil {
+			cur.Transport.PositionMs = *req.PositionMs
+		}
+		if req.TransportState != "" {
+			cur.Transport.State = req.TransportState
+		}
+		if req.TrackID != "" {
+			cur.Transport.TrackID = req.TrackID
+		}
+		if req.EntryID != "" {
+			cur.Transport.EntryID = req.EntryID
+		}
+		cur.Transport.UpdatedAt = time.Now().UTC()
+		return cur, []Change{{Type: "heartbeat", Data: cur.Transport}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		_ = s.Store.TouchActivity(ctx, sessionID)
+		return nil
+	}
+	return err
+}
+
+// Kick removes a member (host only).
+func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRecord, req KickRequest) (SessionDocument, error) {
+	if member.Role != RoleHost {
+		return SessionDocument{}, fmt.Errorf("forbidden")
+	}
+	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, req.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		out := make([]Member, 0, len(cur.Members))
+		for _, m := range cur.Members {
+			if m.MemberID == req.MemberID {
+				continue
+			}
+			out = append(out, m)
+		}
+		cur.Members = out
+		return cur, []Change{{Type: "member_kicked", Data: map[string]string{"memberId": req.MemberID}}}, nil
+	})
+	if errors.Is(err, kv.ErrConflict) {
+		return next, &ConflictError{Session: next}
+	}
+	if err != nil {
+		return SessionDocument{}, err
+	}
+	if applied {
+		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+	}
+	return next, nil
+}
+
+// EndSession deletes the party and broadcasts ended.
+func (s *Service) EndSession(ctx context.Context, sessionID string, member kv.MemberRecord) error {
+	if member.Role != RoleHost {
+		return fmt.Errorf("forbidden")
+	}
+	if err := s.Store.DeleteSession(ctx, sessionID); err != nil {
+		return err
+	}
+	s.Hub.BroadcastEnded(sessionID, "host_ended")
+	return nil
+}
+
+// SearchLibrary proxies search3 with host creds and redacts results.
+func (s *Service) SearchLibrary(ctx context.Context, sessionID string, member kv.MemberRecord, q string, artistCount, albumCount, songCount int) (LibrarySearchResult, error) {
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return LibrarySearchResult{}, fmt.Errorf("rate limited")
+	}
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return LibrarySearchResult{}, err
+	}
+	extra := url.Values{}
+	extra.Set("query", q)
+	extra.Set("artistCount", strconv.Itoa(artistCount))
+	extra.Set("albumCount", strconv.Itoa(albumCount))
+	extra.Set("songCount", strconv.Itoa(songCount))
+	body, status, err := s.GW.DoJSON("search3", auth.HostCredsValues(creds), extra)
+	if err != nil {
+		return LibrarySearchResult{}, err
+	}
+	if status >= 400 {
+		return LibrarySearchResult{}, fmt.Errorf("upstream %d", status)
+	}
+	return parseSearch3(body), nil
+}
+
+// GetAlbum returns a redacted album + tracks via host creds.
+func (s *Service) GetAlbum(ctx context.Context, sessionID string, albumID string) (LibraryAlbumDetail, error) {
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return LibraryAlbumDetail{}, err
+	}
+	body, status, err := s.GW.DoJSON("getAlbum", auth.HostCredsValues(creds), url.Values{"id": {albumID}})
+	if err != nil {
+		return LibraryAlbumDetail{}, err
+	}
+	if status >= 400 {
+		return LibraryAlbumDetail{}, fmt.Errorf("not found")
+	}
+	detail, ok := parseAlbum(body)
+	if !ok {
+		return LibraryAlbumDetail{}, fmt.Errorf("not found")
+	}
+	return detail, nil
+}
+
+// GetSong returns redacted song meta.
+func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) (LibrarySong, error) {
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return LibrarySong{}, err
+	}
+	return s.fetchSong(ctx, creds, songID)
+}
+
+// NodeOnline reports whether the playback node lease is fresh.
+func (s *Service) NodeOnline(doc SessionDocument) bool {
+	if doc.PlaybackNode == nil {
+		return false
+	}
+	return time.Since(doc.PlaybackNode.LastSeen) <= s.NodeLeaseTTL
+}
+
+// RunGC periodically expires idle sessions.
+func (s *Service) RunGC(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			cutoff := time.Now().UTC().Add(-s.IdleTTL)
+			ids, err := s.Store.ExpireIdle(ctx, cutoff)
+			if err != nil {
+				continue
+			}
+			for _, id := range ids {
+				s.Hub.BroadcastEnded(id, "idle_ttl")
+			}
+		}
+	}
+}
+
+func (s *Service) fetchSong(ctx context.Context, creds HostCreds, songID string) (LibrarySong, error) {
+	_ = ctx
+	body, status, err := s.GW.DoJSON("getSong", auth.HostCredsValues(creds), url.Values{"id": {songID}})
+	if err != nil {
+		return LibrarySong{}, err
+	}
+	if status >= 400 {
+		return LibrarySong{}, fmt.Errorf("song not found")
+	}
+	song, ok := parseSong(body)
+	if !ok {
+		return LibrarySong{}, fmt.Errorf("song not found")
+	}
+	return song, nil
+}
+
+func (s *Service) allowSearch(sessionID, memberID string) bool {
+	if s.SearchRate <= 0 {
+		return true
+	}
+	key := sessionID + "|" + memberID
+	min := time.Now().Unix() / 60
+	s.rate.mu.Lock()
+	defer s.rate.mu.Unlock()
+	b, ok := s.rate.buckets[key]
+	if !ok || b.minute != min {
+		s.rate.buckets[key] = &minuteBucket{minute: min, count: 1}
+		return true
+	}
+	if b.count >= s.SearchRate {
+		return false
+	}
+	b.count++
+	return true
+}
+
+func insertAt(q []QueueEntry, idx int, e QueueEntry) []QueueEntry {
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > len(q) {
+		idx = len(q)
+	}
+	out := make([]QueueEntry, 0, len(q)+1)
+	out = append(out, q[:idx]...)
+	out = append(out, e)
+	out = append(out, q[idx:]...)
+	return out
+}
+
+func advanceQueue(cur *SessionDocument, delta int) {
+	if len(cur.Queue) == 0 {
+		cur.Transport.TrackID = ""
+		cur.Transport.EntryID = ""
+		cur.Transport.State = TransportStopped
+		return
+	}
+	idx := 0
+	for i, e := range cur.Queue {
+		if e.EntryID == cur.Transport.EntryID {
+			idx = i
+			break
+		}
+	}
+	idx += delta
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(cur.Queue) {
+		idx = len(cur.Queue) - 1
+		cur.Transport.State = TransportStopped
+	}
+	cur.Transport.EntryID = cur.Queue[idx].EntryID
+	cur.Transport.TrackID = cur.Queue[idx].TrackID
+}
+
+func parseSearch3(body []byte) LibrarySearchResult {
+	var env struct {
+		SubsonicResponse struct {
+			SearchResult3 struct {
+				Artist []struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"artist"`
+				Album []struct {
+					ID      string `json:"id"`
+					Name    string `json:"name"`
+					Artist  string `json:"artist"`
+					CoverID string `json:"coverArt"`
+				} `json:"album"`
+				Song []struct {
+					ID       string `json:"id"`
+					Title    string `json:"title"`
+					Artist   string `json:"artist"`
+					Album    string `json:"album"`
+					CoverID  string `json:"coverArt"`
+					Duration int    `json:"duration"`
+				} `json:"song"`
+			} `json:"searchResult3"`
+		} `json:"subsonic-response"`
+	}
+	_ = json.Unmarshal(body, &env)
+	out := LibrarySearchResult{
+		Artists: []LibraryArtist{},
+		Albums:  []LibraryAlbum{},
+		Songs:   []LibrarySong{},
+	}
+	for _, a := range env.SubsonicResponse.SearchResult3.Artist {
+		out.Artists = append(out.Artists, LibraryArtist{ID: a.ID, Name: a.Name})
+	}
+	for _, a := range env.SubsonicResponse.SearchResult3.Album {
+		out.Albums = append(out.Albums, LibraryAlbum{ID: a.ID, Name: a.Name, Artist: a.Artist, CoverID: a.CoverID})
+	}
+	for _, sng := range env.SubsonicResponse.SearchResult3.Song {
+		out.Songs = append(out.Songs, LibrarySong{
+			ID: sng.ID, Title: sng.Title, Artist: sng.Artist, Album: sng.Album,
+			CoverID: sng.CoverID, Duration: sng.Duration,
+		})
+	}
+	return out
+}
+
+func parseAlbum(body []byte) (LibraryAlbumDetail, bool) {
+	var env struct {
+		SubsonicResponse struct {
+			Album struct {
+				ID      string `json:"id"`
+				Name    string `json:"name"`
+				Artist  string `json:"artist"`
+				CoverID string `json:"coverArt"`
+				Song    []struct {
+					ID       string `json:"id"`
+					Title    string `json:"title"`
+					Artist   string `json:"artist"`
+					Album    string `json:"album"`
+					CoverID  string `json:"coverArt"`
+					Duration int    `json:"duration"`
+				} `json:"song"`
+			} `json:"album"`
+			Status string `json:"status"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return LibraryAlbumDetail{}, false
+	}
+	if !strings.EqualFold(env.SubsonicResponse.Status, "ok") || env.SubsonicResponse.Album.ID == "" {
+		return LibraryAlbumDetail{}, false
+	}
+	a := env.SubsonicResponse.Album
+	detail := LibraryAlbumDetail{
+		LibraryAlbum: LibraryAlbum{ID: a.ID, Name: a.Name, Artist: a.Artist, CoverID: a.CoverID},
+		Tracks:       []LibrarySong{},
+	}
+	for _, sng := range a.Song {
+		detail.Tracks = append(detail.Tracks, LibrarySong{
+			ID: sng.ID, Title: sng.Title, Artist: sng.Artist, Album: sng.Album,
+			CoverID: sng.CoverID, Duration: sng.Duration,
+		})
+	}
+	return detail, true
+}
+
+func parseSong(body []byte) (LibrarySong, bool) {
+	var env struct {
+		SubsonicResponse struct {
+			Song struct {
+				ID       string `json:"id"`
+				Title    string `json:"title"`
+				Artist   string `json:"artist"`
+				Album    string `json:"album"`
+				CoverID  string `json:"coverArt"`
+				Duration int    `json:"duration"`
+			} `json:"song"`
+			Status string `json:"status"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return LibrarySong{}, false
+	}
+	if !strings.EqualFold(env.SubsonicResponse.Status, "ok") || env.SubsonicResponse.Song.ID == "" {
+		return LibrarySong{}, false
+	}
+	sng := env.SubsonicResponse.Song
+	return LibrarySong{
+		ID: sng.ID, Title: sng.Title, Artist: sng.Artist, Album: sng.Album,
+		CoverID: sng.CoverID, Duration: sng.Duration,
+	}, true
+}

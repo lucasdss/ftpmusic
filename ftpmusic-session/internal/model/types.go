@@ -1,0 +1,255 @@
+package model
+
+import "time"
+
+// Role distinguishes host vs guest members.
+type Role string
+
+const (
+	RoleHost  Role = "host"
+	RoleGuest Role = "guest"
+)
+
+// Band hints where a queued track should land on the playback node.
+type Band string
+
+const (
+	BandContext  Band = "CONTEXT"
+	BandPriority Band = "PRIORITY"
+	BandLate     Band = "LATE"
+)
+
+// TransportState is the intended playback state stored in the session SoT.
+type TransportState string
+
+const (
+	TransportPlaying TransportState = "playing"
+	TransportPaused  TransportState = "paused"
+	TransportStopped TransportState = "stopped"
+)
+
+// Permissions controls guest capabilities.
+type Permissions struct {
+	GuestsCanControlPlayback bool `json:"guestsCanControlPlayback"`
+	GuestsCanReorder         bool `json:"guestsCanReorder"`
+	GuestsCanSkip            bool `json:"guestsCanSkip"`
+}
+
+// Member is a joined participant.
+type Member struct {
+	MemberID    string    `json:"memberId"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"displayName"`
+	Role        Role      `json:"role"`
+	JoinedAt    time.Time `json:"joinedAt"`
+}
+
+// QueueEntry is a server-issued queue row.
+type QueueEntry struct {
+	EntryID  string `json:"entryId"`
+	TrackID  string `json:"trackId"`
+	Title    string `json:"title,omitempty"`
+	Artist   string `json:"artist,omitempty"`
+	CoverID  string `json:"coverId,omitempty"`
+	Duration int    `json:"duration,omitempty"`
+	QueuedBy string `json:"queuedBy"`
+	Band     Band   `json:"band,omitempty"`
+}
+
+// Transport holds playback intent (not phone projection state).
+type Transport struct {
+	State      TransportState `json:"state"`
+	TrackID    string         `json:"trackId,omitempty"`
+	EntryID    string         `json:"entryId,omitempty"`
+	PositionMs int64          `json:"positionMs,omitempty"`
+	UpdatedAt  time.Time      `json:"updatedAt"`
+}
+
+// PlaybackNode is the registered Android device lease.
+type PlaybackNode struct {
+	DeviceID string    `json:"deviceId"`
+	LastSeen time.Time `json:"lastSeen"`
+}
+
+// SessionDocument is the CAS source of truth for a party.
+type SessionDocument struct {
+	ID             string       `json:"id"`
+	JoinCode       string       `json:"joinCode"`
+	HostUser       string       `json:"hostUser"`
+	Revision       int64        `json:"revision"`
+	Permissions    Permissions  `json:"permissions"`
+	Members        []Member     `json:"members"`
+	Queue          []QueueEntry `json:"queue"`
+	Transport      Transport    `json:"transport"`
+	PlaybackNode   *PlaybackNode `json:"playbackNode,omitempty"`
+	PlaylistID     string       `json:"playlistId,omitempty"`
+	PinRequired    bool         `json:"pinRequired"`
+	CreatedAt      time.Time    `json:"createdAt"`
+	ExpiresAt      time.Time    `json:"expiresAt"`
+	LastActivityAt time.Time    `json:"lastActivityAt"`
+}
+
+// HostCreds stores host-delegated Subsonic auth for library proxy (never returned to SPA).
+type HostCreds struct {
+	User     string
+	Token    string // t
+	Salt     string // s
+	Password string // p (legacy; prefer t+s)
+	Client   string
+	Version  string
+}
+
+// CreateSessionRequest is the body for POST /sessions.
+type CreateSessionRequest struct {
+	SeedTrackIDs   []string `json:"seedTrackIds"`
+	Pin            string   `json:"pin"`
+	IdleTTLSeconds int      `json:"idleTtlSeconds"`
+	DisplayName    string   `json:"displayName"`
+}
+
+// JoinRequest is the body for POST /sessions/{id}/join.
+type JoinRequest struct {
+	JoinCode    string `json:"joinCode"`
+	Pin         string `json:"pin"`
+	DisplayName string `json:"displayName"`
+}
+
+// QueueOp is a queue mutation.
+type QueueOp struct {
+	Op               string `json:"op"`
+	TrackID          string `json:"trackId"`
+	EntryID          string `json:"entryId"`
+	Band             Band   `json:"band"`
+	ToIndex          *int   `json:"toIndex"`
+	ExpectedRevision int64  `json:"expectedRevision"`
+	ClientTag        string `json:"clientTag"`
+	// Optional metadata filled by handler after library validate.
+	Title    string `json:"-"`
+	Artist   string `json:"-"`
+	CoverID  string `json:"-"`
+	Duration int    `json:"-"`
+}
+
+// TransportOp is a transport intent mutation.
+type TransportOp struct {
+	Op               string `json:"op"`
+	PositionMs       *int64 `json:"positionMs"`
+	ExpectedRevision int64  `json:"expectedRevision"`
+	ClientTag        string `json:"clientTag"`
+}
+
+// PermissionsPatch updates guest permissions.
+type PermissionsPatch struct {
+	GuestsCanControlPlayback *bool  `json:"guestsCanControlPlayback"`
+	GuestsCanReorder         *bool  `json:"guestsCanReorder"`
+	GuestsCanSkip            *bool  `json:"guestsCanSkip"`
+	ExpectedRevision         int64  `json:"expectedRevision"`
+}
+
+// PlaybackNodeRequest registers/refreshes the host playback device.
+type PlaybackNodeRequest struct {
+	DeviceID string `json:"deviceId"`
+}
+
+// HeartbeatRequest is a projection ack from the Android node.
+type HeartbeatRequest struct {
+	PositionMs     *int64         `json:"positionMs"`
+	TransportState TransportState `json:"transportState"`
+	TrackID        string         `json:"trackId"`
+	EntryID        string         `json:"entryId"`
+}
+
+// KickRequest removes a member.
+type KickRequest struct {
+	MemberID         string `json:"memberId"`
+	ExpectedRevision int64  `json:"expectedRevision"`
+}
+
+// CreateSessionResponse is returned on party create.
+type CreateSessionResponse struct {
+	Session     SessionDocument `json:"session"`
+	JoinCode    string          `json:"joinCode"`
+	MemberToken string          `json:"memberToken"`
+	SPAURL      string          `json:"spaUrl"`
+	EventsURL   string          `json:"eventsUrl"`
+}
+
+// JoinResponse is returned on successful join.
+type JoinResponse struct {
+	Session     SessionDocument `json:"session"`
+	MemberToken string          `json:"memberToken"`
+	EventsURL   string          `json:"eventsUrl"`
+}
+
+// ResolveResponse maps a join code to session endpoints.
+type ResolveResponse struct {
+	SessionID string `json:"sessionId"`
+	EventsURL string `json:"eventsUrl"`
+	SPAURL    string `json:"spaUrl"`
+}
+
+// HealthResponse is the feature-detect payload.
+type HealthResponse struct {
+	OK          bool   `json:"ok"`
+	Version     string `json:"version"`
+	NDReachable bool   `json:"ndReachable"`
+	Push        string `json:"push"`
+}
+
+// ConflictError carries a 409 snapshot.
+type ConflictError struct {
+	Session SessionDocument
+}
+
+func (e *ConflictError) Error() string { return "revision conflict" }
+
+// LibrarySearchResult is a redacted host-mediated search payload.
+type LibrarySearchResult struct {
+	Artists []LibraryArtist `json:"artists"`
+	Albums  []LibraryAlbum  `json:"albums"`
+	Songs   []LibrarySong   `json:"songs"`
+}
+
+// LibraryArtist is a redacted artist hit.
+type LibraryArtist struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LibraryAlbum is a redacted album hit.
+type LibraryAlbum struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Artist  string `json:"artist"`
+	CoverID string `json:"coverId"`
+}
+
+// LibrarySong is a redacted song hit.
+type LibrarySong struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	CoverID  string `json:"coverId"`
+	Duration int    `json:"duration"`
+}
+
+// LibraryAlbumDetail includes tracks.
+type LibraryAlbumDetail struct {
+	LibraryAlbum
+	Tracks []LibrarySong `json:"tracks"`
+}
+
+// Change is a typed delta payload for SSE.
+type Change struct {
+	Type string `json:"type"`
+	Data any    `json:"data,omitempty"`
+}
+
+// DeltaEvent is pushed after a successful CAS write.
+type DeltaEvent struct {
+	Revision  int64    `json:"revision"`
+	Changes   []Change `json:"changes"`
+	ClientTag string   `json:"clientTag,omitempty"`
+	Session   *SessionDocument `json:"session,omitempty"`
+}

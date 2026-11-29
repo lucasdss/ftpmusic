@@ -1,0 +1,6 @@
+bin/
+data/
+*.db
+.env
+web/party/node_modules/
+web/party/dist/

@@ -1,0 +1,408 @@
+package kv
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
+	_ "modernc.org/sqlite"
+)
+
+var (
+	// ErrNotFound is returned when a session or token lookup misses.
+	ErrNotFound = errors.New("not found")
+	// ErrConflict is returned when expectedRevision does not match.
+	ErrConflict = errors.New("revision conflict")
+)
+
+// MemberRecord binds a memberToken hash to a session membership.
+type MemberRecord struct {
+	SessionID string
+	MemberID  string
+	Username  string
+	Role      model.Role
+	TokenHash string
+}
+
+// HostCredRecord stores host-delegated ND credentials for library proxy.
+type HostCredRecord struct {
+	SessionID string
+	Creds     model.HostCreds
+}
+
+// Store is a SQLite-backed party session KV with CAS writes.
+type Store struct {
+	db *sql.DB
+	mu sync.Mutex // serializes mutate + clientTag checks across connections
+}
+
+// Open creates or opens the SQLite database at path.
+func Open(path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("mkdir kv: %w", err)
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	_, err := s.db.Exec(`
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  join_code TEXT NOT NULL UNIQUE,
+  revision INTEGER NOT NULL,
+  doc TEXT NOT NULL,
+  pin_hash TEXT,
+  created_at TEXT NOT NULL,
+  last_activity_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS members (
+  token_hash TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  role TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS host_creds (
+  session_id TEXT PRIMARY KEY,
+  creds TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS client_tags (
+  session_id TEXT NOT NULL,
+  client_tag TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  PRIMARY KEY (session_id, client_tag)
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_activity ON sessions(last_activity_at);
+`)
+	return err
+}
+
+// Close closes the underlying database.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// PutSession inserts a new session document at revision 1.
+func (s *Store) PutSession(ctx context.Context, doc model.SessionDocument, pinHash string, creds model.HostCreds) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	credRaw, err := json.Marshal(creds)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO sessions (id, join_code, revision, doc, pin_hash, created_at, last_activity_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		doc.ID, doc.JoinCode, doc.Revision, string(raw), nullIfEmpty(pinHash),
+		doc.CreatedAt.UTC().Format(time.RFC3339Nano),
+		doc.LastActivityAt.UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO host_creds (session_id, creds) VALUES (?, ?)`, doc.ID, string(credRaw))
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// GetSession returns a session by id.
+func (s *Store) GetSession(ctx context.Context, id string) (model.SessionDocument, string, error) {
+	var raw, pinHash sql.NullString
+	var revision int64
+	err := s.db.QueryRowContext(ctx, `SELECT revision, doc, pin_hash FROM sessions WHERE id = ?`, id).
+		Scan(&revision, &raw, &pinHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.SessionDocument{}, "", ErrNotFound
+	}
+	if err != nil {
+		return model.SessionDocument{}, "", err
+	}
+	var doc model.SessionDocument
+	if err := json.Unmarshal([]byte(raw.String), &doc); err != nil {
+		return model.SessionDocument{}, "", err
+	}
+	doc.Revision = revision
+	return doc, pinHash.String, nil
+}
+
+// GetSessionByJoinCode resolves a join code to a session.
+func (s *Store) GetSessionByJoinCode(ctx context.Context, code string) (model.SessionDocument, string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM sessions WHERE join_code = ?`, code).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.SessionDocument{}, "", ErrNotFound
+	}
+	if err != nil {
+		return model.SessionDocument{}, "", err
+	}
+	return s.GetSession(ctx, id)
+}
+
+// PutMember stores a membership token hash.
+func (s *Store) PutMember(ctx context.Context, rec MemberRecord) error {
+	_, err := s.db.ExecContext(ctx, `
+INSERT OR REPLACE INTO members (token_hash, session_id, member_id, username, role)
+VALUES (?, ?, ?, ?, ?)`, rec.TokenHash, rec.SessionID, rec.MemberID, rec.Username, string(rec.Role))
+	return err
+}
+
+// GetMember looks up a membership by token hash.
+func (s *Store) GetMember(ctx context.Context, tokenHash string) (MemberRecord, error) {
+	var rec MemberRecord
+	var role string
+	err := s.db.QueryRowContext(ctx, `
+SELECT token_hash, session_id, member_id, username, role FROM members WHERE token_hash = ?`, tokenHash).
+		Scan(&rec.TokenHash, &rec.SessionID, &rec.MemberID, &rec.Username, &role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MemberRecord{}, ErrNotFound
+	}
+	if err != nil {
+		return MemberRecord{}, err
+	}
+	rec.Role = model.Role(role)
+	return rec, nil
+}
+
+// DeleteMembersForSession removes all membership tokens for a session.
+func (s *Store) DeleteMembersForSession(ctx context.Context, sessionID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM members WHERE session_id = ?`, sessionID)
+	return err
+}
+
+// GetHostCreds returns host-delegated credentials for library proxy.
+func (s *Store) GetHostCreds(ctx context.Context, sessionID string) (model.HostCreds, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT creds FROM host_creds WHERE session_id = ?`, sessionID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.HostCreds{}, ErrNotFound
+	}
+	if err != nil {
+		return model.HostCreds{}, err
+	}
+	var creds model.HostCreds
+	if err := json.Unmarshal([]byte(raw), &creds); err != nil {
+		return model.HostCreds{}, err
+	}
+	return creds, nil
+}
+
+// Mutate applies applyFn under CAS. On success returns the new document.
+// If clientTag was already applied, returns the current document with applied=true and no new revision.
+func (s *Store) Mutate(ctx context.Context, sessionID string, expectedRevision int64, clientTag string, applyFn func(model.SessionDocument) (model.SessionDocument, []model.Change, error)) (model.SessionDocument, []model.Change, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var raw, pinHash sql.NullString
+	var revision int64
+	err = tx.QueryRowContext(ctx, `SELECT revision, doc, pin_hash FROM sessions WHERE id = ?`, sessionID).
+		Scan(&revision, &raw, &pinHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.SessionDocument{}, nil, false, ErrNotFound
+	}
+	if err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+
+	var doc model.SessionDocument
+	if err := json.Unmarshal([]byte(raw.String), &doc); err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+	doc.Revision = revision
+
+	if clientTag != "" {
+		var tagRev int64
+		err = tx.QueryRowContext(ctx, `SELECT revision FROM client_tags WHERE session_id = ? AND client_tag = ?`, sessionID, clientTag).
+			Scan(&tagRev)
+		if err == nil {
+			// Already applied — return current snapshot as success (idempotent).
+			return doc, nil, true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return model.SessionDocument{}, nil, false, err
+		}
+	}
+
+	if revision != expectedRevision {
+		return doc, nil, false, ErrConflict
+	}
+
+	next, changes, err := applyFn(doc)
+	if err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+	next.Revision = revision + 1
+	next.LastActivityAt = time.Now().UTC()
+	nextRaw, err := json.Marshal(next)
+	if err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+
+	res, err := tx.ExecContext(ctx, `
+UPDATE sessions SET revision = ?, doc = ?, last_activity_at = ?
+WHERE id = ? AND revision = ?`,
+		next.Revision, string(nextRaw), next.LastActivityAt.Format(time.RFC3339Nano),
+		sessionID, expectedRevision,
+	)
+	if err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		// Re-read for conflict snapshot.
+		cur, _, gerr := s.getSessionTx(ctx, tx, sessionID)
+		if gerr != nil {
+			return model.SessionDocument{}, nil, false, ErrConflict
+		}
+		return cur, nil, false, ErrConflict
+	}
+
+	if clientTag != "" {
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO client_tags (session_id, client_tag, revision) VALUES (?, ?, ?)`,
+			sessionID, clientTag, next.Revision)
+		if err != nil {
+			return model.SessionDocument{}, nil, false, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return model.SessionDocument{}, nil, false, err
+	}
+	return next, changes, true, nil
+}
+
+func (s *Store) getSessionTx(ctx context.Context, tx *sql.Tx, id string) (model.SessionDocument, string, error) {
+	var raw, pinHash sql.NullString
+	var revision int64
+	err := tx.QueryRowContext(ctx, `SELECT revision, doc, pin_hash FROM sessions WHERE id = ?`, id).
+		Scan(&revision, &raw, &pinHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.SessionDocument{}, "", ErrNotFound
+	}
+	if err != nil {
+		return model.SessionDocument{}, "", err
+	}
+	var doc model.SessionDocument
+	if err := json.Unmarshal([]byte(raw.String), &doc); err != nil {
+		return model.SessionDocument{}, "", err
+	}
+	doc.Revision = revision
+	return doc, pinHash.String, nil
+}
+
+// DeleteSession removes session, members, creds, and tags.
+func (s *Store) DeleteSession(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		`DELETE FROM members WHERE session_id = ?`,
+		`DELETE FROM host_creds WHERE session_id = ?`,
+		`DELETE FROM client_tags WHERE session_id = ?`,
+		`DELETE FROM sessions WHERE id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ExpireIdle deletes sessions whose lastActivityAt is older than cutoff.
+func (s *Store) ExpireIdle(ctx context.Context, cutoff time.Time) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE last_activity_at < ?`, cutoff.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for _, id := range ids {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return ids, err
+		}
+		for _, q := range []string{
+			`DELETE FROM members WHERE session_id = ?`,
+			`DELETE FROM host_creds WHERE session_id = ?`,
+			`DELETE FROM client_tags WHERE session_id = ?`,
+			`DELETE FROM sessions WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				_ = tx.Rollback()
+				return ids, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return ids, err
+		}
+	}
+	return ids, nil
+}
+
+// TouchActivity updates last_activity_at without bumping revision.
+func (s *Store) TouchActivity(ctx context.Context, sessionID string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID)
+	return err
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

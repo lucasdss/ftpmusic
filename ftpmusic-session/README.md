@@ -1,0 +1,94 @@
+# ftpmusic-session
+
+Navidrome-facing **Web Jam** sidecar: transparent Subsonic reverse proxy +
+party control plane (`/rest/ext/party/*`) + mobile-first SPA at
+`/party/{joinCode}`.
+
+Design lock: [ADR-0169](../docs/adr/0169-web-jam-sidecar-control-plane.md),
+[Web Jam spec](../specs/web-jam-control-page-spec.md),
+[sidecar doc](../docs/NAVIDROME_SESSION_SIDECAR.md).
+
+## What it does
+
+| Path | Behavior |
+|------|----------|
+| `/rest/*` (except `/rest/ext/party/*`) | Pass-through to Navidrome (XML/JSON, streaming, Range) |
+| `/rest/ext/party/*` | Session SoT, CAS queue/transport, library proxy, SSE |
+| `/party/{joinCode}` | Web Jam SPA (host + guests) |
+
+Guests join with a shareable link + optional PIN. They never need a Navidrome
+account. The Android app is the **playback node** (audio / Cast); browsers are
+control-only in v1.
+
+## Quick start (local)
+
+Prerequisites: Go 1.22+, Node 20+, a reachable Navidrome instance.
+
+```bash
+cp .env.example .env
+# point ND_BASE_URL at your Navidrome
+
+make build          # builds SPA + gateway binary
+make test           # Go + SPA unit tests
+make run            # listens on :8080 by default
+```
+
+Open `http://127.0.0.1:8080/rest/ext/party/health` — should return
+`{"ok":true,"version":"1",...}`.
+
+Create a party (host Subsonic auth required):
+
+```bash
+curl -sS -X POST 'http://127.0.0.1:8080/rest/ext/party/sessions?u=USER&t=TOKEN&s=SALT&v=1.16.1&c=curl' \
+  -H 'content-type: application/json' \
+  -d '{"displayName":"Host"}'
+```
+
+Share the returned `spaUrl` (`/party/{joinCode}`).
+
+### Docker Compose
+
+```bash
+# optional: MUSIC_DIR=/path/to/music
+docker compose -f deploy/docker-compose.yml up --build
+```
+
+Publishes the gateway on host port **4533**. Point FTP Music’s server URL at
+the gateway (not raw Navidrome).
+
+## FTP Music integration notes
+
+1. Probe `GET {baseUrl}/rest/ext/party/health` on login/server save.
+2. When present, create/join sessions via `/rest/ext/party/*`.
+3. Register as playback-node and subscribe to SSE (`role=playbackNode`).
+4. Apply queue/transport deltas to Dual / ExoPlayer / Cast; never let guests
+   become Cast senders.
+5. During an active party, native queue edits should be blocked or forwarded
+   through the party API (no Dual split-brain).
+
+OpenAPI: [`api/openapi.yaml`](api/openapi.yaml).
+
+## Layout
+
+```text
+cmd/gateway/           entrypoint
+internal/proxy/        Subsonic pass-through
+internal/auth/         ND credential validation + member tokens
+internal/kv/           SQLite CAS store
+internal/party/        session domain service
+internal/sse/          SSE fanout
+internal/httpserver/   HTTP routes
+web/party/             React/Vite SPA
+api/openapi.yaml
+deploy/                Dockerfile + compose
+```
+
+## Config (env)
+
+See [`.env.example`](.env.example). Important knobs:
+
+- `ND_BASE_URL` — upstream Navidrome
+- `KV_PATH` — SQLite file for session SoT
+- `STATIC_DIR` — built SPA (`web/party/dist`)
+- `PUBLIC_BASE_URL` — absolute URLs in create/join responses
+- `PARTY_IDLE_TTL` — idle GC (default 4h)

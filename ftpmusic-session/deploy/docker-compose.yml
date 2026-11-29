@@ -1,0 +1,36 @@
+# Illustrative local stack: Navidrome (internal) + ftpmusic-session gateway (published).
+# Clients (FTP Music + browsers) point at the gateway only.
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    environment:
+      ND_SCANSCHEDULE: "@every 24h"
+      ND_LOGLEVEL: info
+      ND_SESSIONTIMEOUT: 24h
+      ND_BASEURL: ""
+    volumes:
+      - nd-data:/data
+      - ${MUSIC_DIR:-./music}:/music:ro
+    # No host ports — only reachable on the compose network.
+
+  ftpmusic-session:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      ND_BASE_URL: http://navidrome:4533
+      KV_PATH: /data/session.db
+      PARTY_IDLE_TTL: 4h
+      STATIC_DIR: /app/web/party/dist
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:4533}
+      LISTEN_ADDR: ":8080"
+    ports:
+      - "4533:8080"
+    volumes:
+      - session-data:/data
+    depends_on:
+      - navidrome
+
+volumes:
+  nd-data:
+  session-data:

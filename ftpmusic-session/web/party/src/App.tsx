@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  clientTag,
+  endSession,
+  getAlbum,
+  getJoinCodeFromPath,
+  getMemberToken,
+  join,
+  queueOp,
+  resolve,
+  searchLibrary,
+  setMemberToken,
+  transportOp,
+} from './api'
+import {
+  canControl,
+  canReorder,
+  canSkip,
+  currentTrack,
+  formatMs,
+  SessionStore,
+  type SessionState,
+} from './sessionStore'
+import type { LibraryAlbum, LibrarySearchResult, LibrarySong, Tab } from './types'
+import './App.css'
+
+const store = new SessionStore()
+
+export default function App() {
+  const joinCode = useMemo(() => getJoinCodeFromPath(), [])
+  const [state, setState] = useState<SessionState>(store.getState())
+  const [joined, setJoined] = useState(!!getMemberToken())
+  const [displayName, setDisplayName] = useState('')
+  const [pin, setPin] = useState('')
+  const [joining, setJoining] = useState(false)
+  const [joinError, setJoinError] = useState('')
+  const [pinRequired, setPinRequired] = useState(false)
+  const [sessionId, setSessionId] = useState('')
+  const [tab, setTab] = useState<Tab>('now')
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => store.subscribe(setState), [])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      if (!joinCode) return
+      try {
+        const r = await resolve(joinCode)
+        if (cancelled) return
+        setSessionId(r.sessionId)
+        if (getMemberToken()) {
+          setJoined(true)
+          await store.connect(r.sessionId)
+        }
+      } catch (e) {
+        if (!cancelled) setJoinError((e as Error).message || 'Party not found')
+      }
+    })()
+    return () => {
+      cancelled = true
+      store.disconnect()
+    }
+  }, [joinCode])
+
+  useEffect(() => {
+    if (state.session?.pinRequired) setPinRequired(true)
+  }, [state.session])
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => setToast(''), 2200)
+  }, [])
+
+  const onJoin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!sessionId || !joinCode) return
+    setJoining(true)
+    setJoinError('')
+    try {
+      const resp = await join(sessionId, {
+        joinCode,
+        pin: pin || undefined,
+        displayName: displayName || 'Guest',
+      })
+      setMemberToken(resp.memberToken)
+      store.applySession(resp.session)
+      setJoined(true)
+      await store.connect(sessionId)
+    } catch (err) {
+      setJoinError((err as Error).message || 'Join failed')
+    } finally {
+      setJoining(false)
+    }
+  }
+
+  const withMutation = async (fn: () => Promise<unknown>) => {
+    if (!state.session) return
+    setBusy(true)
+    try {
+      const next = (await fn()) as { revision?: number } | undefined
+      if (next && 'id' in (next as object)) {
+        store.applySession(next as never)
+      }
+    } catch (err) {
+      const e = err as Error & { status?: number; session?: typeof state.session }
+      if (e.status === 409 && e.session) {
+        store.applySession(e.session)
+        showToast('Updated — try again')
+      } else {
+        showToast(e.message || 'Action failed')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const session = state.session
+  const host = !!session?.members.some((m) => m.role === 'host' && m.displayName === displayName)
+  // Heuristic: if only one member and we just created, treat as host via permissions end button visibility from members role after join response.
+  const meIsHost = !!session?.members.find((m) => m.role === 'host' && session.members.length === 1)
+  const isHostUser = host || meIsHost
+  const track = currentTrack(session)
+  const transportEnabled = !!session && state.nodeOnline !== false && canControl(session, isHostUser)
+  // Spec: when node offline, disable transport but allow queue edits.
+  const nodeOffline = session ? !session.playbackNode || ageMs(session.playbackNode.lastSeen) > 45_000 : false
+
+  if (state.ended) {
+    return (
+      <div className="shell ended">
+        <h1>Party ended</h1>
+        <p>{state.endedReason === 'idle_ttl' ? 'Timed out from inactivity.' : 'The host ended this party.'}</p>
+      </div>
+    )
+  }
+
+  if (!joined) {
+    return (
+      <div className="shell join">
+        <h1>Join party</h1>
+        <p className="muted">Code · {joinCode || '—'}</p>
+        <form onSubmit={onJoin} className="join-form">
+          <label>
+            Display name
+            <input
+              autoFocus
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Your name"
+              required
+            />
+          </label>
+          {(pinRequired || pin) && (
+            <label>
+              PIN
+              <input
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                inputMode="numeric"
+                placeholder="Optional PIN"
+              />
+            </label>
+          )}
+          {joinError && <p className="error">{joinError}</p>}
+          <button type="submit" disabled={joining || !sessionId}>
+            {joining ? 'Joining…' : 'Join'}
+          </button>
+        </form>
+      </div>
+    )
+  }
+
+  return (
+    <div className="shell live">
+      <header className="top">
+        <div>
+          <strong>Party</strong>
+          <span className="muted"> · {session?.members.length ?? 0} listening</span>
+        </div>
+        {isHostUser && session && (
+          <button
+            className="icon-btn"
+            aria-label="End party"
+            disabled={busy}
+            onClick={() =>
+              withMutation(async () => {
+                await endSession(session.id)
+                store.disconnect()
+                return undefined
+              })
+            }
+          >
+            ×
+          </button>
+        )}
+      </header>
+
+      {nodeOffline && (
+        <div className="banner" role="status">
+          Host offline — queue edits OK, transport paused
+        </div>
+      )}
+
+      <main className={`main tab-${tab}`}>
+        {(tab === 'now' || window.matchMedia('(min-width: 768px)').matches) && (
+          <section className="now-pane">
+            <div className="art" aria-hidden={!track}>
+              {track?.coverId ? (
+                <div className="art-fallback">{track.title?.[0] || '♪'}</div>
+              ) : (
+                <div className="art-fallback">♪</div>
+              )}
+            </div>
+            <h2 className="title">{track?.title || 'Nothing playing'}</h2>
+            <p className="artist">{track?.artist || 'Add songs from Search'}</p>
+            <div className="progress">
+              <div className="bar">
+                <div
+                  className="fill"
+                  style={{
+                    width: `${progressPct(session?.transport.positionMs, track?.duration)}%`,
+                  }}
+                />
+              </div>
+              <div className="times">
+                <span>{formatMs(session?.transport.positionMs)}</span>
+                <span>{formatMs((track?.duration || 0) * 1000)}</span>
+              </div>
+            </div>
+            <div className="transport">
+              <button
+                aria-label="Previous"
+                disabled={busy || nodeOffline || !canSkip(session, isHostUser)}
+                onClick={() =>
+                  session &&
+                  withMutation(() =>
+                    transportOp(session.id, {
+                      op: 'previous',
+                      expectedRevision: session.revision,
+                      clientTag: clientTag(),
+                    }),
+                  )
+                }
+              >
+                ⏮
+              </button>
+              <button
+                className="primary"
+                aria-label={session?.transport.state === 'playing' ? 'Pause' : 'Play'}
+                disabled={busy || nodeOffline || !transportEnabled}
+                onClick={() =>
+                  session &&
+                  withMutation(() =>
+                    transportOp(session.id, {
+                      op: session.transport.state === 'playing' ? 'pause' : 'play',
+                      expectedRevision: session.revision,
+                      clientTag: clientTag(),
+                    }),
+                  )
+                }
+              >
+                {session?.transport.state === 'playing' ? '⏸' : '▶'}
+              </button>
+              <button
+                aria-label="Next"
+                disabled={busy || nodeOffline || !canSkip(session, isHostUser)}
+                onClick={() =>
+                  session &&
+                  withMutation(() =>
+                    transportOp(session.id, {
+                      op: 'skip',
+                      expectedRevision: session.revision,
+                      clientTag: clientTag(),
+                    }),
+                  )
+                }
+              >
+                ⏭
+              </button>
+            </div>
+          </section>
+        )}
+
+        {(tab === 'queue' || window.matchMedia('(min-width: 768px)').matches) && (
+          <section className="queue-pane">
+            <div className="section-head">
+              <h3>Queue ({session?.queue.length ?? 0})</h3>
+            </div>
+            {!session?.queue.length ? (
+              <p className="empty">
+                Queue is empty.{' '}
+                <button className="link" onClick={() => setTab('search')}>
+                  Search the library
+                </button>
+              </p>
+            ) : (
+              <ul className="list">
+                {session.queue.map((q, i) => (
+                  <li key={q.entryId} className={q.entryId === session.transport.entryId ? 'active' : ''}>
+                    <span className="idx">{i + 1}</span>
+                    <div className="meta">
+                      <div className="t">{q.title || q.trackId}</div>
+                      <div className="a">{q.artist || 'Unknown'}</div>
+                    </div>
+                    {canReorder(session, isHostUser) && (
+                      <button
+                        className="icon-btn"
+                        aria-label={`Remove ${q.title || 'track'}`}
+                        disabled={busy}
+                        onClick={() =>
+                          withMutation(() =>
+                            queueOp(session.id, {
+                              op: 'remove',
+                              entryId: q.entryId,
+                              expectedRevision: session.revision,
+                              clientTag: clientTag(),
+                            }),
+                          )
+                        }
+                      >
+                        ⋮
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === 'search' && session && (
+          <SearchPane
+            sessionId={session.id}
+            revision={session.revision}
+            busy={busy}
+            onAdd={(trackId, band) =>
+              withMutation(() =>
+                queueOp(session.id, {
+                  op: 'add',
+                  trackId,
+                  band,
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              )
+            }
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="Primary">
+        {([
+          ['now', 'Now'],
+          ['queue', 'Queue'],
+          ['search', 'Search'],
+        ] as const).map(([id, label]) => (
+          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SearchPane({
+  sessionId,
+  onAdd,
+  busy,
+}: {
+  sessionId: string
+  revision: number
+  busy: boolean
+  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => void
+}) {
+  const [q, setQ] = useState('')
+  const [result, setResult] = useState<LibrarySearchResult | null>(null)
+  const [album, setAlbum] = useState<{ album: LibraryAlbum; tracks: LibrarySong[] } | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!q.trim()) {
+      setResult(null)
+      return
+    }
+    const t = window.setTimeout(async () => {
+      setLoading(true)
+      setErr('')
+      try {
+        const res = await searchLibrary(sessionId, q.trim())
+        setResult(res)
+        setAlbum(null)
+      } catch (e) {
+        setErr((e as Error).message)
+      } finally {
+        setLoading(false)
+      }
+    }, 300)
+    return () => window.clearTimeout(t)
+  }, [q, sessionId])
+
+  return (
+    <section className="search-pane">
+      <label className="search-box">
+        <span aria-hidden>🔍</span>
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search library…"
+          aria-label="Search library"
+        />
+      </label>
+      {loading && <p className="muted">Searching…</p>}
+      {err && <p className="error">{err}</p>}
+
+      {album ? (
+        <div>
+          <button className="link" onClick={() => setAlbum(null)}>
+            ← Back
+          </button>
+          <h3>
+            {album.album.name} · {album.album.artist}
+          </h3>
+          <ul className="list">
+            {album.tracks.map((s) => (
+              <SongRow key={s.id} song={s} busy={busy} onAdd={onAdd} />
+            ))}
+          </ul>
+        </div>
+      ) : (
+        result && (
+          <div className="search-results">
+            {!!result.songs.length && (
+              <>
+                <h3>Songs</h3>
+                <ul className="list">
+                  {result.songs.map((s) => (
+                    <SongRow key={s.id} song={s} busy={busy} onAdd={onAdd} />
+                  ))}
+                </ul>
+              </>
+            )}
+            {!!result.albums.length && (
+              <>
+                <h3>Albums</h3>
+                <ul className="list">
+                  {result.albums.map((a) => (
+                    <li key={a.id}>
+                      <button
+                        className="row-btn"
+                        onClick={async () => {
+                          try {
+                            const detail = await getAlbum(sessionId, a.id)
+                            setAlbum({ album: detail, tracks: detail.tracks })
+                          } catch (e) {
+                            setErr((e as Error).message)
+                          }
+                        }}
+                      >
+                        <div className="meta">
+                          <div className="t">{a.name}</div>
+                          <div className="a">{a.artist}</div>
+                        </div>
+                        <span>›</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!result.songs.length && !result.albums.length && <p className="empty">No results</p>}
+          </div>
+        )
+      )}
+    </section>
+  )
+}
+
+function SongRow({
+  song,
+  busy,
+  onAdd,
+}: {
+  song: LibrarySong
+  busy: boolean
+  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => void
+}) {
+  return (
+    <li>
+      <div className="meta">
+        <div className="t">{song.title}</div>
+        <div className="a">{song.artist}</div>
+      </div>
+      <div className="row-actions">
+        <button aria-label={`Add ${song.title}`} disabled={busy} onClick={() => onAdd(song.id, 'CONTEXT')}>
+          +
+        </button>
+        <button aria-label={`Play next ${song.title}`} disabled={busy} onClick={() => onAdd(song.id, 'PRIORITY')}>
+          ▷|
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function progressPct(positionMs?: number, durationSec?: number): number {
+  if (!positionMs || !durationSec) return 0
+  return Math.min(100, (positionMs / (durationSec * 1000)) * 100)
+}
+
+function ageMs(iso: string): number {
+  return Date.now() - new Date(iso).getTime()
+}

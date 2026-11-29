@@ -1,0 +1,118 @@
+package proxy
+
+import (
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Gateway is a streaming-safe reverse proxy to Navidrome for non-party routes.
+type Gateway struct {
+	target *url.URL
+	proxy  *httputil.ReverseProxy
+	client *http.Client
+}
+
+// New creates a Subsonic pass-through gateway pointed at ndBaseURL.
+func New(ndBaseURL string) (*Gateway, error) {
+	u, err := url.Parse(ndBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	g := &Gateway{
+		target: u,
+		client: &http.Client{
+			Timeout: 0, // streaming; per-request timeouts via context
+			Transport: &http.Transport{
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+			},
+		},
+	}
+	g.proxy = &httputil.ReverseProxy{
+		Director: func(req *http.Request) {
+			req.URL.Scheme = u.Scheme
+			req.URL.Host = u.Host
+			req.Host = u.Host
+			// Preserve path/query as-is (already /rest/...).
+		},
+		Transport: g.client.Transport,
+		FlushInterval: -1, // flush immediately for streams
+		ModifyResponse: func(resp *http.Response) error {
+			// Avoid buffering intermediaries rewriting length on streams.
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		},
+	}
+	return g, nil
+}
+
+// ServeHTTP proxies the request to Navidrome.
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.proxy.ServeHTTP(w, r)
+}
+
+// Target returns the configured Navidrome base URL.
+func (g *Gateway) Target() *url.URL {
+	return g.target
+}
+
+// Ping checks ND reachability via /rest/ping.view with minimal params.
+func (g *Gateway) Ping(client, version string) bool {
+	u := *g.target
+	u.Path = strings.TrimRight(u.Path, "/") + "/rest/ping.view"
+	q := u.Query()
+	q.Set("c", client)
+	q.Set("v", version)
+	q.Set("f", "json")
+	u.RawQuery = q.Encode()
+
+	ctxClient := &http.Client{Timeout: 3 * time.Second}
+	resp, err := ctxClient.Get(u.String())
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode < 500
+}
+
+// DoJSON performs an authenticated Subsonic JSON call against ND and returns the body.
+func (g *Gateway) DoJSON(method string, auth url.Values, extra url.Values) ([]byte, int, error) {
+	u := *g.target
+	path := strings.TrimRight(u.Path, "/") + "/rest/" + method
+	if !strings.HasSuffix(path, ".view") && !strings.Contains(method, ".") {
+		path += ".view"
+	}
+	u.Path = path
+	q := u.Query()
+	for k, vs := range auth {
+		for _, v := range vs {
+			q.Set(k, v)
+		}
+	}
+	for k, vs := range extra {
+		for _, v := range vs {
+			q.Set(k, v)
+		}
+	}
+	q.Set("f", "json")
+	u.RawQuery = q.Encode()
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(u.String())
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return body, resp.StatusCode, nil
+}

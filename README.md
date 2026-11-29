@@ -69,6 +69,11 @@ compose/                          # Android Compose app
 │   ├── data/                     # Network, Room DB, sync workers
 │   └── ui/                       # Compose screens
 └── app/src/test/                 # Unit tests
+
+ftpmusic-session/                 # Web Jam sidecar (Navidrome gateway + SPA)
+├── cmd/gateway/                  # HTTP entrypoint
+├── internal/                     # Proxy, party CAS, SSE, auth
+└── web/party/                    # React/Vite control SPA
 ```
 
 - [CONTEXT.md](CONTEXT.md) — domain glossary (stream vs download, auto-cache,
