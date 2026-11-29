@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { formatMs, canControl, canSkip, isHost, SessionStore } from './sessionStore'
+import {
+  formatMs,
+  canControl,
+  canSkip,
+  isHost,
+  SessionStore,
+  structuralKey,
+} from './sessionStore'
 import { paneVisible } from './useMediaQuery'
 import type { SessionDocument } from './types'
 
@@ -105,5 +112,48 @@ describe('applyProjection', () => {
     expect(s.revision).toBe(7)
     expect(s.transport.positionMs).toBe(5500)
     expect(store.getState().nodeOnline).toBe(true)
+  })
+
+  it('notifies listeners once per projection and skips identical replay', () => {
+    const store = new SessionStore()
+    const seen = new Date().toISOString()
+    store.applySession(
+      baseSession({
+        revision: 1,
+        playbackNode: { deviceId: 'd1', lastSeen: seen },
+        transport: { state: 'playing', entryId: 'e1', trackId: 't1', positionMs: 0, updatedAt: new Date().toISOString() },
+      }),
+      true,
+    )
+    let notifies = 0
+    store.subscribe(() => {
+      notifies++
+    })
+    const baseline = notifies
+    store.applyProjection({ positionMs: 1000, state: 'playing', lastSeen: seen })
+    expect(notifies - baseline).toBe(1)
+    expect(store.getState().connected).toBe(true)
+    const after = notifies
+    store.applyProjection({ positionMs: 1000, state: 'playing', lastSeen: seen })
+    expect(notifies).toBe(after)
+  })
+
+  it('structuralKey ignores positionMs', () => {
+    const store = new SessionStore()
+    const seen = new Date().toISOString()
+    store.applySession(
+      baseSession({
+        revision: 3,
+        playbackNode: { deviceId: 'd1', lastSeen: seen },
+        transport: { state: 'playing', entryId: 'e1', trackId: 't1', positionMs: 0, updatedAt: new Date().toISOString() },
+      }),
+      true,
+    )
+    // First projection may flip connected; compare after that.
+    store.applyProjection({ positionMs: 100, state: 'playing', lastSeen: seen })
+    const a = structuralKey(store.getState())
+    store.applyProjection({ positionMs: 9999, state: 'playing', lastSeen: seen })
+    const b = structuralKey(store.getState())
+    expect(a).toBe(b)
   })
 })

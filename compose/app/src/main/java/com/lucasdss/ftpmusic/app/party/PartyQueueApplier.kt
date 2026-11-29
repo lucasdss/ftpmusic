@@ -24,20 +24,23 @@ object PartyQueueApplier {
         )
     }
 
-    /** True when [next] differs enough from [prev] that Dual should rebuild. */
+    /**
+     * True when ordered queue identity `(entryId, trackId)` changed.
+     * Transport entryId/playhead changes are NOT queue changes (skip ≠ rebuild).
+     */
     fun queueChanged(prev: PartySessionDocument?, next: PartySessionDocument): Boolean {
         if (prev == null) return true
-        if (prev.revision == next.revision) return false
         if (prev.queue.size != next.queue.size) return true
         return prev.queue.zip(next.queue).any { (a, b) ->
             a.entryId != b.entryId || a.trackId != b.trackId
-        } || prev.transport.entryId != next.transport.entryId
+        }
     }
 
     fun transportChanged(prev: PartySessionDocument?, next: PartySessionDocument): Boolean {
         if (prev == null) return true
         return prev.transport.state != next.transport.state ||
             prev.transport.positionMs != next.transport.positionMs ||
-            prev.transport.entryId != next.transport.entryId
+            prev.transport.entryId != next.transport.entryId ||
+            prev.transport.trackId != next.transport.trackId
     }
 }

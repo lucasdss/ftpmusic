@@ -46,9 +46,18 @@ class PartyQueueApplierTest {
     }
 
     @Test
-    fun queueChanged_falseWhenSameRevision() {
+    fun queueChanged_falseWhenSameQueueIdentity() {
         val a = session(revision = 5)
         assertFalse(PartyQueueApplier.queueChanged(a, a.copy()))
+    }
+
+    @Test
+    fun queueChanged_falseOnSkipOnly() {
+        val a = session(revision = 1, entryId = "e2")
+        val b = session(revision = 2, entryId = "e3", state = "playing", positionMs = 0)
+        assertFalse(PartyQueueApplier.queueChanged(a, b))
+        assertTrue(PartyQueueApplier.transportChanged(a, b))
+        assertEquals(2, PartyQueueApplier.toIntent(b).startIndex)
     }
 
     @Test

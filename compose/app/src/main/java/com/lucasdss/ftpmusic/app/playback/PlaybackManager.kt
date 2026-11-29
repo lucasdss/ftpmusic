@@ -761,6 +761,7 @@ class PlaybackManager @Inject constructor(
         sourceName: String? = null,
         journalSource: JournalSource? = null,
     ) {
+        if (partyBlocksNative()) return
         ensureForegroundForUserPlayback()
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "shuffleAlbum")
         if (alignedTracks.isEmpty()) return
@@ -826,6 +827,7 @@ class PlaybackManager @Inject constructor(
      * market keep-Up-Next semantics (ADR 0067).
      */
     fun playStream(url: String, title: String) {
+        if (partyBlocksNative()) return
         ensureForegroundForUserPlayback()
         val item = queueManager.buildMediaItem(
             id = "radio:${url.hashCode()}",
@@ -928,6 +930,7 @@ class PlaybackManager @Inject constructor(
      *   or -1 when nothing was appended.
      */
     fun appendToContext(tracks: List<Track>, streamUrls: List<String>, asAutoplay: Boolean = false): Int {
+        if (partyBlocksNative()) return -1
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "appendToContext")
         if (alignedTracks.isEmpty()) return -1
         // CP-7: evict the oldest autoplay rows before appending so the tail can
@@ -1096,6 +1099,66 @@ class PlaybackManager @Inject constructor(
             castQueueListener?.invoke(CastQueueAction.JumpTo(entryId))
         } else {
             queueManager.playFromIndex(index)
+        }
+    }
+
+    /**
+     * Web Jam party queue projection: replace Dual CONTEXT + seat Exo without
+     * Room persistence or session-autoplay prefs writes. Cast uses ClearAndPlay
+     * only for true queue identity rewrites (caller responsibility).
+     */
+    fun applyPartyQueue(
+        tracks: List<Track>,
+        streamUrls: List<String>,
+        startIndex: Int,
+        positionMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        ensurePlayer()
+        val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "applyPartyQueue")
+        if (alignedTracks.isEmpty()) {
+            clearQueue()
+            return false
+        }
+        val items = buildMediaItems(alignedTracks, alignedUrls)
+        val si = startIndex.coerceIn(0, items.lastIndex)
+        dualQueue.clearPriority()
+        dualQueue.setContextWithSource(items, "Web Jam", si)
+        val merged = dualQueue.getMerged()
+        val pos = positionMs.coerceAtLeast(0L)
+        if (PlayerHolder.isCasting) {
+            // Full identity rewrite — ClearAndPlay once; JumpTo used for transport-only.
+            playMergedQueue(merged, si)
+            emitClearAndPlayOrCommit(merged, si)
+        } else {
+            queueManager.playAll(merged, si, pos, playWhenReady = playWhenReady)
+        }
+        // Prefetch next-3 only window via existing coalesce (si in warm key).
+        enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
+        return true
+    }
+
+    /**
+     * Web Jam transport projection: jump to index + play/pause/seek without Dual rebuild.
+     */
+    fun applyPartyTransport(index: Int, playing: Boolean, positionMs: Long) {
+        val merged = dualQueue.getMerged()
+        if (merged.isEmpty()) return
+        val si = index.coerceIn(0, merged.lastIndex)
+        val current = currentCanonicalIndex()
+        if (si != current) {
+            playQueueItem(si)
+        }
+        val player = PlayerHolder.player
+        if (player != null) {
+            if (playing) {
+                if (!player.isPlaying) player.play()
+            } else {
+                player.pause()
+            }
+            if (positionMs > 0 && kotlin.math.abs(player.currentPosition - positionMs) > 2_000) {
+                player.seekTo(positionMs)
+            }
         }
     }
 

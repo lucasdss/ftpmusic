@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   clearLegacyMemberToken,
   clientTag,
@@ -15,13 +15,14 @@ import {
   transportOp,
 } from './api'
 import { CoverArt } from './CoverArt'
+import { ProgressBar } from './ProgressBar'
 import {
   canControl,
   canReorder,
   canSkip,
   currentTrack,
-  formatMs,
   SessionStore,
+  structuralKey,
   type SessionState,
 } from './sessionStore'
 import type { LibraryAlbum, LibrarySearchResult, LibrarySong, QueueEntry, Tab } from './types'
@@ -45,8 +46,18 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('now')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState('')
+  const toastTimer = useRef<number | null>(null)
+  const structRef = useRef(structuralKey(store.getState()))
 
-  useEffect(() => store.subscribe(setState), [])
+  // Structural subscribe: ignore pure positionMs projection ticks (ProgressBar owns those).
+  useEffect(() => {
+    return store.subscribe((next) => {
+      const key = structuralKey(next)
+      if (key === structRef.current) return
+      structRef.current = key
+      setState(next)
+    })
+  }, [])
 
   useEffect(() => {
     clearLegacyMemberToken()
@@ -63,7 +74,7 @@ export default function App() {
           if (cancelled) return
           store.applySession(snap)
           setJoined(true)
-          await store.connect(r.sessionId)
+          await store.connect(r.sessionId, { skipSnapshot: true })
         } catch {
           setJoined(false)
         }
@@ -77,13 +88,21 @@ export default function App() {
     }
   }, [joinCode])
 
+  const pinReq = state.session?.pinRequired === true
   useEffect(() => {
-    if (state.session?.pinRequired) setPinRequired(true)
-  }, [state.session])
+    if (pinReq) setPinRequired(true)
+  }, [pinReq])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
-    window.setTimeout(() => setToast(''), 2200)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 2200)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    }
   }, [])
 
   const onJoin = async (e: React.FormEvent) => {
@@ -101,7 +120,7 @@ export default function App() {
       setMemberId(resp.memberId)
       store.applySession(resp.session)
       setJoined(true)
-      await store.connect(sessionId)
+      await store.connect(sessionId, { skipSnapshot: true })
     } catch (err) {
       const msg = (err as Error).message || 'Join failed'
       setJoinError(msg)
@@ -137,10 +156,8 @@ export default function App() {
   const session = state.session
   const isHostUser = !!session?.members.some((m) => m.memberId === memberId && m.role === 'host')
   const track = currentTrack(session)
-  // Single offline source: lease missing or lastSeen older than 45s.
-  const nodeOffline = session
-    ? !session.playbackNode || ageMs(session.playbackNode.lastSeen) > 45_000
-    : false
+  // Prefer store nodeOnline (updated by projection) so stale lastSeen in React state is OK.
+  const nodeOffline = !session?.playbackNode || state.nodeOnline === false
   const transportOk = !busy && !nodeOffline
   const canPlay = transportOk && canControl(session, isHostUser)
   const canNav = transportOk && canSkip(session, isHostUser)
@@ -234,24 +251,11 @@ export default function App() {
         {showNow && session && (
           <section className="now-pane">
             <div className="art" aria-hidden={!track}>
-              <CoverArt sessionId={session.id} coverId={track?.coverId} title={track?.title} size={400} />
+              <CoverArt sessionId={session.id} coverId={track?.coverId} title={track?.title} size={280} />
             </div>
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
-            <div className="progress">
-              <div className="bar">
-                <div
-                  className="fill"
-                  style={{
-                    width: `${progressPct(session.transport.positionMs, track?.duration)}%`,
-                  }}
-                />
-              </div>
-              <div className="times">
-                <span>{formatMs(session.transport.positionMs)}</span>
-                <span>{formatMs((track?.duration || 0) * 1000)}</span>
-              </div>
-            </div>
+            <ProgressBar store={store} durationSec={track?.duration} />
             {isDesktop && (
               <TransportBar
                 playing={session.transport.state === 'playing'}
@@ -343,7 +347,6 @@ export default function App() {
         {showSearch && session && (
           <SearchPane
             sessionId={session.id}
-            revision={session.revision}
             busy={busy}
             onAdd={(trackId, band) =>
               withMutation(() =>
@@ -420,7 +423,7 @@ export default function App() {
   )
 }
 
-function TransportBar({
+const TransportBar = memo(function TransportBar({
   playing,
   canPlay,
   canNav,
@@ -448,9 +451,9 @@ function TransportBar({
       </button>
     </div>
   )
-}
+})
 
-function QueueRow({
+const QueueRow = memo(function QueueRow({
   entry,
   index,
   active,
@@ -496,15 +499,14 @@ function QueueRow({
       )}
     </li>
   )
-}
+})
 
-function SearchPane({
+const SearchPane = memo(function SearchPane({
   sessionId,
   onAdd,
   busy,
 }: {
   sessionId: string
-  revision: number
   busy: boolean
   onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => void
 }) {
@@ -610,7 +612,7 @@ function SearchPane({
       )}
     </section>
   )
-}
+})
 
 function SongRow({
   song,
@@ -639,11 +641,3 @@ function SongRow({
   )
 }
 
-function progressPct(positionMs?: number, durationSec?: number): number {
-  if (!positionMs || !durationSec) return 0
-  return Math.min(100, (positionMs / (durationSec * 1000)) * 100)
-}
-
-function ageMs(iso: string): number {
-  return Date.now() - new Date(iso).getTime()
-}

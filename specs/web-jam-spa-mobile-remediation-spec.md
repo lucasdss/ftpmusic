@@ -79,17 +79,41 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 | Fence | While party active, native Dual queue mutations blocked or forwarded |
 | End | Host `DELETE …/sessions/{id}` |
 
+## Performance contracts (2026-11-29)
+
+### SPA
+
+- SSE `projection` updates `positionMs`/`lastSeen` with **one** store notify; no
+  redundant `connected` notify when already connected.
+- App root re-renders on **structural** changes only (`revision`, queue identity,
+  transport entry/state, `connected`, `nodeOnline`). Pure position ticks update
+  a dedicated `ProgressBar` subscriber.
+- Cover requests use display-sized `size≈280`; CoverArt resets failure on
+  `coverId` change.
+
+### Android playback-node
+
+- `queueChanged` = ordered `(entryId, trackId)` only — **not** transport entryId.
+  Skip/pause use `applyPartyTransport` (JumpTo/seek), never full `playAlbum`.
+- Queue identity rewrite uses `applyPartyQueue` with stable stream URLs
+  (`buildStreamUrlStable`), no Room persist / session-autoplay prefs write.
+  Cast ClearAndPlay only on true queue rewrite; skips use JumpTo.
+- Heartbeat interval **15s** + edge send on transport changes.
+- Fence also blocks Continuous Play `appendToContext` / shuffle / playStream.
+
 ## Non-goals (this pass)
 
 - Host permissions / kick UI in SPA
 - Drag-and-drop reorder
 - Seek scrubber UI (progress remains display-only)
 - Guest local audio / BLE / mesh
+- SPA queue virtualization (defer until queues ≫50)
 
 ## Acceptance
 
 - [x] Sidecar cover proxy + projection SSE + kick revoke + seek ACL (Go tests)
 - [x] SPA responsive IA + covers + projection apply (Vitest)
 - [x] Android playback-node client + Dual fence + health probe (unit tests)
+- [x] Perf: incremental party apply + SPA structural subscribe (unit tests)
 - [x] `assembleDebug` + gateway/SPA/party tests green
 - [ ] Live ND multi-browser + phone E2E (ops smoke against deployed gateway)

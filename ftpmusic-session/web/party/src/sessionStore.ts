@@ -20,6 +20,27 @@ export interface ProjectionPayload {
   lastSeen?: string
 }
 
+/** Structural fingerprint — progress ticks must not change this. */
+export function structuralKey(state: SessionState): string {
+  const s = state.session
+  if (!s) return `none|${state.ended}|${state.connected}|${state.nodeOnline}`
+  return [
+    s.id,
+    s.revision,
+    s.queue.map((q) => `${q.entryId}:${q.trackId}`).join(','),
+    s.transport.entryId || '',
+    s.transport.state,
+    s.members.length,
+    s.permissions.guestsCanControlPlayback ? 1 : 0,
+    s.permissions.guestsCanReorder ? 1 : 0,
+    s.permissions.guestsCanSkip ? 1 : 0,
+    state.ended ? 1 : 0,
+    state.connected ? 1 : 0,
+    state.nodeOnline ? 1 : 0,
+    s.pinRequired ? 1 : 0,
+  ].join('|')
+}
+
 export class SessionStore {
   private state: SessionState = {
     session: null,
@@ -29,6 +50,7 @@ export class SessionStore {
   }
   private listeners = new Set<SessionListener>()
   private source: EventSource | null = null
+  private version = 0
 
   subscribe(fn: SessionListener): () => void {
     this.listeners.add(fn)
@@ -36,57 +58,106 @@ export class SessionStore {
     return () => this.listeners.delete(fn)
   }
 
+  /** Subscribe with selector — only notifies when selected value changes (Object.is). */
+  subscribeSelector<T>(select: (s: SessionState) => T, onChange: (v: T) => void): () => void {
+    let prev = select(this.state)
+    onChange(prev)
+    return this.subscribe((state) => {
+      const next = select(state)
+      if (!Object.is(next, prev)) {
+        prev = next
+        onChange(next)
+      }
+    })
+  }
+
   getState() {
     return this.state
   }
 
-  private set(partial: Partial<SessionState>) {
-    this.state = { ...this.state, ...partial }
+  getVersion() {
+    return this.version
+  }
+
+  private set(partial: Partial<SessionState>, opts: { force?: boolean } = {}) {
+    const next: SessionState = { ...this.state, ...partial }
+    if (!opts.force) {
+      const sameConnected = next.connected === this.state.connected
+      const sameEnded = next.ended === this.state.ended && next.endedReason === this.state.endedReason
+      const sameOnline = next.nodeOnline === this.state.nodeOnline
+      const sameError = next.error === this.state.error
+      const sameSession = next.session === this.state.session
+      if (sameConnected && sameEnded && sameOnline && sameError && sameSession) {
+        return
+      }
+    }
+    this.state = next
+    this.version++
     for (const fn of this.listeners) fn(this.state)
   }
 
   applySession(session: SessionDocument, nodeOnline?: boolean) {
-    this.set({
-      session,
-      nodeOnline: nodeOnline ?? this.state.nodeOnline,
-      ended: false,
-      error: undefined,
-    })
+    this.set(
+      {
+        session,
+        nodeOnline: nodeOnline ?? this.state.nodeOnline,
+        ended: false,
+        error: undefined,
+      },
+      { force: true },
+    )
   }
 
-  /** Apply playback-node projection without changing CAS revision. */
+  /** Apply playback-node projection without changing CAS revision. Single notify. */
   applyProjection(proj: ProjectionPayload) {
     const cur = this.state.session
     if (!cur) return
+    const nextPos = proj.positionMs ?? cur.transport.positionMs
+    const nextState = proj.state ?? cur.transport.state
+    const nextTrack = proj.trackId || cur.transport.trackId
+    const nextEntry = proj.entryId || cur.transport.entryId
+    const nextLastSeen = proj.lastSeen || cur.playbackNode?.lastSeen
+    const posSame = nextPos === cur.transport.positionMs
+    const stateSame = nextState === cur.transport.state
+    const trackSame = nextTrack === cur.transport.trackId
+    const entrySame = nextEntry === cur.transport.entryId
+    const seenSame = nextLastSeen === cur.playbackNode?.lastSeen
+    if (posSame && stateSame && trackSame && entrySame && seenSame) {
+      if (!this.state.connected) this.set({ connected: true })
+      return
+    }
     const next: SessionDocument = {
       ...cur,
       transport: {
         ...cur.transport,
-        positionMs: proj.positionMs ?? cur.transport.positionMs,
-        state: proj.state ?? cur.transport.state,
-        trackId: proj.trackId || cur.transport.trackId,
-        entryId: proj.entryId || cur.transport.entryId,
+        positionMs: nextPos,
+        state: nextState,
+        trackId: nextTrack,
+        entryId: nextEntry,
       },
       playbackNode: cur.playbackNode
         ? {
             ...cur.playbackNode,
-            lastSeen: proj.lastSeen || cur.playbackNode.lastSeen,
+            lastSeen: nextLastSeen || cur.playbackNode.lastSeen,
           }
         : cur.playbackNode,
     }
     const nodeOnline = next.playbackNode
       ? Date.now() - new Date(next.playbackNode.lastSeen).getTime() <= 45_000
       : this.state.nodeOnline
-    this.set({ session: next, nodeOnline })
+    // One set(): projection + connected together (no double notify).
+    this.set({ session: next, nodeOnline, connected: true }, { force: true })
   }
 
-  async connect(sessionId: string) {
+  async connect(sessionId: string, opts: { skipSnapshot?: boolean } = {}) {
     this.disconnect()
-    try {
-      const snap = await getSession(sessionId)
-      this.applySession(snap)
-    } catch (e) {
-      this.set({ error: (e as Error).message })
+    if (!opts.skipSnapshot) {
+      try {
+        const snap = await getSession(sessionId)
+        this.applySession(snap)
+      } catch (e) {
+        this.set({ error: (e as Error).message })
+      }
     }
 
     const url = eventsUrl(sessionId, 'member')
@@ -116,21 +187,20 @@ export class SessionStore {
     es.addEventListener('projection', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as ProjectionPayload
       this.applyProjection(data)
-      this.set({ connected: true })
     })
 
     es.addEventListener('heartbeat', () => {
-      this.set({ connected: true })
+      if (!this.state.connected) this.set({ connected: true })
     })
 
     es.addEventListener('ended', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as { reason?: string }
-      this.set({ ended: true, endedReason: data.reason || 'ended', connected: false })
+      this.set({ ended: true, endedReason: data.reason || 'ended', connected: false }, { force: true })
       this.disconnect()
     })
 
     es.onerror = () => {
-      this.set({ connected: false })
+      if (this.state.connected) this.set({ connected: false })
     }
   }
 
@@ -164,7 +234,6 @@ export function isHost(session: SessionDocument | null, memberIdHint?: string): 
   if (memberIdHint) {
     return session.members.some((m) => m.memberId === memberIdHint && m.role === 'host')
   }
-  // SPA guests are typically not host; host cookie may still work for end party if created on same browser.
   return false
 }
 

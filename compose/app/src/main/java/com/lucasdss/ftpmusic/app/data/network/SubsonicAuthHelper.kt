@@ -34,6 +34,30 @@ class SubsonicAuthHelper @Inject constructor() {
     }
 
     /**
+     * Deterministic stream URL for party projection applies — same track/credentials
+     * always yield the same URI so Exo/Room avoid timeline churn across CAS deltas.
+     */
+    fun buildStreamUrlStable(
+        serverUrl: String,
+        trackId: String,
+        username: String,
+        password: String,
+        maxBitRate: Int = 320,
+    ): String {
+        val salt = (trackId.hashCode() and 0x7fffffff).toString()
+        val token = md5("$password$salt")
+        val params = listOf(
+            "u" to username,
+            "t" to token,
+            "s" to salt,
+            "v" to "1.16.1",
+            "c" to "ftpmusic",
+            "f" to "json",
+        ).joinToString("&") { "${it.first}=${it.second}" }
+        return "${serverUrl.trimEnd('/')}/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate"
+    }
+
+    /**
      * Build an authenticated cover art URL. Uses a deterministic salt derived from
      * coverArtId so the same URL is produced across app restarts — this lets Coil's
      * disk cache persist and prevents re-downloading every cover on each launch.

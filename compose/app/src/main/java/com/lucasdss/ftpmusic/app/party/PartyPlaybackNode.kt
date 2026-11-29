@@ -1,7 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
 import android.util.Log
-import androidx.media3.common.Player
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
@@ -27,6 +26,9 @@ import okhttp3.Request
 
 /**
  * Android playback-node: SSE subscriber + Dual/player projector + heartbeat.
+ *
+ * Perf: queue identity changes rebuild Dual once; transport (skip/pause) uses
+ * JumpTo/seek only. Heartbeat is 15s with edge sends on transport changes.
  */
 @Singleton
 class PartyPlaybackNode @Inject constructor(
@@ -43,6 +45,7 @@ class PartyPlaybackNode @Inject constructor(
     private var sessionId: String? = null
     private var memberToken: String? = null
     private var lastSession: PartySessionDocument? = null
+    @Volatile private var heartbeatNow: Boolean = false
 
     fun start(sessionId: String, memberToken: String) {
         stopInternal(clearFence = false)
@@ -65,6 +68,7 @@ class PartyPlaybackNode @Inject constructor(
         sessionId = null
         memberToken = null
         lastSession = null
+        heartbeatNow = false
         if (clearFence) fence.setActive(false)
     }
 
@@ -137,12 +141,19 @@ class PartyPlaybackNode @Inject constructor(
             fence.runAsNode {
                 if (queueChanged) {
                     applyQueue(intent, session)
+                    playbackManager.noteLocalQueueMutation(3_000L)
                 }
                 if (transportChanged || queueChanged) {
                     applyTransport(intent)
+                    // Transport-only: no long adopt suppress (avoids blocking legitimate sync).
+                    if (!queueChanged) {
+                        playbackManager.noteLocalQueueMutation(500L)
+                    }
                 }
-                playbackManager.noteLocalQueueMutation(3_000L)
             }
+        }
+        if (transportChanged) {
+            heartbeatNow = true
         }
     }
 
@@ -164,37 +175,36 @@ class PartyPlaybackNode @Inject constructor(
             )
         }
         val urls = tracks.map { t ->
-            auth.buildStreamUrl(base, t.id, user, pass)
+            auth.buildStreamUrlStable(base, t.id, user, pass)
         }
-        playbackManager.playAlbum(
+        playbackManager.applyPartyQueue(
             tracks = tracks,
             streamUrls = urls,
             startIndex = intent.startIndex,
-            sourceName = "Web Jam",
+            positionMs = intent.positionMs,
+            playWhenReady = intent.playing,
         )
-        // playAlbum starts playback; pause when session intent is not playing.
-        if (!intent.playing) {
-            PlayerHolder.player?.pause()
-        }
     }
 
     private fun applyTransport(intent: PartyPlaybackIntent) {
-        val player = PlayerHolder.player ?: return
-        if (intent.playing) {
-            if (player.playbackState == Player.STATE_IDLE || !player.isPlaying) {
-                player.play()
-            }
-        } else {
-            player.pause()
-        }
-        if (intent.positionMs > 0 && kotlin.math.abs(player.currentPosition - intent.positionMs) > 2_000) {
-            player.seekTo(intent.positionMs)
-        }
+        playbackManager.applyPartyTransport(
+            index = intent.startIndex,
+            playing = intent.playing,
+            positionMs = intent.positionMs,
+        )
     }
 
     private suspend fun runHeartbeatLoop(sessionId: String, memberToken: String) {
+        // Align with SSE keepalive / node lease (45s); edge sends keep SPA lastSeen fresh.
         while (scope.isActive && this.sessionId == sessionId) {
-            delay(2_000)
+            var waited = 0L
+            while (waited < HEARTBEAT_INTERVAL_MS && scope.isActive && this.sessionId == sessionId) {
+                if (heartbeatNow) break
+                delay(HEARTBEAT_POLL_MS)
+                waited += HEARTBEAT_POLL_MS
+            }
+            heartbeatNow = false
+            if (!scope.isActive || this.sessionId != sessionId) break
             try {
                 val snap = withContext(Dispatchers.Main) {
                     val p = PlayerHolder.player
@@ -233,5 +243,7 @@ class PartyPlaybackNode @Inject constructor(
 
     companion object {
         private const val TAG = "PartyPlaybackNode"
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val HEARTBEAT_POLL_MS = 500L
     }
 }
