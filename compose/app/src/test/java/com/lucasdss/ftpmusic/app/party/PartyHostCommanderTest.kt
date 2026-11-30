@@ -1,21 +1,52 @@
 package com.lucasdss.ftpmusic.app.party
 
+import android.os.SystemClock
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class PartyHostCommanderTest {
-    private fun session(rev: Long) = PartySessionDocument(
+    private fun session(
+        rev: Long,
+        entryId: String = "e1",
+        trackId: String = "t1",
+        queue: List<PartyQueueEntry> = listOf(
+            PartyQueueEntry("e1", "t1"),
+            PartyQueueEntry("e2", "t2"),
+        ),
+    ) = PartySessionDocument(
         id = "s1",
         joinCode = "c",
         revision = rev,
-        queue = listOf(PartyQueueEntry("e1", "t1")),
-        transport = PartyTransport("playing", "t1", "e1", 0),
+        queue = queue,
+        transport = PartyTransport("playing", trackId, entryId, 0),
     )
+
+    private var clockMs = 1_000L
+
+    @Before
+    fun setUp() {
+        clockMs = 1_000L
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } answers { clockMs }
+        PlayerHolder.lastTransportAction = null
+    }
+
+    @After
+    fun tearDown() {
+        unmockkStatic(SystemClock::class)
+        PlayerHolder.lastTransportAction = null
+    }
 
     @Test
     fun casTransport_retriesOnConflictUntilOk() = runTest {
@@ -40,7 +71,7 @@ class PartyHostCommanderTest {
             api.transportOp(sid, token, "skip", rev)
         }
         assertTrue(ok)
-        assertEqualsLike(4, mirror.revision())
+        assertEquals(4L, mirror.revision())
         verify(exactly = 1) { api.transportOp("s1", "token", "skip", 1, any(), any(), any(), any()) }
         verify(exactly = 1) { api.transportOp("s1", "token", "skip", 2, any(), any(), any(), any()) }
         verify(exactly = 1) { api.transportOp("s1", "token", "skip", 3, any(), any(), any(), any()) }
@@ -55,7 +86,157 @@ class PartyHostCommanderTest {
         )
     }
 
-    private fun assertEqualsLike(expected: Long, actual: Long) {
-        org.junit.Assert.assertEquals(expected, actual)
+    @Test
+    fun onLocalAutoAdvance_casPlayEntryWhenAutoDiverged() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1, entryId = "e1", trackId = "t1"))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val advanced = session(2, entryId = "e2", trackId = "t2")
+        every {
+            api.transportOp(
+                "s1", "token", "playEntry", 1,
+                positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(advanced)
+
+        commander.onLocalAutoAdvance(
+            dualTrackIds = listOf("t1", "t2"),
+            index = 1,
+            transitionReason = PartyAutoAdvance.REASON_AUTO,
+        )
+        awaitVerify {
+            verify(exactly = 1) {
+                api.transportOp(
+                    "s1", "token", "playEntry", 1,
+                    positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+                )
+            }
+        }
+        assertEquals("PARTY_AUTO_ADVANCE", PlayerHolder.lastTransportAction)
+    }
+
+    @Test
+    fun onLocalAutoAdvance_skipsWhenNodeApplying() {
+        val api = mockk<PartyApiClient>(relaxed = true)
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1, entryId = "e1"))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+
+        fence.runAsNode {
+            commander.onLocalAutoAdvance(
+                dualTrackIds = listOf("t1", "t2"),
+                index = 1,
+                transitionReason = PartyAutoAdvance.REASON_AUTO,
+            )
+        }
+        Thread.sleep(150)
+        verify(exactly = 0) {
+            api.transportOp(any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun onLocalAutoAdvance_skipsWhenSessionAlreadyOnEntry() {
+        val api = mockk<PartyApiClient>(relaxed = true)
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1, entryId = "e2", trackId = "t2"))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+
+        commander.onLocalAutoAdvance(
+            dualTrackIds = listOf("t1", "t2"),
+            index = 1,
+            transitionReason = PartyAutoAdvance.REASON_AUTO,
+        )
+        Thread.sleep(150)
+        verify(exactly = 0) {
+            api.transportOp(any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun onLocalAutoAdvance_skipsNonAutoReason() {
+        val api = mockk<PartyApiClient>(relaxed = true)
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1, entryId = "e1"))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+
+        commander.onLocalAutoAdvance(listOf("t1", "t2"), 1, transitionReason = 2) // SEEK
+        commander.onLocalAutoAdvance(listOf("t1", "t2"), 1, transitionReason = 3) // PLAYLIST
+        Thread.sleep(150)
+        verify(exactly = 0) {
+            api.transportOp(any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun onLocalAutoAdvance_debouncesRapidDuplicate() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        // Keep transport on e1 so each CAS attempt still looks diverged.
+        mirror.updateSession(session(1, entryId = "e1", trackId = "t1"))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.transportOp(
+                "s1", "token", "playEntry", 1,
+                positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(session(1, entryId = "e1", trackId = "t1"))
+
+        commander.onLocalAutoAdvance(listOf("t1", "t2"), 1, PartyAutoAdvance.REASON_AUTO)
+        awaitVerify {
+            verify(exactly = 1) {
+                api.transportOp(
+                    "s1", "token", "playEntry", 1,
+                    positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+                )
+            }
+        }
+
+        clockMs += 50L
+        commander.onLocalAutoAdvance(listOf("t1", "t2"), 1, PartyAutoAdvance.REASON_AUTO)
+        Thread.sleep(100)
+        verify(exactly = 1) {
+            api.transportOp(
+                "s1", "token", "playEntry", 1,
+                positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+            )
+        }
+
+        clockMs += 400L
+        commander.onLocalAutoAdvance(listOf("t1", "t2"), 1, PartyAutoAdvance.REASON_AUTO)
+        awaitVerify {
+            verify(exactly = 2) {
+                api.transportOp(
+                    "s1", "token", "playEntry", 1,
+                    positionMs = 0L, entryId = "e2", volume = null, clientTag = any(),
+                )
+            }
+        }
+    }
+
+    private fun awaitVerify(timeoutMs: Long = 2_000L, block: () -> Unit) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        var last: Throwable? = null
+        while (System.nanoTime() < deadline) {
+            try {
+                block()
+                return
+            } catch (t: Throwable) {
+                last = t
+                Thread.sleep(25)
+            }
+        }
+        throw AssertionError("verify timed out", last)
     }
 }

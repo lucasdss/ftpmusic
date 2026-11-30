@@ -15,6 +15,7 @@ import {
   transportOp,
 } from './api'
 import { CoverArt } from './CoverArt'
+import { transportControlsEnabled } from './partyControlBusy'
 import { ProgressBar } from './ProgressBar'
 import {
   canControl,
@@ -164,7 +165,7 @@ export default function App() {
   // Prefer store nodeOnline (updated by projection) so stale lastSeen in React state is OK.
   const nodeOffline = !session?.playbackNode || state.nodeOnline === false
   // Queue mutations must not freeze play/skip (hang-free SPA).
-  const transportOk = !transportBusy && !nodeOffline
+  const transportOk = transportControlsEnabled(transportBusy, nodeOffline)
   const canPlay = transportOk && canControl(session, isHostUser)
   const canNav = transportOk && canSkip(session, isHostUser)
 

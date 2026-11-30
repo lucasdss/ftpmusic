@@ -142,6 +142,32 @@ class PartyApplyPolicyTest {
         )
     }
 
+    @Test
+    fun allowForwardOrEqualIndex_evenWithoutEntryChange() {
+        assertFalse(
+            PartyApplyPolicy.shouldRejectEarlierIndex(
+                localIndex = 1,
+                intentStartIndex = 2,
+                transportEntryChanged = false,
+            ),
+        )
+        assertEquals(
+            2,
+            PartyApplyPolicy.effectiveStartIndex(1, 2, transportEntryChanged = false),
+        )
+        assertFalse(
+            PartyApplyPolicy.shouldRejectEarlierIndex(
+                localIndex = 2,
+                intentStartIndex = 2,
+                transportEntryChanged = false,
+            ),
+        )
+        assertEquals(
+            2,
+            PartyApplyPolicy.effectiveStartIndex(2, 2, transportEntryChanged = false),
+        )
+    }
+
     private fun assertEquals(expected: Int, actual: Int) {
         org.junit.Assert.assertEquals(expected, actual)
     }
