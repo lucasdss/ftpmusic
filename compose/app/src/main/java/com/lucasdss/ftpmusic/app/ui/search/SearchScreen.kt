@@ -1772,9 +1772,9 @@ fun SearchScreen(
                             Spacer(Modifier.height(spacingS()))
                             val tip = when {
                                 state.searchError != null -> state.searchError!!
-                                viewModel.isLocalOnly() -> "Offline — try Downloaded only or sync when online"
-                                state.ftsEmpty -> "Library still indexing — pull to sync or try again shortly"
-                                state.usedSoftTypo -> "No close matches — check spelling"
+                                viewModel.isLocalOnly() -> "Showing downloaded library only — sync when online"
+                                state.ftsEmpty -> "Library still indexing — wait a moment or Resync Library in Settings"
+                                state.usedSoftTypo -> "No matches — check spelling"
                                 !state.searchLyricsEnabled -> "Enable Search lyrics in Settings to match song words"
                                 else -> "Try another spelling, an artist name, or a decade like 90s"
                             }

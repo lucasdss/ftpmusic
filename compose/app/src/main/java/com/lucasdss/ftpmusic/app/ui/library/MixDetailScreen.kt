@@ -75,6 +75,7 @@ import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverSubject
+import com.lucasdss.ftpmusic.app.ui.components.DetailActionRow
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
@@ -137,9 +138,6 @@ fun MixDetailScreen(
     var showTrackSheet by remember { mutableStateOf<GenreMixTrack?>(null) }
     var shareTrack by remember { mutableStateOf<GenreMixTrack?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val playbackViewModel: PlaybackViewModel = hiltViewModel(
-        viewModelStoreOwner = LocalContext.current as ComponentActivity,
-    )
     LaunchedEffect(toast) {
         toast?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
@@ -487,11 +485,14 @@ fun MixDetailScreen(
                                 .onSizeChanged { stickyActionsHeightPx = it.height }
                                 .semantics { testTag = "mix_detail_sticky_actions" },
                         ) {
-                            MixDetailActionRow(
+                            DetailActionRow(
+                                playLabel = "Play",
                                 onPlay = { viewModel.playAll() },
                                 onShuffle = { viewModel.shuffle() },
                                 onMore = { showMixSheet = true },
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                playTestTag = "mix_detail_play",
+                                shuffleTestTag = "mix_detail_shuffle",
+                                moreTestTag = "mix_detail_more",
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         }
@@ -565,16 +566,11 @@ fun MixDetailScreen(
             // ═══ Overwrite Protection (Ask mode) ═══
             val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
             if (showOverwrite) {
-                android.app.AlertDialog.Builder(context).apply {
-                    setTitle("Tracks in your queue")
-                    setMessage(
-                        "You have tracks in your Priority Queue. Do you want to clear them and play this mix, or keep them?",
-                    )
-                    setNegativeButton("Keep Queue") { _, _ -> viewModel.resolveOverwrite(false) }
-                    setPositiveButton("Clear & Play") { _, _ -> viewModel.resolveOverwrite(true) }
-                    setOnCancelListener { viewModel.resolveOverwrite(false) }
-                    show()
-                }
+                com.lucasdss.ftpmusic.app.ui.components.OverwriteModal(
+                    contextName = mixName.ifBlank { "this mix" },
+                    onKeepQueue = { viewModel.resolveOverwrite(false) },
+                    onClearAndPlay = { viewModel.resolveOverwrite(true) },
+                )
             }
 
             // ═══ Mix Action Sheet ═══
@@ -665,6 +661,11 @@ fun MixDetailScreen(
             }
 
             shareTrack?.let { track ->
+                // Defer Hilt PlaybackViewModel until share is opened (keeps Compose tests
+                // that inject MixDetailViewModel from needing a Hilt Application).
+                val playbackViewModel: PlaybackViewModel = hiltViewModel(
+                    viewModelStoreOwner = LocalContext.current as ComponentActivity,
+                )
                 ShareTrackSheet(
                     title = track.title,
                     artist = track.artist,
@@ -704,11 +705,7 @@ fun MixDetailScreen(
                 )
             }
 
-            if (state.isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandTeal)
-                }
-            }
+            // Loading spinner is rendered once above (empty/content branches).
         }
     }
 }
@@ -1131,7 +1128,10 @@ class MixDetailViewModel @Inject constructor(
                     "loadMix fail mixId=$mixId",
                     e,
                 )
-                _state.value = State(isLoading = false)
+                _state.value = State(
+                    isLoading = false,
+                    error = "Couldn't load this mix — tap Refresh Mix",
+                )
             }
         }
     }
@@ -1250,103 +1250,6 @@ class MixDetailViewModel @Inject constructor(
         val username = storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_USERNAME) ?: ""
         val password = storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_PASSWORD) ?: ""
         return authHelper.buildStreamUrl(base, trackId, username, password)
-    }
-}
-
-/** Play | Shuffle | ⋮ — sticky under Mix detail title while tracks scroll. */
-@Composable
-private fun MixDetailActionRow(
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(adp(42f))
-                .clip(RoundedCornerShape(cornerM()))
-                .background(
-                    Brush.linearGradient(
-                        listOf(BrandTeal, BrandPurple),
-                        start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(
-                            Float.POSITIVE_INFINITY,
-                            Float.POSITIVE_INFINITY,
-                        ),
-                    ),
-                )
-                .clickable(onClick = onPlay)
-                .semantics { testTag = "mix_detail_play" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    null,
-                    tint = Color.White,
-                    modifier = Modifier.size(knobSize()),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Play",
-                    color = Color.White,
-                    fontSize = textBodyM(),
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        Box(
-            Modifier
-                .weight(1f)
-                .height(adp(42f))
-                .clip(RoundedCornerShape(cornerM()))
-                .background(Color(0xFF252538))
-                .border(
-                    1.dp,
-                    Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
-                    RoundedCornerShape(cornerM()),
-                )
-                .clickable(onClick = onShuffle)
-                .semantics { testTag = "mix_detail_shuffle" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Shuffle,
-                    null,
-                    tint = Color(0xFFCCCCCC),
-                    modifier = Modifier.size(knobSize()),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Shuffle",
-                    color = Color(0xFFCCCCCC),
-                    fontSize = textBodyM(),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(cornerM()))
-                .background(Color(0xFF252538))
-                .clickable(onClick = onMore)
-                .semantics { testTag = "mix_detail_more" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Default.MoreVert,
-                null,
-                tint = Color(0xFFAAAAAA),
-                modifier = Modifier.size(16.dp),
-            )
-        }
     }
 }
 

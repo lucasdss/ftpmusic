@@ -289,7 +289,12 @@ class AlbumDetailViewModel @Inject constructor(
                 refreshCacheStatus(tracks.map { it.id })
                 startCacheWarming(tracks)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message, isLoading = false)
+                // Soft fail: keep cached album/tracks; only set error for banner / empty UI.
+                _state.value = _state.value.copy(
+                    error = e.message,
+                    isLoading = false,
+                    showAddDesired = _state.value.tracks.isEmpty(),
+                )
             }
         }
     }

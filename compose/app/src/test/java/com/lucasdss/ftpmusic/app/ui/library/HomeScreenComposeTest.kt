@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.mockk.every
@@ -32,6 +33,7 @@ class HomeScreenComposeTest {
         every { vm.state } returns MutableStateFlow(state)
         every { vm.showOverwriteModal } returns MutableStateFlow(false)
         every { vm.coverToast } returns MutableStateFlow(null)
+        every { vm.playlistToast } returns MutableStateFlow(null)
         return vm
     }
 
@@ -76,7 +78,8 @@ class HomeScreenComposeTest {
         composeRule.setContent {
             HomeScreen(viewModel = vm)
         }
-        composeRule.onNodeWithText("Daily Mixes will appear after sync completes").assertExists()
+        composeRule.onNodeWithText("No active mixes — tap Manage to configure recipes").assertExists()
+        composeRule.onNodeWithTag("home_daily_mixes_manage").assertExists()
     }
 
     @Test
@@ -86,6 +89,7 @@ class HomeScreenComposeTest {
             HomeScreen(viewModel = vm)
         }
         composeRule.onNodeWithText("Building your Daily Mixes…").assertExists()
+        composeRule.onNodeWithTag("home_daily_mixes_manage").assertExists()
     }
 
     @Test
@@ -95,7 +99,7 @@ class HomeScreenComposeTest {
             HomeScreen(viewModel = vm)
         }
         composeRule.onNodeWithText("Building your Daily Mixes…").assertExists()
-        composeRule.onNodeWithText("Daily Mixes will appear after sync completes").assertDoesNotExist()
+        composeRule.onNodeWithText("No active mixes — tap Manage to configure recipes").assertDoesNotExist()
     }
 
     @Test

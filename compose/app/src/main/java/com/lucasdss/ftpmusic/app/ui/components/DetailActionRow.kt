@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
@@ -38,11 +40,11 @@ import com.lucasdss.ftpmusic.app.ui.spacingXL
 import com.lucasdss.ftpmusic.app.ui.textBodyM
 
 /**
- * Shared Play | Shuffle | More chrome for Album / Artist detail (ADR-0069).
+ * Shared Play | Shuffle | More chrome for Album / Artist / Playlist / Mix (ADR-0069 / ADR-0173).
  * Artist may omit Shuffle ([onShuffle] null) — Play All order is Settings-driven (ADR-0141).
  *
  * Pad: spacingXL × spacingL. Height: detailActionHeight. Icon–label: 8dp.
- * More hit box ≥ [minTouchTarget].
+ * More hit box ≥ [minTouchTarget]; More stays enabled when [enabled] is false.
  */
 @Composable
 fun DetailActionRow(
@@ -52,6 +54,9 @@ fun DetailActionRow(
     onMore: () -> Unit,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    playTestTag: String? = null,
+    shuffleTestTag: String? = null,
+    moreTestTag: String? = null,
 ) {
     Row(
         modifier
@@ -72,20 +77,24 @@ fun DetailActionRow(
                         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                     ),
                 )
-                .clickable(enabled = enabled, onClick = onPlay),
+                .clickable(enabled = enabled, onClick = onPlay)
+                .then(
+                    if (playTestTag != null) Modifier.semantics { testTag = playTestTag } else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
+            val playAlpha = if (enabled) 1f else 0.45f
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = Color.White.copy(alpha = playAlpha),
                     modifier = Modifier.size(knobSize()),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     playLabel,
-                    color = Color.White,
+                    color = Color.White.copy(alpha = playAlpha),
                     fontSize = textBodyM(),
                     fontWeight = FontWeight.Bold,
                 )
@@ -103,32 +112,44 @@ fun DetailActionRow(
                         Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
                         RoundedCornerShape(cornerM()),
                     )
-                    .clickable(enabled = enabled, onClick = onShuffle),
+                    .clickable(enabled = enabled, onClick = onShuffle)
+                    .then(
+                        if (shuffleTestTag != null) {
+                            Modifier.semantics { testTag = shuffleTestTag }
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
+                val shuffleAlpha = if (enabled) 1f else 0.45f
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Default.Shuffle,
                         contentDescription = null,
-                        tint = Color(0xFFCCCCCC),
+                        tint = Color(0xFFCCCCCC).copy(alpha = shuffleAlpha),
                         modifier = Modifier.size(knobSize()),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "Shuffle",
-                        color = Color(0xFFCCCCCC),
+                        color = Color(0xFFCCCCCC).copy(alpha = shuffleAlpha),
                         fontSize = textBodyM(),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
         }
+        // More stays enabled so empty playlists/mixes can still open overflow (ADR-0173).
         Box(
             Modifier
                 .size(minTouchTarget())
                 .clip(RoundedCornerShape(cornerM()))
                 .background(Color(0xFF252538))
-                .clickable(enabled = enabled, onClick = onMore),
+                .clickable(onClick = onMore)
+                .then(
+                    if (moreTestTag != null) Modifier.semantics { testTag = moreTestTag } else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

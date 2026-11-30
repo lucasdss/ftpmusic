@@ -2487,11 +2487,11 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
-     * Album quick actions from the Home screen card sheet: queue or download an
-     * album by id. Fetches the album's tracks from the local DB, builds stream
-     * URLs, then delegates to PlaybackManager (queue) or DownloadManager (download).
+     * Album quick actions from the Home screen card sheet: play, shuffle, queue,
+     * or download by id. Fetches tracks from the local DB, builds stream URLs,
+     * then delegates to PlaybackManager / DownloadManager.
      */
-    fun albumAction(albumId: String, action: String) {
+    fun albumAction(albumId: String, action: String, albumName: String? = null) {
         viewModelScope.launch {
             try {
                 val entities = trackDao.getTracksByAlbumIds(listOf(albumId))
@@ -2506,7 +2506,30 @@ class LibraryViewModel @Inject constructor(
                 }
                 val baseUrl = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
                 val urls = tracks.map { authHelper.buildStreamUrl(baseUrl, it.id, username(), password()) }
+                val sourceName = albumName?.takeIf { it.isNotBlank() } ?: "this album"
                 when (action) {
+                    "play" -> {
+                        val started = playbackManager.tryStartContext(
+                            tracks,
+                            urls,
+                            sourceType = "album",
+                            sourceId = albumId,
+                            sourceName = sourceName,
+                        )
+                        if (!started) _showOverwriteModal.value = true
+                    }
+
+                    "shuffle" -> {
+                        val started = playbackManager.tryShuffleContext(
+                            tracks,
+                            urls,
+                            sourceType = "album",
+                            sourceId = albumId,
+                            sourceName = sourceName,
+                        )
+                        if (!started) _showOverwriteModal.value = true
+                    }
+
                     "queue" -> tracks.zip(urls).forEach { (t, u) -> playbackManager.addToQueue(t, u) }
 
                     "playnext" -> tracks.zip(urls).reversed().forEach { (t, u) -> playbackManager.playNext(t, u) }

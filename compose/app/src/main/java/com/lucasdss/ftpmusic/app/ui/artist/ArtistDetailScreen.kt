@@ -128,10 +128,33 @@ fun ArtistDetailScreen(
     var artistArtUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.name) {
         if (state.name.isNotEmpty()) {
-            CoverArtFallbackService(context).fetchArtistArt(state.name).collect { url ->
+            CoverArtFallbackService.getInstance(context).fetchArtistArt(state.name).collect { url ->
                 artistArtUrl = url
             }
         }
+    }
+
+    if (state.isLoading && state.albums.isEmpty() && state.tracks.isEmpty() && state.error == null) {
+        Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = BrandTeal)
+        }
+        return
+    }
+    if (state.error != null && state.albums.isEmpty() && state.tracks.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Background)) {
+            DetailBackButton(onBack = onBack)
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = spacing2XL()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(state.error ?: "Couldn't load artist", color = Color.White)
+                Spacer(Modifier.height(spacingM()))
+                TextButton(onClick = { viewModel.loadArtist(artistId) }) {
+                    Text("Retry", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        return
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -456,21 +479,6 @@ fun ArtistDetailScreen(
                 LaunchedEffect(Unit) { showBioSheet = false }
             }
 
-            // ═══ Overwrite Protection (Ask mode) ═══
-            val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
-            if (showOverwrite) {
-                android.app.AlertDialog.Builder(context).apply {
-                    setTitle("Tracks in your queue")
-                    setMessage(
-                        "You have tracks in your Priority Queue. Do you want to clear them and play this artist, or keep them?",
-                    )
-                    setNegativeButton("Keep Queue") { _, _ -> viewModel.resolveOverwrite(false) }
-                    setPositiveButton("Clear & Play") { _, _ -> viewModel.resolveOverwrite(true) }
-                    setOnCancelListener { viewModel.resolveOverwrite(false) }
-                    show()
-                }
-            }
-
             // ═══ Artist Action Sheet ═══
             if (showArtistSheet) {
                 val catalogCount = state.catalogTrackCount.takeIf { it > 0 } ?: state.tracks.size
@@ -613,6 +621,14 @@ fun ArtistDetailScreen(
                 )
             }
         }
+    }
+    val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
+    if (showOverwrite) {
+        com.lucasdss.ftpmusic.app.ui.components.OverwriteModal(
+            contextName = state.name.ifBlank { "this artist" },
+            onKeepQueue = { viewModel.resolveOverwrite(false) },
+            onClearAndPlay = { viewModel.resolveOverwrite(true) },
+        )
     }
 }
 
@@ -1254,7 +1270,11 @@ private fun AlbumsTab(state: ArtistDetailState, viewModel: ArtistDetailViewModel
     val albums = state.albums
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No albums found", color = Color(0xFF666666), fontSize = textBodyM())
+            if (state.isLoading) {
+                CircularProgressIndicator(color = BrandTeal)
+            } else {
+                Text("No albums found", color = Color(0xFF666666), fontSize = textBodyM())
+            }
         }
         return
     }

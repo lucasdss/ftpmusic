@@ -219,6 +219,9 @@ fun LibraryContent(
     val headerPad = LocalAppHeaderContentPadding.current
     val headerOffset = LocalAppHeaderOffsetPx.current
     val headerPadPx = with(LocalDensity.current) { headerPad.toPx() }
+    val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+    val fabClearance = adp(72f)
+    val listBottomPad = miniBottomPad + fabClearance
     val shellReady = !(shell.isLoading && !shell.hasLoadedOnce)
     Box(
         Modifier.appHeaderRidingClipHost(headerPad),
@@ -338,7 +341,7 @@ fun LibraryContent(
                                         .testTag("library_albums_grid"),
                                     contentPadding = PaddingValues(
                                         top = spacingS(),
-                                        bottom = spacingS(),
+                                        bottom = listBottomPad,
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(gridGapH()),
                                     verticalArrangement = Arrangement.spacedBy(gridGapV()),
@@ -475,7 +478,10 @@ fun LibraryContent(
                                 )
                                 LazyColumn(
                                     state = artistListState,
-                                    contentPadding = PaddingValues(top = spacingS()),
+                                    contentPadding = PaddingValues(
+                                        top = spacingS(),
+                                        bottom = listBottomPad,
+                                    ),
                                 ) {
                                     items(displayedArtists, key = { it.id }, contentType = { "artist" }) { artist ->
                                         Row(
@@ -575,7 +581,7 @@ fun LibraryContent(
                                     state = playlistListState,
                                     contentPadding = PaddingValues(
                                         top = spacingS(),
-                                        bottom = 88.dp,
+                                        bottom = listBottomPad,
                                     ),
                                 ) {
                                     items(filteredPlaylists, key = { it.id }, contentType = { "playlist" }) { pl ->
@@ -839,7 +845,7 @@ fun LibraryContent(
                                         state = radioListState,
                                         contentPadding = PaddingValues(
                                             top = spacingS(),
-                                            bottom = if (state.isAdmin) 88.dp else spacingS(),
+                                            bottom = listBottomPad,
                                         ),
                                     ) {
                                         item {

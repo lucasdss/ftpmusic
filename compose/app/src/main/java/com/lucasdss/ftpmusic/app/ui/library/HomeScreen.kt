@@ -283,20 +283,24 @@ fun HomeScreen(
                         }
                     }
 
-                    // ── Daily Mixes ──
-                    if (state.mixCards.isNotEmpty()) {
-                        item(contentType = "section_header") {
-                            HomeSectionHeader(
-                                title = "Daily Mixes",
-                                leadingIcon = Icons.Default.AutoAwesome,
-                                textActionLabel = "Manage",
-                                onTextAction = onManageMixes,
-                                trailing = HomeSectionTrailing.Refresh(
+                    // ── Daily Mixes (header + Manage always; ADR-0173) ──
+                    item(contentType = "section_header") {
+                        HomeSectionHeader(
+                            title = "Daily Mixes",
+                            leadingIcon = Icons.Default.AutoAwesome,
+                            textActionLabel = "Manage",
+                            onTextAction = onManageMixes,
+                            trailing = if (state.mixCards.isNotEmpty() || state.isGeneratingMixes) {
+                                HomeSectionTrailing.Refresh(
                                     onClick = { viewModel.refreshAllMixes() },
                                     contentDescription = "Refresh mixes",
-                                ),
-                            )
-                        }
+                                )
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                    if (state.mixCards.isNotEmpty()) {
                         item(contentType = "lazy_row_mix") {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(spacingM()),
@@ -333,10 +337,9 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        // No mixes exist yet
                         item(contentType = "placeholder") {
                             Text(
-                                "Daily Mixes will appear after sync completes",
+                                "No active mixes — tap Manage to configure recipes",
                                 color = NavUnselected,
                                 fontSize = textBodyM(),
                                 modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
@@ -682,19 +685,19 @@ fun HomeScreen(
             trackCount = album.songCount ?: 0,
             onPlay = {
                 showAlbumSheet = null
-                onAlbumClick(album.id)
+                viewModel.albumAction(album.id, "play", album.name)
             },
             onShuffle = {
                 showAlbumSheet = null
-                onAlbumClick(album.id)
+                viewModel.albumAction(album.id, "shuffle", album.name)
             },
             onPlayNext = {
                 showAlbumSheet = null
-                viewModel.albumAction(album.id, "playnext")
+                viewModel.albumAction(album.id, "playnext", album.name)
             },
             onAddToQueue = {
                 showAlbumSheet = null
-                viewModel.albumAction(album.id, "queue")
+                viewModel.albumAction(album.id, "queue", album.name)
             },
             onAddToPlaylist = {
                 showAlbumSheet = null
@@ -702,7 +705,7 @@ fun HomeScreen(
             },
             onDownload = {
                 showAlbumSheet = null
-                viewModel.albumAction(album.id, "download")
+                viewModel.albumAction(album.id, "download", album.name)
             },
             onDismiss = { showAlbumSheet = null },
         )
@@ -723,20 +726,14 @@ fun HomeScreen(
         )
     }
 
-    // ── Overwrite Protection (Ask mode — Surprise Me) ──
-    val overwriteContext = LocalContext.current
+    // ── Overwrite Protection (Ask mode — Surprise Me / album sheet) ──
     val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
     if (showOverwrite) {
-        android.app.AlertDialog.Builder(overwriteContext).apply {
-            setTitle("Tracks in your queue")
-            setMessage(
-                "You have tracks in your Priority Queue. Do you want to clear them and play Surprise Me, or keep them?",
-            )
-            setNegativeButton("Keep Queue") { _, _ -> viewModel.resolveOverwrite(false) }
-            setPositiveButton("Clear & Play") { _, _ -> viewModel.resolveOverwrite(true) }
-            setOnCancelListener { viewModel.resolveOverwrite(false) }
-            show()
-        }
+        com.lucasdss.ftpmusic.app.ui.components.OverwriteModal(
+            contextName = "this",
+            onKeepQueue = { viewModel.resolveOverwrite(false) },
+            onClearAndPlay = { viewModel.resolveOverwrite(true) },
+        )
     }
 }
 

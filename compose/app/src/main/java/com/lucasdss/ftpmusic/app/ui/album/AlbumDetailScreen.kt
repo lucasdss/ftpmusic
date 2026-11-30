@@ -54,6 +54,7 @@ import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FavoriteThumbButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.InteractiveStarRating
+import com.lucasdss.ftpmusic.app.ui.components.OverwriteModal
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
@@ -125,9 +126,21 @@ fun AlbumDetailScreen(
         return
     }
 
-    if (state.error != null) {
-        Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
-            Text("Error: ${state.error}", color = Color.White)
+    // Soft failure: keep painted content. Hard empty: show error + Desired/Retry (ADR-0173).
+    val hasAlbumContent = state.album != null || state.tracks.isNotEmpty()
+    if (state.error != null && !hasAlbumContent && !state.showAddDesired) {
+        Box(Modifier.fillMaxSize().background(Background)) {
+            DetailBackButton(onBack = onBack)
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = spacing2XL()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(state.error ?: "Couldn't load album", color = Color.White, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(spacingM()))
+                TextButton(onClick = { viewModel.loadAlbum(albumId) }) {
+                    Text("Retry", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
         return
     }
@@ -240,15 +253,26 @@ fun AlbumDetailScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        state.album?.artist?.let {
+                        state.album?.artist?.let { artistName ->
+                            val artistId = state.album?.artistId
                             Text(
-                                it,
+                                artistName,
                                 color = BrandTeal,
                                 fontSize = textHeadingS(),
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .then(
+                                        if (!artistId.isNullOrBlank()) {
+                                            Modifier.clickable {
+                                                onNavigateToArtist(artistId)
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                             )
                         }
                         Row(
@@ -266,25 +290,6 @@ fun AlbumDetailScreen(
                                 color = coverScheme.onBgSecondary,
                                 fontSize = textLabelM(),
                             )
-                        }
-                        // ── Overwrite Protection ──
-                        val showOverwrite by
-                            viewModel.showOverwriteModal.collectAsStateWithLifecycle()
-                        if (showOverwrite) {
-                            android.app.AlertDialog.Builder(context).apply {
-                                setTitle("Tracks in your queue")
-                                setMessage(
-                                    "You have tracks in your Priority Queue. Do you want to clear them and play this album, or keep them?",
-                                )
-                                setNegativeButton("Keep Queue") { _, _ ->
-                                    viewModel.resolveOverwrite(false)
-                                }
-                                setPositiveButton("Clear & Play") { _, _ ->
-                                    viewModel.resolveOverwrite(true)
-                                }
-                                setOnCancelListener { viewModel.resolveOverwrite(false) }
-                                show()
-                            }
                         }
                     }
                 }
@@ -325,6 +330,16 @@ fun AlbumDetailScreen(
                 }
             }
 
+            if (state.error != null && hasAlbumContent) {
+                item {
+                    Text(
+                        state.error ?: "",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = textLabelM(),
+                        modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingS()),
+                    )
+                }
+            }
             // ═══ Action row: Play | Shuffle | ⋮ ═══
             if (state.tracks.isNotEmpty()) {
                 item {
@@ -571,6 +586,14 @@ fun AlbumDetailScreen(
                 onDismiss = { showServerPlaylists = false },
             )
         }
+    }
+    val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
+    if (showOverwrite) {
+        OverwriteModal(
+            contextName = state.album?.name ?: "this album",
+            onKeepQueue = { viewModel.resolveOverwrite(false) },
+            onClearAndPlay = { viewModel.resolveOverwrite(true) },
+        )
     }
 }
 
