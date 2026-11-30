@@ -2430,6 +2430,10 @@ class LibraryViewModel @Inject constructor(
                 if (!started) _showOverwriteModal.value = true
 
                 android.util.Log.d("ftpmusic", "[SurpriseMe] Loaded ${tracks.size} random tracks")
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-playback",
+                    "surpriseMe count=${tracks.size} offline=false started=$started",
+                )
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic", "[SurpriseMe] failed: ${e.message}")
             } finally {
@@ -2470,6 +2474,10 @@ class LibraryViewModel @Inject constructor(
                 )
                 if (!started) _showOverwriteModal.value = true
                 android.util.Log.d("ftpmusic", "[SurpriseMe] offline: ${tracks.size} cached tracks")
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-playback",
+                    "surpriseMe count=${tracks.size} offline=true started=$started",
+                )
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic", "[SurpriseMe] offline failed: ${e.message}")
             } finally {

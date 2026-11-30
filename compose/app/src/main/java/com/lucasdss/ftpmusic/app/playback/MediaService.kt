@@ -1361,11 +1361,22 @@ class MediaService : MediaLibraryService() {
             reason: Int,
         ) {
             // D3: was Logcat-silent; needed to classify the 18:52:56 position jump.
+            // Consume lastTransportAction on SEEK so Share can attribute jumps.
+            val intent = if (
+                reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                PlayerHolder.lastTransportAction.also { PlayerHolder.lastTransportAction = null }
+            } else {
+                null
+            }
+            val intentSuffix = intent?.let { " intent=$it" }.orEmpty()
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-playback",
                 "positionDiscontinuity reason=$reason " +
                     "oldIdx=${oldPosition.mediaItemIndex} oldPos=${oldPosition.positionMs} " +
-                    "newIdx=${newPosition.mediaItemIndex} newPos=${newPosition.positionMs}",
+                    "newIdx=${newPosition.mediaItemIndex} newPos=${newPosition.positionMs}" +
+                    intentSuffix,
             )
             if (reason == Player.DISCONTINUITY_REASON_SEEK ||
                 reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
@@ -3800,6 +3811,7 @@ class MediaService : MediaLibraryService() {
                                 com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                                     "ftpmusic-playback",
                                     "continuous-play source=similar appended=${similar.size} " +
+                                        "firstNew=$firstNew " +
                                         "session=${playbackManager.sessionAutoplayEnabled} " +
                                         "master=${playbackManager.continuousPlayEnabled}",
                                 )
@@ -3872,7 +3884,8 @@ class MediaService : MediaLibraryService() {
                             "ftpmusic-playback",
                             "continuous-play source=journal cap=$journalCap " +
                                 "considered=${parsed.candidates.size} picked=${selected.size} " +
-                                "appended=${candidates.size} localOnly=$localOnly " +
+                                "appended=${candidates.size} firstNew=$firstNew " +
+                                "localOnly=$localOnly " +
                                 "session=${playbackManager.sessionAutoplayEnabled}",
                         )
                     }
@@ -3917,7 +3930,8 @@ class MediaService : MediaLibraryService() {
                         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                             "ftpmusic-playback",
                             "continuous-play source=fallback tiers=${tiers.joinToString("+")} " +
-                                "appended=${fallbackCandidates.size} localOnly=$localOnly " +
+                                "appended=${fallbackCandidates.size} firstNew=$firstNew " +
+                                "localOnly=$localOnly " +
                                 "session=${playbackManager.sessionAutoplayEnabled}",
                         )
                     }
@@ -5599,6 +5613,7 @@ class MediaService : MediaLibraryService() {
      */
     private fun requestStickyPrevious(player: Player) {
         val from = player.currentMediaItemIndex
+        noteTransportAction("SKIP_PREV", from, via = "sticky")
         val priorIds = priorMediaIds(from) { i ->
             runCatching { player.getMediaItemAt(i).mediaId }.getOrNull()
         }
@@ -5610,6 +5625,15 @@ class MediaService : MediaLibraryService() {
                 seekToPreviousPlayable(player)
             }
         }
+    }
+
+    /** ADR-0060 breadcrumb + intent tag for the next SEEK discontinuity. */
+    private fun noteTransportAction(action: String, fromIdx: Int, via: String) {
+        PlayerHolder.lastTransportAction = action
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "transport action=$action fromIdx=$fromIdx via=$via",
+        )
     }
 
     /**
@@ -5770,7 +5794,9 @@ class MediaService : MediaLibraryService() {
             }
 
             PlaybackControl.SKIP_NEXT -> {
+                val fromIdx = player.currentMediaItemIndex
                 if (PlayerHolder.isCasting) {
+                    noteTransportAction("SKIP_NEXT", fromIdx, via = "cast")
                     try {
                         castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
                             ?.queueNext(null)
@@ -5778,12 +5804,15 @@ class MediaService : MediaLibraryService() {
                         player.seekToNextMediaItem()
                     }
                 } else {
+                    noteTransportAction("SKIP_NEXT", fromIdx, via = "control")
                     player.seekToNextMediaItem()
                 }
             }
 
             PlaybackControl.SKIP_PREV -> {
+                val fromIdx = player.currentMediaItemIndex
                 if (PlayerHolder.isCasting) {
+                    noteTransportAction("SKIP_PREV", fromIdx, via = "cast")
                     try {
                         castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
                             ?.queuePrev(null)
@@ -5791,6 +5820,7 @@ class MediaService : MediaLibraryService() {
                         seekToPreviousPlayable(player)
                     }
                 } else {
+                    // requestStickyPrevious logs transport via=sticky
                     requestStickyPrevious(player)
                 }
             }
@@ -5799,6 +5829,7 @@ class MediaService : MediaLibraryService() {
                 // N1: an explicit in-app seek is user intent and clears the run
                 // before the coalescer (a dropped/coalesced seek still counts).
                 resetPlaybackErrorTrackers(src = "user-seek")
+                noteTransportAction("SEEK_TO", player.currentMediaItemIndex, via = "control")
                 // Serialize seeks: coalesce rapid fast-forwards so a stale
                 // fraction can't land in the wrong track after a seek-triggered
                 // transition. No clamping — end-of-track skip is intentional.

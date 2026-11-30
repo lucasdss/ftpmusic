@@ -89,6 +89,47 @@ class MediaServiceSleepTimerTest {
     }
 
     @Test
+    fun `SKIP_NEXT logs transport breadcrumb`() {
+        val player = mockk<Player>(relaxed = true)
+        every { player.currentMediaItemIndex } returns 2
+        every { player.isPlaying } returns true
+        PlayerHolder.player = player
+        PlayerHolder.isCasting = false
+        PlayerHolder.lastTransportAction = null
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns false
+        injectField(service, "partyHostCommander", party)
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+
+        service.handlePlaybackControl(PlaybackControl.SKIP_NEXT)
+
+        assertEquals("SKIP_NEXT", PlayerHolder.lastTransportAction)
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(snap.contains("transport action=SKIP_NEXT fromIdx=2 via=control"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+        PlayerHolder.lastTransportAction = null
+    }
+
+    private fun injectField(target: Any, fieldName: String, value: Any?) {
+        var clazz: Class<*>? = target.javaClass
+        while (clazz != null) {
+            try {
+                val field = clazz.getDeclaredField(fieldName)
+                field.isAccessible = true
+                field.set(target, value)
+                return
+            } catch (_: NoSuchFieldException) {
+                clazz = clazz.superclass
+            }
+        }
+        error("Field $fieldName not found on ${target.javaClass.name}")
+    }
+
+    @Test
     fun `provider armSleepTimer delegates to the control callback`() {
         val provider = MediaSessionPlaybackProvider(mockk(relaxed = true))
         var received: PlaybackControl? = null

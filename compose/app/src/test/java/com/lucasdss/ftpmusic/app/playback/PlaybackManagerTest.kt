@@ -29,6 +29,7 @@ class PlaybackManagerTest {
         mockkStatic(Uri::class)
         every { Uri.parse(any()) } returns Uri.EMPTY
         PlayerHolder.player = mockPlayer
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @After
@@ -37,6 +38,8 @@ class PlaybackManagerTest {
         PlayerHolder.player = null
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
+        PlayerHolder.lastTransportAction = null
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test
@@ -1404,5 +1407,67 @@ class PlaybackManagerTest {
         mgr.enqueuePlayQueue(tracks, urls, 0, src = "transition")
 
         coVerify(timeout = 5_000, exactly = 2) { mockDownloadManager.enqueue("t2", any(), any(), any()) }
+    }
+
+    @Test
+    fun `playAlbum logs contextStart with source fingerprint`() {
+        val tracks = listOf(Track("t1", "Song 1"), Track("t2", "Song 2"))
+        val urls = tracks.map { "http://server/${it.id}" }
+        PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+        ).playAlbum(
+            tracks,
+            urls,
+            sourceType = "random",
+            sourceId = "surprise-me",
+            sourceName = "Surprise Me",
+            skipPersistence = true,
+        )
+
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockAppContext,
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(
+            snap.contains(
+                "contextStart sourceType=random sourceId=surprise-me count=2 startIdx=0",
+            ),
+        )
+    }
+
+    @Test
+    fun `restoreQueue logs restoreSeat`() {
+        val tracks = listOf(Track("t1", "A"), Track("t2", "B"), Track("t3", "C"))
+        val urls = tracks.map { "http://t/${it.id}" }
+        val restored = PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+        ).restoreQueue(
+            tracks,
+            urls,
+            startIndex = 1,
+            positionMs = 12_345L,
+            playWhenReady = false,
+        )
+        assertTrue(restored)
+
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockAppContext,
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(snap.contains("restoreSeat idx=1 pos=12345 count=3"))
     }
 }

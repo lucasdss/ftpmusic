@@ -2796,6 +2796,11 @@ class LibraryViewModelTest {
         every { mockPlayer.mediaItemCount } returns 5
         PlayerHolder.player = mockPlayer
 
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+        every {
+            playbackManager.tryStartContext(any(), any(), any(), any(), any(), any())
+        } returns true
+
         vm.playSurpriseMe()
         advanceUntilIdle()
 
@@ -2810,6 +2815,13 @@ class LibraryViewModelTest {
             )
         }
         coVerify(exactly = 0) { playbackManager.addAllToQueue(any(), any()) }
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(snap.contains("surpriseMe count=2 offline=false started=true"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test

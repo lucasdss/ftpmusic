@@ -676,9 +676,16 @@ class PlaybackManager @Inject constructor(
         enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "playAlbum")
         if (!skipPersistence) persistenceSave(alignedTracks, alignedUrls, si, src = "playAlbum")
 
-        resolveJournalSource(sourceType, sourceId, sourceName, journalSource)?.let { js ->
+        val resolved = resolveJournalSource(sourceType, sourceId, sourceName, journalSource)
+        resolved?.let { js ->
             journalQueue(js.type, js.id, js.name, alignedTracks.map { it.id }, si)
         }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "contextStart sourceType=${resolved?.type ?: sourceType ?: "-"} " +
+                "sourceId=${resolved?.id ?: sourceId ?: "-"} " +
+                "count=${alignedTracks.size} startIdx=$si",
+        )
 
         emitClearAndPlayOrCommit(merged, si)
     }
@@ -776,6 +783,10 @@ class PlaybackManager @Inject constructor(
         } else {
             enqueuePlayQueue(alignedTracks, alignedUrls, restoredIndex, src = "restoreQueue")
         }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "restoreSeat idx=$restoredIndex pos=$positionMs count=${restoredMerged.size}",
+        )
         // Session kill switch persisted across death: drop Autoplay if session OFF.
         if (!sessionAutoplayEnabled && isAutoplayFlags().any { it }) {
             clearAutoplayQueue()
@@ -815,9 +826,16 @@ class PlaybackManager @Inject constructor(
         enqueuePlayQueue(alignedTracks, alignedUrls, 0, src = "shuffleAlbum")
         persistenceSave(alignedTracks, alignedUrls, 0, src = "shuffleAlbum")
 
-        resolveJournalSource(sourceType, sourceId, sourceName, journalSource)?.let { js ->
+        val resolved = resolveJournalSource(sourceType, sourceId, sourceName, journalSource)
+        resolved?.let { js ->
             journalQueue(js.type, js.id, js.name, alignedTracks.map { it.id }, 0)
         }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "contextStart sourceType=${resolved?.type ?: sourceType ?: "-"} " +
+                "sourceId=${resolved?.id ?: sourceId ?: "-"} " +
+                "count=${alignedTracks.size} startIdx=0",
+        )
 
         emitClearAndPlayOrCommit(merged, 0)
     }

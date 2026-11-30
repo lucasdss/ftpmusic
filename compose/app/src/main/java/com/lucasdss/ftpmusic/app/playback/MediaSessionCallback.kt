@@ -204,6 +204,22 @@ class MediaSessionCallback(
             BtResumeEvents.record("ignore_remote_stop", "via=media_button")
             return true
         }
+        // ADR-0060: attribute headset/System UI Previous/Next SEEKs in Share dumps.
+        if (event != null && event.action == KeyEvent.ACTION_DOWN) {
+            val action = when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MEDIA_PREV"
+                KeyEvent.KEYCODE_MEDIA_NEXT -> "MEDIA_NEXT"
+                else -> null
+            }
+            if (action != null) {
+                val fromIdx = session.player.currentMediaItemIndex
+                PlayerHolder.lastTransportAction = action
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-playback",
+                    "transport action=$action fromIdx=$fromIdx via=media_button",
+                )
+            }
+        }
         return super.onMediaButtonEvent(session, controllerInfo, intent)
     }
 

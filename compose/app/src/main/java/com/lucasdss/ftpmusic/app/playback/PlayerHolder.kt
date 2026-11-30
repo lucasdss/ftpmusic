@@ -45,6 +45,13 @@ object PlayerHolder {
     var playbackErrorAutoSkipInFlight: Boolean = false
 
     /**
+     * Last transport that requested a seek (SKIP_PREV/NEXT, SEEK_TO, media button).
+     * Consumed once by MediaService onPositionDiscontinuity for Share attribution.
+     */
+    @Volatile
+    var lastTransportAction: String? = null
+
+    /**
      * Optional scheduler for sticky auto-clear (wired by MediaService to main Handler).
      * Unit tests may inject a no-op or immediate runner.
      */
