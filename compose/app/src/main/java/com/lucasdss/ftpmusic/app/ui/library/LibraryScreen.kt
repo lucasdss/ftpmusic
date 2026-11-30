@@ -52,6 +52,9 @@ import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.DestructiveRed
+import com.lucasdss.ftpmusic.app.ui.Dimmed
+import com.lucasdss.ftpmusic.app.ui.Muted
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
@@ -257,7 +260,7 @@ fun LibraryContent(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search ${selectedTab.label}…", color = Color(0xFF666666)) },
+                placeholder = { Text("Search ${selectedTab.label}…", color = Dimmed) },
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = NavUnselected) },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
@@ -308,7 +311,7 @@ fun LibraryContent(
                             val displayedAlbums = albumTab.albumSearchResults ?: albumTab.albums
                             if (displayedAlbums.isEmpty()) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No albums found", color = Color(0xFF666666), fontSize = textBodyM())
+                                    Text("No albums found", color = Dimmed, fontSize = textBodyM())
                                 }
                             } else {
                                 val gridState = rememberLazyGridState(
@@ -399,7 +402,7 @@ fun LibraryContent(
                                                     }
                                                 }
                                                 AlbumDownloadBadge(
-                                                    "none",
+                                                    albumTab.downloadStatusByAlbumId[album.id] ?: "none",
                                                     Modifier.align(Alignment.BottomEnd).padding(4.dp),
                                                 )
                                             }
@@ -420,7 +423,7 @@ fun LibraryContent(
                                                 FavoriteThumbButton(
                                                     icon = Icons.Filled.ThumbDown,
                                                     active = album.id in albumTab.dislikedAlbumIds,
-                                                    activeTint = Color(0xFFE84040),
+                                                    activeTint = DestructiveRed,
                                                     contentDescription = if (album.id in albumTab.dislikedAlbumIds) {
                                                         "Remove dislike"
                                                     } else {
@@ -441,7 +444,7 @@ fun LibraryContent(
                                             album.artist?.let {
                                                 Text(
                                                     it,
-                                                    color = Color(0xFF888888),
+                                                    color = Muted,
                                                     fontSize = textLabelM(),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -467,7 +470,7 @@ fun LibraryContent(
                             val displayedArtists = artistTab.artistSearchResults ?: artistTab.artists
                             if (displayedArtists.isEmpty()) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No artists found", color = Color(0xFF666666), fontSize = textBodyM())
+                                    Text("No artists found", color = Dimmed, fontSize = textBodyM())
                                 }
                             } else {
                                 val artistListState = rememberLazyListState(
@@ -508,7 +511,7 @@ fun LibraryContent(
                                                 artist.albumCount?.let {
                                                     Text(
                                                         "$it albums",
-                                                        color = Color(0xFF888888),
+                                                        color = Muted,
                                                         fontSize = textLabelM(),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -529,7 +532,7 @@ fun LibraryContent(
                                             FavoriteThumbButton(
                                                 icon = Icons.Filled.ThumbDown,
                                                 active = artist.id in artistTab.dislikedArtistIds,
-                                                activeTint = Color(0xFFE84040),
+                                                activeTint = DestructiveRed,
                                                 contentDescription = if (artist.id in artistTab.dislikedArtistIds) {
                                                     "Remove dislike"
                                                 } else {
@@ -561,11 +564,11 @@ fun LibraryContent(
                                             modifier = Modifier.size(iconLarge()),
                                         )
                                         Spacer(Modifier.height(12.dp))
-                                        Text("No playlists yet", color = Color(0xFF888888), fontSize = textBodyM())
+                                        Text("No playlists yet", color = Muted, fontSize = textBodyM())
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             "Add a playlist with +",
-                                            color = Color(0xFF666666),
+                                            color = Dimmed,
                                             fontSize = textLabelM(),
                                         )
                                     }
@@ -633,7 +636,7 @@ fun LibraryContent(
                                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                                             Text(
                                                                 "${pl.trackCount} tracks",
-                                                                color = Color(0xFF888888),
+                                                                color = Muted,
                                                                 fontSize = textLabelM(),
                                                             )
                                                             when (pl.syncBadge) {
@@ -676,7 +679,7 @@ fun LibraryContent(
                                                                 PlaylistSyncBadge.CONFLICT -> {
                                                                     Spacer(Modifier.width(8.dp))
                                                                     Surface(
-                                                                        color = Color(0xFFE84040).copy(alpha = 0.12f),
+                                                                        color = DestructiveRed.copy(alpha = 0.12f),
                                                                         shape = RoundedCornerShape(4.dp),
                                                                     ) {
                                                                         Text(
@@ -685,7 +688,7 @@ fun LibraryContent(
                                                                                 horizontal = 5.dp,
                                                                                 vertical = 1.dp,
                                                                             ),
-                                                                            color = Color(0xFFE84040),
+                                                                            color = DestructiveRed,
                                                                             fontSize = textMicro(),
                                                                             fontWeight = FontWeight.SemiBold,
                                                                         )
@@ -773,7 +776,7 @@ fun LibraryContent(
                                                         showDeletePlaylistConfirm = true
                                                     },
                                                     leadingIcon = {
-                                                        Icon(Icons.Default.DeleteForever, null, tint = Color(0xFFE84040))
+                                                        Icon(Icons.Default.DeleteForever, null, tint = DestructiveRed)
                                                     },
                                                 )
                                                 DropdownMenuItem(
@@ -784,7 +787,7 @@ fun LibraryContent(
                                                         showRemovePlaylistConfirm = true
                                                     },
                                                     leadingIcon = {
-                                                        Icon(Icons.Default.Delete, null, tint = Color(0xFFE84040))
+                                                        Icon(Icons.Default.Delete, null, tint = DestructiveRed)
                                                     },
                                                 )
                                             }
@@ -819,7 +822,7 @@ fun LibraryContent(
                                             Spacer(Modifier.height(12.dp))
                                             Text(
                                                 "No radio stations found",
-                                                color = Color(0xFF888888),
+                                                color = Muted,
                                                 fontSize = textBodyM(),
                                             )
                                             Spacer(Modifier.height(6.dp))
@@ -829,7 +832,7 @@ fun LibraryContent(
                                                 } else {
                                                     "via getInternetRadioStations"
                                                 },
-                                                color = Color(0xFF666666),
+                                                color = Dimmed,
                                                 fontSize = textLabelM(),
                                             )
                                         }
@@ -862,7 +865,7 @@ fun LibraryContent(
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(
                                                     "Internet Radio",
-                                                    color = Color(0xFF888888),
+                                                    color = Muted,
                                                     fontSize = textLabelM(),
                                                 )
                                             }
@@ -908,7 +911,7 @@ fun LibraryContent(
                                                     )
                                                     Text(
                                                         station.streamUrl,
-                                                        color = Color(0xFF888888),
+                                                        color = Muted,
                                                         fontSize = textLabelM(),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -929,7 +932,7 @@ fun LibraryContent(
                                                             Icon(
                                                                 Icons.Default.MoreVert,
                                                                 contentDescription = "Station options",
-                                                                tint = Color(0xFF888888),
+                                                                tint = Muted,
                                                                 modifier = Modifier.size(20.dp),
                                                             )
                                                         }
@@ -964,7 +967,7 @@ fun LibraryContent(
                                                                     Icon(
                                                                         Icons.Default.Delete,
                                                                         null,
-                                                                        tint = Color(0xFFE84040),
+                                                                        tint = DestructiveRed,
                                                                     )
                                                                 },
                                                             )
@@ -1064,7 +1067,7 @@ fun LibraryContent(
                     pendingRemovePlaylist = null
                     showRemovePlaylistConfirm = false
                 }) {
-                    Text("Remove", color = Color(0xFFE84040))
+                    Text("Remove", color = DestructiveRed)
                 }
             },
             dismissButton = {
@@ -1126,7 +1129,7 @@ fun LibraryContent(
                     pendingDeletePlaylist = null
                     showDeletePlaylistConfirm = false
                 }) {
-                    Text("Delete", color = Color(0xFFE84040))
+                    Text("Delete", color = DestructiveRed)
                 }
             },
             dismissButton = {
@@ -1162,7 +1165,7 @@ fun LibraryContent(
                     },
                     enabled = !mutating.isMutatingRadio,
                 ) {
-                    Text("Delete", color = Color(0xFFE84040))
+                    Text("Delete", color = DestructiveRed)
                 }
             },
             dismissButton = {
@@ -1235,7 +1238,7 @@ fun LibraryContent(
                         viewModel.clearRadioMutationError()
                     },
                     singleLine = true,
-                    placeholder = { Text("Station name…", color = Color(0xFF666666)) },
+                    placeholder = { Text("Station name…", color = Dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -1256,7 +1259,7 @@ fun LibraryContent(
                         viewModel.clearRadioMutationError()
                     },
                     singleLine = true,
-                    placeholder = { Text("Stream URL…", color = Color(0xFF666666)) },
+                    placeholder = { Text("Stream URL…", color = Dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -1274,7 +1277,7 @@ fun LibraryContent(
                     value = radioHomepageUrl,
                     onValueChange = { radioHomepageUrl = it },
                     singleLine = true,
-                    placeholder = { Text("Homepage URL (optional)…", color = Color(0xFF666666)) },
+                    placeholder = { Text("Homepage URL (optional)…", color = Dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -1315,7 +1318,7 @@ fun LibraryContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        Text("Cancel", color = Color(0xFF888888))
+                        Text("Cancel", color = Muted)
                     }
                     val canSave = radioName.isNotBlank() &&
                         radioStreamUrl.isNotBlank() &&
@@ -1367,7 +1370,7 @@ fun LibraryContent(
                 }
                 Text(
                     "Synced via create/updateInternetRadioStation (admin)",
-                    color = Color(0xFF666666),
+                    color = Dimmed,
                     fontSize = textLabelS(),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -1526,7 +1529,7 @@ fun LibraryContent(
                             viewModel.clearCreatePlaylistError()
                         },
                         singleLine = true,
-                        placeholder = { Text("Playlist name…", color = Color(0xFF666666)) },
+                        placeholder = { Text("Playlist name…", color = Dimmed) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
@@ -1573,7 +1576,7 @@ fun LibraryContent(
                         ) {
                             Text(
                                 "Cancel",
-                                color = if (!state.isCreatingPlaylist) Color(0xFF888888) else Color(0xFF444444),
+                                color = if (!state.isCreatingPlaylist) Muted else Color(0xFF444444),
                             )
                         }
                         Button(
@@ -1619,7 +1622,7 @@ fun LibraryContent(
                     // API footer
                     Text(
                         "Synced via createPlaylist + savePlayQueue",
-                        color = Color(0xFF666666),
+                        color = Dimmed,
                         fontSize = textLabelS(),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -1645,7 +1648,7 @@ fun LibraryContent(
                     )
                     Text(
                         "\"${state.createdPlaylist?.name ?: ""}\" is ready. Add songs now or finish later.",
-                        color = Color(0xFF888888),
+                        color = Muted,
                         fontSize = textLabelL(),
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
@@ -1664,7 +1667,7 @@ fun LibraryContent(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252538)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp),
-                        ) { Text("Done", color = Color(0xFF888888)) }
+                        ) { Text("Done", color = Muted) }
                         Button(
                             onClick = { createStep = CreateSheetStep.PICKER },
                             colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
@@ -1722,7 +1725,7 @@ fun LibraryContent(
                 if (serverPlaylists.isEmpty()) {
                     Text(
                         "No playlists found on server",
-                        color = Color(0xFF888888),
+                        color = Muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
                 } else {
@@ -1753,7 +1756,7 @@ fun LibraryContent(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Text("${pl.trackCount} tracks", color = Color(0xFF888888), fontSize = textLabelM())
+                                    Text("${pl.trackCount} tracks", color = Muted, fontSize = textLabelM())
                                 }
                             }
                         }
@@ -1786,7 +1789,7 @@ fun LibraryContent(
                 )
                 Text(
                     "One track per line as Artist - Title, or paste a CSV / M3U export.",
-                    color = Color(0xFF888888),
+                    color = Muted,
                     fontSize = textLabelM(),
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
@@ -1796,7 +1799,7 @@ fun LibraryContent(
                     onValueChange = { pasteImportText = it },
                     minLines = 6,
                     maxLines = 12,
-                    placeholder = { Text("Artist - Title…", color = Color(0xFF666666)) },
+                    placeholder = { Text("Artist - Title…", color = Dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -1867,7 +1870,7 @@ fun LibraryContent(
                             unfocusedContainerColor = Color(0xFF252538),
                             cursorColor = BrandTeal,
                             focusedLabelColor = BrandTeal,
-                            unfocusedLabelColor = Color(0xFF888888),
+                            unfocusedLabelColor = Muted,
                         ),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                         shape = RoundedCornerShape(12.dp),

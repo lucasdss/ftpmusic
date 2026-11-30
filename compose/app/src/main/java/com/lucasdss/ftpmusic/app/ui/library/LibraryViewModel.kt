@@ -51,6 +51,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -132,6 +133,11 @@ data class LibraryState(
     val error: String? = null,
     val downloadStatusByAlbumId: Map<String, String> = emptyMap(),
     val isResyncing: Boolean = false,
+    /**
+     * True while a user-driven soft Home refresh runs (Material PTR / tab re-tap).
+     * Not set by lifecycle [onHomeResume] so the indicator does not flash on every return.
+     */
+    val isSoftRefreshing: Boolean = false,
     /** True while lazy Daily Mix generation runs from a Home open. */
     val isGeneratingMixes: Boolean = false,
     /**
@@ -170,6 +176,8 @@ data class AlbumTabUi(
     val likedAlbumIds: Set<String> = emptySet(),
     val dislikedAlbumIds: Set<String> = emptySet(),
     val configWarning: Boolean = false,
+    /** Merged Home + Library album download badges (ADR-0173). */
+    val downloadStatusByAlbumId: Map<String, String> = emptyMap(),
 )
 
 /** Artists-tab slice — Compose only invalidates when these fields change. */
@@ -276,6 +284,7 @@ class LibraryViewModel @Inject constructor(
                 likedAlbumIds = it.likedAlbumIds,
                 dislikedAlbumIds = it.dislikedAlbumIds,
                 configWarning = it.configWarning,
+                downloadStatusByAlbumId = it.downloadStatusByAlbumId,
             )
         }
         .distinctUntilChanged()
@@ -362,6 +371,7 @@ class LibraryViewModel @Inject constructor(
     /**
      * Home RESUMED entry (ADR-0109 amend): refresh strips including Recently Added TTL.
      * Extracted for unit testability without Compose lifecycle harness.
+     * Fire-and-forget — does not drive [LibraryState.isSoftRefreshing].
      */
     fun onHomeResume() {
         refreshRecentlyPlayed()
@@ -371,6 +381,31 @@ class LibraryViewModel @Inject constructor(
         healEmptyLedger()
         loadPlaylists()
         loadRandomAlbums()
+    }
+
+    /**
+     * User-driven soft Home refresh (ADR-0173): same work as [onHomeResume], with
+     * [LibraryState.isSoftRefreshing] for Material PTR / tab re-tap. Never calls
+     * [refreshAllMixes] / per-mix force regenerate.
+     */
+    fun softRefreshHome() {
+        if (_state.value.isSoftRefreshing) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isSoftRefreshing = true)
+            try {
+                refreshHomePrefs()
+                coroutineScope {
+                    launch { loadRecentlyPlayedInternal() }
+                    launch { loadGenresInternal() }
+                    launch { loadDailyMixesInternal() }
+                    launch { healEmptyLedgerInternal() }
+                    launch { loadPlaylistsInternal() }
+                    launch { loadRecentlyAddedHome() }
+                }
+            } finally {
+                _state.value = _state.value.copy(isSoftRefreshing = false)
+            }
+        }
     }
 
     /**
@@ -536,28 +571,30 @@ class LibraryViewModel @Inject constructor(
      *  + metadata refresh from cached_albums/cached_artists). No-op when the
      *  ledger already covers the cached metadata. */
     fun healEmptyLedger() {
-        viewModelScope.launch {
-            try {
-                val cachedAlbums = metadataDao.albumCount()
-                if (cachedAlbums > 0 && metadataDao.ledgerAlbumCount() < cachedAlbums) {
-                    metadataDao.syncAlbumLedger()
-                    android.util.Log.i(
-                        "ftpmusic-home",
-                        "Ledger healed: albums populated from $cachedAlbums cached albums",
-                    )
-                }
-                val cachedArtists = metadataDao.artistCount()
-                if (cachedArtists > 0 && metadataDao.ledgerArtistCount() < cachedArtists) {
-                    metadataDao.syncArtistLedger()
-                    android.util.Log.i(
-                        "ftpmusic-home",
-                        "Ledger healed: artists populated from $cachedArtists cached artists",
-                    )
-                }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                android.util.Log.w("ftpmusic-home", "Ledger heal failed", e)
+        viewModelScope.launch { healEmptyLedgerInternal() }
+    }
+
+    private suspend fun healEmptyLedgerInternal() {
+        try {
+            val cachedAlbums = metadataDao.albumCount()
+            if (cachedAlbums > 0 && metadataDao.ledgerAlbumCount() < cachedAlbums) {
+                metadataDao.syncAlbumLedger()
+                android.util.Log.i(
+                    "ftpmusic-home",
+                    "Ledger healed: albums populated from $cachedAlbums cached albums",
+                )
             }
+            val cachedArtists = metadataDao.artistCount()
+            if (cachedArtists > 0 && metadataDao.ledgerArtistCount() < cachedArtists) {
+                metadataDao.syncArtistLedger()
+                android.util.Log.i(
+                    "ftpmusic-home",
+                    "Ledger healed: artists populated from $cachedArtists cached artists",
+                )
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            android.util.Log.w("ftpmusic-home", "Ledger heal failed", e)
         }
     }
 
@@ -869,24 +906,27 @@ class LibraryViewModel @Inject constructor(
     fun loadDailyMixes() {
         // Home-resume hook: reflect a changed/fixed server URL in the banner.
         refreshConfigWarning()
-        viewModelScope.launch {
-            try {
-                // DM-16: never wipe sticky cards when albumCount is transiently 0.
-                // Still allow generation to wait for catalog densify.
-                val mixes = dailyMixRepository.getAll()
-                var cards = readMixCards(mixes)
-                val missingCards = cards.size < mixes.size
-                val stale = dailyMixRepository.anyMixNeedsRegeneration()
-                if (missingCards || stale) {
-                    // Lazy gen builds pending only (activate=false); sticky
-                    // active cards stay visible while new versions cook.
-                    if (maybeGenerateMixes(hadCards = cards.isNotEmpty())) {
-                        cards = readMixCards(mixes)
-                    }
+        viewModelScope.launch { loadDailyMixesInternal() }
+    }
+
+    private suspend fun loadDailyMixesInternal() {
+        refreshConfigWarning()
+        try {
+            // DM-16: never wipe sticky cards when albumCount is transiently 0.
+            // Still allow generation to wait for catalog densify.
+            val mixes = dailyMixRepository.getAll()
+            var cards = readMixCards(mixes)
+            val missingCards = cards.size < mixes.size
+            val stale = dailyMixRepository.anyMixNeedsRegeneration()
+            if (missingCards || stale) {
+                // Lazy gen builds pending only (activate=false); sticky
+                // active cards stay visible while new versions cook.
+                if (maybeGenerateMixes(hadCards = cards.isNotEmpty())) {
+                    cards = readMixCards(mixes)
                 }
-                _state.value = _state.value.copy(mixCards = cards, hasLoadedOnce = true)
-            } catch (_: Exception) { /* silent — generation failures log inside */ }
-        }
+            }
+            _state.value = _state.value.copy(mixCards = cards, hasLoadedOnce = true)
+        } catch (_: Exception) { /* silent — generation failures log inside */ }
     }
 
     /** Read Home cards from each recipe's **active** daily_mix pointer (DM-16). */
@@ -991,55 +1031,57 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun loadPlaylists() {
-        viewModelScope.launch {
-            var cached: List<PlaylistEntity> = emptyList()
-            try {
-                cached = playlistDao.getAll()
-                _state.value = _state.value.copy(
-                    playlists = cached.map { entity ->
-                        // Per-row try: one badge failure must not wipe the whole list.
-                        val syncBadge = try {
-                            val pendingCount = pendingChangeDao.pendingCountForPlaylist(entity.id)
-                            when {
-                                entity.isConflicted -> PlaylistSyncBadge.CONFLICT
-                                pendingCount > 0 -> PlaylistSyncBadge.PENDING
-                                entity.lastSyncedAt != null -> PlaylistSyncBadge.SYNCED
-                                else -> PlaylistSyncBadge.NONE
-                            }
-                        } catch (_: Exception) {
-                            when {
-                                entity.isConflicted -> PlaylistSyncBadge.CONFLICT
-                                entity.lastSyncedAt != null -> PlaylistSyncBadge.SYNCED
-                                else -> PlaylistSyncBadge.NONE
-                            }
+        viewModelScope.launch { loadPlaylistsInternal() }
+    }
+
+    private suspend fun loadPlaylistsInternal() {
+        var cached: List<PlaylistEntity> = emptyList()
+        try {
+            cached = playlistDao.getAll()
+            _state.value = _state.value.copy(
+                playlists = cached.map { entity ->
+                    // Per-row try: one badge failure must not wipe the whole list.
+                    val syncBadge = try {
+                        val pendingCount = pendingChangeDao.pendingCountForPlaylist(entity.id)
+                        when {
+                            entity.isConflicted -> PlaylistSyncBadge.CONFLICT
+                            pendingCount > 0 -> PlaylistSyncBadge.PENDING
+                            entity.lastSyncedAt != null -> PlaylistSyncBadge.SYNCED
+                            else -> PlaylistSyncBadge.NONE
                         }
-                        val downloadBadge = try {
-                            resolvePlaylistDownloadBadge(entity.id)
-                        } catch (_: Exception) {
-                            PlaylistDownloadBadge.NONE
+                    } catch (_: Exception) {
+                        when {
+                            entity.isConflicted -> PlaylistSyncBadge.CONFLICT
+                            entity.lastSyncedAt != null -> PlaylistSyncBadge.SYNCED
+                            else -> PlaylistSyncBadge.NONE
                         }
-                        PlaylistView(
-                            id = entity.id,
-                            name = entity.name,
-                            trackCount = entity.trackCount,
-                            coverArt = entity.coverArt,
-                            isSynced = syncBadge == PlaylistSyncBadge.SYNCED,
-                            isDownloaded = downloadBadge == PlaylistDownloadBadge.FULL,
-                            syncBadge = syncBadge,
-                            downloadBadge = downloadBadge,
-                            fixedCoverKind = entity.fixedCoverKind,
-                            fixedCoverValue = entity.fixedCoverValue,
-                        )
-                    },
-                    hasLoadedOnce = true,
-                )
-                // Server data is fetched for the import picker (loadServerPlaylists),
-                // not shown here. Local DB is the authoritative playlist list.
-                loadPlaylistMontages()
-            } catch (_: Exception) {
-                if (cached.isEmpty()) {
-                    _state.value = _state.value.copy(error = "Failed to load playlists")
-                }
+                    }
+                    val downloadBadge = try {
+                        resolvePlaylistDownloadBadge(entity.id)
+                    } catch (_: Exception) {
+                        PlaylistDownloadBadge.NONE
+                    }
+                    PlaylistView(
+                        id = entity.id,
+                        name = entity.name,
+                        trackCount = entity.trackCount,
+                        coverArt = entity.coverArt,
+                        isSynced = syncBadge == PlaylistSyncBadge.SYNCED,
+                        isDownloaded = downloadBadge == PlaylistDownloadBadge.FULL,
+                        syncBadge = syncBadge,
+                        downloadBadge = downloadBadge,
+                        fixedCoverKind = entity.fixedCoverKind,
+                        fixedCoverValue = entity.fixedCoverValue,
+                    )
+                },
+                hasLoadedOnce = true,
+            )
+            // Server data is fetched for the import picker (loadServerPlaylists),
+            // not shown here. Local DB is the authoritative playlist list.
+            loadPlaylistMontages()
+        } catch (_: Exception) {
+            if (cached.isEmpty()) {
+                _state.value = _state.value.copy(error = "Failed to load playlists")
             }
         }
     }
@@ -1718,6 +1760,7 @@ class LibraryViewModel @Inject constructor(
             } ?: emptyList()
             ensureCachedAlbumsForLikes(albums)
             _state.value = _state.value.copy(albums = albums)
+            refreshAlbumDownloadStatuses(albums.map { it.id })
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-library", "loadAlbums: ${e.message}")
         }
@@ -2045,7 +2088,10 @@ class LibraryViewModel @Inject constructor(
                 val statusByAlbum = mutableMapOf<String, String>()
                 for (albumId in albumIds) {
                     val tracks = allTrackEntities.filter { it.albumId == albumId }
-                    if (tracks.isEmpty()) continue
+                    if (tracks.isEmpty()) {
+                        statusByAlbum[albumId] = "none"
+                        continue
+                    }
                     val allDownloaded = tracks.all { it.isDownloaded }
                     val anyDownloaded = tracks.any { it.isDownloaded }
                     val anyCached = tracks.any { it.cachedFilePath != null }
@@ -2055,7 +2101,10 @@ class LibraryViewModel @Inject constructor(
                         else -> "none"
                     }
                 }
-                _state.value = _state.value.copy(downloadStatusByAlbumId = statusByAlbum)
+                // Merge — Home + Library share this map; never clobber other ids.
+                _state.value = _state.value.copy(
+                    downloadStatusByAlbumId = _state.value.downloadStatusByAlbumId + statusByAlbum,
+                )
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-library", "refreshAlbumDownloadStatuses: ${e.message}")
             }
@@ -2179,17 +2228,17 @@ class LibraryViewModel @Inject constructor(
             try {
                 val results = metadataDao.searchAlbums(SearchQueryNormalizer.escapeLike(query))
                 if (gen != albumSearchGen) return@launch
-                _state.value = _state.value.copy(
-                    albumSearchResults = results
-                        .distinctBy { it.id }
-                        .map {
-                            Album(
-                                id = it.id, name = it.name, artist = it.artist, artistId = it.artistId,
-                                year = it.year, coverArt = it.coverArt, songCount = it.songCount,
-                                duration = it.duration, genre = it.genre,
-                            )
-                        },
-                )
+                val mapped = results
+                    .distinctBy { it.id }
+                    .map {
+                        Album(
+                            id = it.id, name = it.name, artist = it.artist, artistId = it.artistId,
+                            year = it.year, coverArt = it.coverArt, songCount = it.songCount,
+                            duration = it.duration, genre = it.genre,
+                        )
+                    }
+                _state.value = _state.value.copy(albumSearchResults = mapped)
+                refreshAlbumDownloadStatuses(mapped.map { it.id })
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-library", "searchAlbums DB: ${e.message}")
             }
@@ -2257,6 +2306,7 @@ class LibraryViewModel @Inject constructor(
                     isLoading = false,
                     hasLoadedOnce = true,
                 )
+                refreshAlbumDownloadStatuses(page.map { it.id })
             }
         }
         // Background: refresh Room from API; republish only the loaded window.
@@ -2305,6 +2355,7 @@ class LibraryViewModel @Inject constructor(
                         isLoading = false,
                         hasLoadedOnce = true,
                     )
+                    refreshAlbumDownloadStatuses(window.map { it.id })
                 }
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-library", "loadAlphaAlbums: ${e.message}")
@@ -2334,6 +2385,7 @@ class LibraryViewModel @Inject constructor(
                 val appended = page.filter { it.id !in existingIds }
                 if (appended.isNotEmpty()) {
                     _state.value = _state.value.copy(albums = _state.value.albums + appended)
+                    refreshAlbumDownloadStatuses(appended.map { it.id })
                 }
             }
         }

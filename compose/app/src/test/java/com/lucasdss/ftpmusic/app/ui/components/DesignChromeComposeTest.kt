@@ -2,6 +2,8 @@ package com.lucasdss.ftpmusic.app.ui.components
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -52,26 +54,28 @@ class SegmentedChipComposeTest {
 
     @Test
     fun `selected and idle chips render and click`() {
-        var selected = "Liked"
         composeRule.setContent {
+            val selected = androidx.compose.runtime.mutableStateOf("Liked")
             SegmentedChipRow {
                 SegmentedChip(
                     label = "Liked",
-                    selected = selected == "Liked",
-                    onClick = { selected = "Liked" },
+                    selected = selected.value == "Liked",
+                    onClick = { selected.value = "Liked" },
                     modifier = androidx.compose.ui.Modifier.weight(1f),
                 )
                 SegmentedChip(
                     label = "Disliked",
-                    selected = selected == "Disliked",
-                    onClick = { selected = "Disliked" },
+                    selected = selected.value == "Disliked",
+                    onClick = { selected.value = "Disliked" },
                     modifier = androidx.compose.ui.Modifier.weight(1f),
                 )
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Liked").assertIsDisplayed()
-        composeRule.onNodeWithText("Disliked").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Liked").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithText("Disliked").assertIsDisplayed().assertIsNotSelected().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Disliked").assertIsSelected()
+        composeRule.onNodeWithText("Liked").assertIsNotSelected()
     }
 }

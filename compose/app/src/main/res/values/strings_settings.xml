@@ -27,7 +27,7 @@
     <string name="settings_row_downloads">Downloads</string>
     <string name="settings_row_network">Network &amp; data</string>
     <string name="settings_row_typography">Text &amp; display size</string>
-    <string name="settings_row_appearance">Track lists</string>
+    <string name="settings_row_appearance">Appearance</string>
     <string name="settings_row_notifications">Notifications</string>
     <string name="settings_row_home">Home sections</string>
     <string name="settings_row_custom_mixes">Custom Daily Mixes</string>
@@ -72,7 +72,7 @@
     <string name="settings_summary_cellular_minimal">Minimal on cellular</string>
     <string name="settings_summary_cellular_local">Local only on cellular</string>
     <string name="settings_summary_typography">%1$s · fonts, icons, and cover art</string>
-    <string name="settings_summary_appearance">Reactions, duration, numbers</string>
+    <string name="settings_summary_appearance">Lists, covers, haptics</string>
     <string name="settings_summary_notifications">Playback &amp; system permission</string>
     <string name="settings_summary_home_sections">%1$d sections shown</string>
     <string name="settings_summary_custom_mixes">Manage mixes on Home</string>
@@ -88,7 +88,7 @@
     <string name="settings_page_cast">Cast</string>
     <string name="settings_page_storage">Storage</string>
     <string name="settings_page_network">Network &amp; data</string>
-    <string name="settings_page_appearance">Track lists</string>
+    <string name="settings_page_appearance">Appearance</string>
     <string name="settings_page_notifications">Notifications</string>
     <string name="settings_page_home">Home sections</string>
     <string name="settings_page_lastfm">Last.fm</string>

@@ -21,6 +21,7 @@ object SettingsAnchors {
     const val PLAYBACK_NOTIF = "playback_notif"
     const val AA_CONNECT_ALERT = "aa_connect_alert"
     const val ALBUM_TRACK_SORT = "album_track_sort"
+    const val COVER_STYLE_PACK = "cover_style_pack"
 }
 
 fun settingsLeafRoute(base: String, anchor: String? = null): String {

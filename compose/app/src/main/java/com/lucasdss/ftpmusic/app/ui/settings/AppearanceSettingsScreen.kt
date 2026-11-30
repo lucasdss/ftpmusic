@@ -132,6 +132,7 @@ fun AppearanceSettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     SettingsPageScaffold(title = stringResource(R.string.settings_page_appearance), onBack = onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SectionLabel("List chrome")
             SectionCard {
                 SectionToggleRow(
                     label = "Like and dislike on track lists",
@@ -174,39 +175,46 @@ fun AppearanceSettingsScreen(
                     checked = state.preferItunesArt,
                     onToggle = { viewModel.setPreferItunesArt(it) },
                 )
-                SectionDivider()
-                Text(
-                    "Collection cover style",
-                    color = Color.White,
-                    fontSize = textLabelL(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingS()),
-                )
-                Text(
-                    "Used for genres and for mixes/playlists without a custom cover. Mixes default to the active style pack; choose Track collage or an album cover anytime. Change pack anytime — your uploads stay.",
-                    color = Color(0xFF888888),
-                    fontSize = textLabelS(),
-                    modifier = Modifier.padding(horizontal = spacingL()).padding(bottom = spacingS()),
-                )
-                val packs = state.coverStylePacks.ifEmpty {
-                    listOf(
-                        "anime" to "Anime",
-                        "futuristic" to "Futuristic",
-                        "vintage" to "Vintage",
-                        "watercolor" to "Watercolor",
-                        "noir" to "Noir",
+            }
+
+            Spacer(Modifier.height(spacingXL()))
+
+            // ═══ Collection cover style packs (ADR-0151 / ADR-0173 radios) ═══
+            Column(Modifier.settingsScrollAnchor(SettingsAnchors.COVER_STYLE_PACK, scrollToAnchor)) {
+                SectionLabel("Covers")
+                SectionCard {
+                    Text(
+                        "Used for genres and for mixes/playlists without a custom cover. Mixes default to the active style pack; choose Track collage or an album cover anytime. Change pack anytime — your uploads stay.",
+                        color = Color(0xFF888888),
+                        fontSize = textLabelS(),
+                        modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                     )
+                    val packs = state.coverStylePacks.ifEmpty {
+                        listOf(
+                            "anime" to "Anime",
+                            "futuristic" to "Futuristic",
+                            "vintage" to "Vintage",
+                            "watercolor" to "Watercolor",
+                            "noir" to "Noir",
+                        )
+                    }
+                    packs.forEachIndexed { index, (id, label) ->
+                        CoverStylePackOption(
+                            packId = id,
+                            label = label,
+                            subtitle = if (state.coverStylePackId == id) "Active" else "Tap to use this pack",
+                            selected = state.coverStylePackId == id,
+                            onClick = { viewModel.setCoverStylePack(id) },
+                        )
+                        if (index < packs.lastIndex) SectionDivider()
+                    }
                 }
-                packs.forEachIndexed { index, (id, label) ->
-                    SectionToggleRow(
-                        label = label,
-                        subtitle = if (state.coverStylePackId == id) "Active" else "Tap to use this pack",
-                        checked = state.coverStylePackId == id,
-                        onToggle = { if (it) viewModel.setCoverStylePack(id) },
-                    )
-                    if (index < packs.lastIndex) SectionDivider()
-                }
-                SectionDivider()
+            }
+
+            Spacer(Modifier.height(spacingXL()))
+
+            SectionLabel("Chrome & feedback")
+            SectionCard {
                 SectionToggleRow(
                     label = "Search lyrics",
                     subtitle = "Include cached lyrics in local search (rebuilds within ~500ms)",
@@ -284,6 +292,25 @@ private fun AlbumTrackSortOption(
     onClick: () -> Unit,
 ) {
     Box(Modifier.testTag("settings_album_track_sort_${sort.key}")) {
+        OverwriteBehaviorOption(
+            label = label,
+            subtitle = subtitle,
+            selected = selected,
+            onClick = onClick,
+        )
+    }
+}
+
+/** Exclusive cover-pack radio (ADR-0173) — same pattern as album track order. */
+@Composable
+private fun CoverStylePackOption(
+    packId: String,
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.testTag("settings_cover_pack_$packId")) {
         OverwriteBehaviorOption(
             label = label,
             subtitle = subtitle,

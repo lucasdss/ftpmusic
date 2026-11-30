@@ -250,6 +250,7 @@ class ArtistDetailViewModel @Inject constructor(
                         catalogTrackCount = catalogCount,
                     )
                     loadReactions(localTracks.map { it.id })
+                    refreshAlbumDownloadStatuses(localAlbums.map { it.id })
                     // Lazy: fetch public rating from MusicBrainz if not yet cached
                     if (cachedArtist?.publicRating == null && !offlineModeManager.isOffline.value) {
                         fetchPublicRating(artistId, cachedArtist?.name)
@@ -790,6 +791,7 @@ class ArtistDetailViewModel @Inject constructor(
             }
             val streamUrl = buildStreamUrl(track.id)
             downloadManager.enqueue(track.id, streamUrl, priority = 1)
+            if (track.id !in _queuedTrackIds) _queuedTrackIds.add(track.id)
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-artist", "downloadTrack enqueue failed: ${e.message}")
         }
@@ -807,7 +809,16 @@ class ArtistDetailViewModel @Inject constructor(
 
     fun isDownloaded(trackId: String): Boolean = _downloadedTrackIds.contains(trackId)
 
+    fun isCached(trackId: String): Boolean = _cachedTrackIds.contains(trackId)
+
+    fun isQueued(trackId: String): Boolean = _queuedTrackIds.contains(trackId)
+
     private val _downloadedTrackIds = androidx.compose.runtime.mutableStateListOf<String>()
+    private val _cachedTrackIds = androidx.compose.runtime.mutableStateListOf<String>()
+    private val _queuedTrackIds = androidx.compose.runtime.mutableStateListOf<String>()
+    /** Album id → download badge status for Artist Albums grid (ADR-0173). */
+    private val _albumDownloadStatus = MutableStateFlow<Map<String, String>>(emptyMap())
+    val albumDownloadStatus: StateFlow<Map<String, String>> = _albumDownloadStatus.asStateFlow()
     val downloadedTrackIds: List<String> get() = _downloadedTrackIds.toList()
 
     // ── Like / rating (parity with Album detail) ───────────────────────
@@ -823,8 +834,8 @@ class ArtistDetailViewModel @Inject constructor(
 
     fun getTrackRating(trackId: String): Int = _trackRatings.value[trackId] ?: 0
 
-    /** Load persisted like/dislike for [trackIds], always merging into existing sets
-     *  so a slow first-page job cannot wipe a later page-2 merge. */
+    /** Load persisted like/dislike + download/cache for [trackIds], always merging
+     *  into existing sets so a slow first-page job cannot wipe a later page-2 merge. */
     private fun loadReactions(trackIds: List<String>) {
         if (trackIds.isEmpty()) return
         viewModelScope.launch {
@@ -840,7 +851,43 @@ class ArtistDetailViewModel @Inject constructor(
                     likedTrackIds = trackPending.mergeLiked(likedBase),
                     dislikedTrackIds = trackPending.mergeDisliked(dislikedBase),
                 )
+                // ADR-0173: hydrate download/cache badges from Room (write-path alone was incomplete).
+                val downloaded = entities.filter { it.isDownloaded }.map { it.id }
+                val cached = entities.filter { it.cachedFilePath != null }.map { it.id }
+                _downloadedTrackIds.removeAll { it in idSet }
+                _cachedTrackIds.removeAll { it in idSet }
+                downloaded.forEach { id -> if (id !in _downloadedTrackIds) _downloadedTrackIds.add(id) }
+                cached.forEach { id -> if (id !in _cachedTrackIds) _cachedTrackIds.add(id) }
             } catch (_: Exception) {}
+        }
+    }
+
+    /** Batch album cover download badges for the Artist Albums grid. */
+    fun refreshAlbumDownloadStatuses(albumIds: List<String>) {
+        if (albumIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val allTrackEntities = trackDao.getTracksByAlbumIds(albumIds)
+                val statusByAlbum = mutableMapOf<String, String>()
+                for (albumId in albumIds) {
+                    val tracks = allTrackEntities.filter { it.albumId == albumId }
+                    if (tracks.isEmpty()) {
+                        statusByAlbum[albumId] = "none"
+                        continue
+                    }
+                    val allDownloaded = tracks.all { it.isDownloaded }
+                    val anyDownloaded = tracks.any { it.isDownloaded }
+                    val anyCached = tracks.any { it.cachedFilePath != null }
+                    statusByAlbum[albumId] = when {
+                        allDownloaded -> "downloaded"
+                        anyDownloaded || anyCached -> "cached"
+                        else -> "none"
+                    }
+                }
+                _albumDownloadStatus.value = _albumDownloadStatus.value + statusByAlbum
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic-artist", "refreshAlbumDownloadStatuses: ${e.message}")
+            }
         }
     }
 

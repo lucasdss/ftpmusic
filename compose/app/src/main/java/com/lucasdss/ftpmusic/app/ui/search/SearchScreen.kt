@@ -167,6 +167,16 @@ fun SearchScreen(
         val listState = rememberLazyListState(
             cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.2f),
         )
+        // ADR-0173: Search tab re-tap → clear query + scroll top.
+        val tabReselectBus = LocalTabReselectBus.current
+        LaunchedEffect(tabReselectBus, listState) {
+            tabReselectBus?.events?.collect { event ->
+                if (event != TabReselect.Search) return@collect
+                viewModel.onQueryChanged("")
+                focusManager.clearFocus()
+                listState.animateScrollToItem(0)
+            }
+        }
         LaunchedEffect(listState) {
             snapshotFlow {
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0

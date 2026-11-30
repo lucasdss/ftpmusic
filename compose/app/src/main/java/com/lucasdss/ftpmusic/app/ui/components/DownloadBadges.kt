@@ -29,12 +29,12 @@ fun DownloadDot(status: String, modifier: Modifier = Modifier) {
             modifier = modifier.size(knobSize()),
         )
 
-        "cached" -> Icon(Icons.Filled.Check, "cached", tint = Color(0xFF888888), modifier = modifier.size(knobSize()))
+        "cached" -> Icon(Icons.Filled.Check, "cached", tint = Muted, modifier = modifier.size(knobSize()))
 
         "queued" -> Icon(
             Icons.Filled.HourglassEmpty,
             "queued",
-            tint = Color(0xFF666666),
+            tint = Dimmed,
             modifier = modifier.size(knobSize()),
         )
 
@@ -48,7 +48,7 @@ fun AlbumDownloadBadge(status: String, modifier: Modifier = Modifier) {
     when (status) {
         "downloaded" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(Color(0xB0, 0x40, 0xE8, 0xE6)),
+                .background(BrandPurple.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.CheckCircle, null, tint = Color.White, modifier = Modifier.size(knobSize()))
@@ -56,18 +56,18 @@ fun AlbumDownloadBadge(status: String, modifier: Modifier = Modifier) {
 
         "cached" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(Color(0x1E, 0x1E, 0x30, 0xE0)),
+                .background(Surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Check, null, tint = Color(0xFFAAAAAA), modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.Check, null, tint = NavUnselected, modifier = Modifier.size(knobSize()))
         }
 
         "queued" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(Color(0x1E, 0x1E, 0x30, 0xE0)),
+                .background(Surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.HourglassEmpty, null, tint = Color(0xFFAAAAAA), modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.HourglassEmpty, null, tint = NavUnselected, modifier = Modifier.size(knobSize()))
         }
 
         else -> { /* "none" — render nothing */ }

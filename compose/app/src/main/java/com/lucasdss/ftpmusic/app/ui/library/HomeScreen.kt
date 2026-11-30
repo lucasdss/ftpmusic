@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,6 +52,8 @@ import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.Dimmed
+import com.lucasdss.ftpmusic.app.ui.Muted
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
@@ -64,7 +67,7 @@ import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
 import com.lucasdss.ftpmusic.app.ui.components.rememberCollectionCoverEditController
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
@@ -211,6 +214,15 @@ fun HomeScreen(
                     behindFraction = 0.2f,
                 ),
             )
+            // ADR-0173: Home tab re-tap → scroll top + soft refresh.
+            val tabReselectBus = LocalTabReselectBus.current
+            LaunchedEffect(tabReselectBus, listState) {
+                tabReselectBus?.events?.collect { event ->
+                    if (event != TabReselect.Home) return@collect
+                    listState.animateScrollToItem(0)
+                    viewModel.softRefreshHome()
+                }
+            }
             val scrollInProgress = listState.isScrollInProgress
             val cardDecode = albumCardWidth()
             val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
@@ -223,6 +235,12 @@ fun HomeScreen(
                     )
                     .background(Background),
             ) {
+                // ADR-0173: Material PTR → softRefreshHome (not refreshAllMixes).
+                PullToRefreshBox(
+                    isRefreshing = state.isSoftRefreshing,
+                    onRefresh = { viewModel.softRefreshHome() },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -331,7 +349,7 @@ fun HomeScreen(
                         item(contentType = "placeholder") {
                             Text(
                                 "Building your Daily Mixes…",
-                                color = Color(0xFF666666),
+                                color = Dimmed,
                                 fontSize = textBodyM(),
                                 modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                             )
@@ -673,6 +691,7 @@ fun HomeScreen(
 
                     item(contentType = "spacer") { Spacer(Modifier.height(spacingL())) }
                 }
+                } // PullToRefreshBox
             } // riding content Column
         }
     }
@@ -888,7 +907,7 @@ private fun AlbumCardDesign(
             overflow = TextOverflow.Ellipsis,
         )
         album.artist?.let {
-            Text(it, color = Color(0xFF888888), fontSize = textLabelM(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, color = Muted, fontSize = textLabelM(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -79,6 +79,7 @@ import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailActionRow
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
@@ -681,6 +682,11 @@ private fun TracksTab(
                     isDisliked = track.id in state.dislikedTrackIds,
                     onToggleLike = { viewModel.toggleTrackLike(track.id) },
                     onToggleDislike = { viewModel.toggleTrackDislike(track.id) },
+                    downloadStatus = downloadStatus(
+                        viewModel.isDownloaded(track.id),
+                        viewModel.isQueued(track.id),
+                        viewModel.isCached(track.id),
+                    ),
                 )
             }
             if (state.isLoadingSongs && state.tracks.isEmpty()) {
@@ -986,13 +992,14 @@ private fun TrackRow(
     isDisliked: Boolean,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
+    downloadStatus: String = "none",
 ) {
     val showSequence = LocalListChromePrefs.current.showListSequence
     SongListRow(
         title = track.title,
         subtitle = track.artist,
         isActive = isActive,
-        downloadStatus = "none",
+        downloadStatus = downloadStatus,
         durationLabel = track.duration?.let { formatSongDuration(it) },
         isLiked = isLiked,
         isDisliked = isDisliked,
@@ -1268,6 +1275,7 @@ private fun ArtistSheetAction(label: String, subtitle: String, icon: ImageVector
 @OptIn(ExperimentalFoundationApi::class)
 private fun AlbumsTab(state: ArtistDetailState, viewModel: ArtistDetailViewModel, onAlbumClick: (String) -> Unit) {
     val albums = state.albums
+    val albumDownloadStatus by viewModel.albumDownloadStatus.collectAsStateWithLifecycle()
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (state.isLoading) {
@@ -1317,6 +1325,10 @@ private fun AlbumsTab(state: ArtistDetailState, viewModel: ArtistDetailViewModel
                             )
                         }
                     }
+                    AlbumDownloadBadge(
+                        albumDownloadStatus[album.id] ?: "none",
+                        Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                    )
                     // v43: Like/Dislike thumbs — top-left corner (Library card parity)
                     Row(
                         Modifier.align(Alignment.TopStart).padding(6.dp),

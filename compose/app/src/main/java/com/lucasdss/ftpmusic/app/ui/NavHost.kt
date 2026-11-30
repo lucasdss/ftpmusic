@@ -126,6 +126,8 @@ fun FtpmusicNavHost() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    // Shell-scoped so Home/Search/Favorites collectors survive saveState (ADR-0173).
+    val tabReselectBus = remember { TabReselectBus() }
 
     LaunchedEffect(currentRoute) {
         val route = currentRoute ?: return@LaunchedEffect
@@ -504,11 +506,18 @@ fun FtpmusicNavHost() {
                                         currentRoute != null &&
                                         TabNavigationPolicy.isAtTabRoot(tab.route, currentRoute)
                                     ) {
-                                        // Already at tab root — scroll/refresh stubs (ADR-0062).
+                                        // Already at tab root — emit re-tap (ADR-0062 / ADR-0173).
                                         when (tab.route) {
-                                            "home" -> { /* scroll-to-top handled by HomeScreen */ }
-                                            "favorites" -> { /* refresh handled by FavoritesScreen */ }
-                                            "search" -> { /* clear handled by SearchScreen */ }
+                                            "home" -> tabReselectBus.tryEmit(TabReselect.Home)
+                                            "favorites" -> tabReselectBus.tryEmit(TabReselect.Favorites)
+                                            "search" -> {
+                                                tabReselectBus.tryEmit(TabReselect.Search)
+                                                if (currentRoute.startsWith("search/")) {
+                                                    navController.navigate("search") {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            }
                                         }
                                         return@NavigationBarItem
                                     }
@@ -569,6 +578,7 @@ fun FtpmusicNavHost() {
                 LocalAppHeaderContentPadding provides headerInsetDp,
                 LocalAppHeaderOffsetPx provides headerOffsetReader,
                 LocalMiniPlayerBottomContentPadding provides miniBottomPad,
+                LocalTabReselectBus provides tabReselectBus,
             ) {
                 NavHost(
                     navController = navController,

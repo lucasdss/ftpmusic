@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -333,7 +334,13 @@ fun MixDetailScreen(
                 }
             }
 
-            if (state.isLoading) {
+            // ADR-0173: Material PTR → refreshMix; keep list visible while isRefreshing.
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = { onRefresh?.invoke() },
+                modifier = Modifier.fillMaxSize().weight(1f),
+            ) {
+            if (state.isLoading && !state.isRefreshing) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = BrandTeal)
                 }
@@ -562,6 +569,7 @@ fun MixDetailScreen(
                     }
                 }
             }
+            } // PullToRefreshBox
 
             // ═══ Overwrite Protection (Ask mode) ═══
             val showOverwrite by viewModel.showOverwriteModal.collectAsStateWithLifecycle()
@@ -729,6 +737,8 @@ class MixDetailViewModel @Inject constructor(
         val likedTrackIds: Set<String> = emptySet(),
         val dislikedTrackIds: Set<String> = emptySet(),
         val isLoading: Boolean = false,
+        /** PTR / Refresh Mix in flight — keeps existing tracks visible under the indicator. */
+        val isRefreshing: Boolean = false,
         val error: String? = null,
         val fixedCoverKind: String? = null,
         val fixedCoverValue: String? = null,
@@ -1140,12 +1150,19 @@ class MixDetailViewModel @Inject constructor(
     fun refreshMix(mixId: Long) {
         if (!isRefreshing.compareAndSet(false, true)) return
         viewModelScope.launch {
+            val hadTracks = _state.value.tracks.isNotEmpty()
             try {
-                _state.value = _state.value.copy(isLoading = true, error = null)
+                // Keep list visible under PTR when tracks already exist (ADR-0173).
+                _state.value = _state.value.copy(
+                    isRefreshing = true,
+                    isLoading = !hadTracks,
+                    error = null,
+                )
                 val generated = dailyMixRepository.generateOne(mixId, manual = true, activate = true)
                 if (generated.isEmpty()) {
                     _state.value = _state.value.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         error = "No tracks for this mix yet. Try Resync Library in Settings.",
                     )
                     return@launch
@@ -1155,9 +1172,14 @@ class MixDetailViewModel @Inject constructor(
                 loadMix(mixId)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.value = _state.value.copy(isLoading = false, error = "Failed to refresh mix")
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    error = "Failed to refresh mix",
+                )
             } finally {
                 isRefreshing.set(false)
+                _state.value = _state.value.copy(isRefreshing = false)
             }
         }
     }

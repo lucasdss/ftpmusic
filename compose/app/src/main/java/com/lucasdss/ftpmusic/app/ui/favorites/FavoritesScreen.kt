@@ -1002,6 +1002,14 @@ fun FavoritesScreen(
             viewModel.load()
         }
     }
+    // ADR-0173: Favorites tab re-tap → soft refresh (load).
+    val tabReselectBus = LocalTabReselectBus.current
+    LaunchedEffect(tabReselectBus) {
+        tabReselectBus?.events?.collect { event ->
+            if (event != TabReselect.Favorites) return@collect
+            viewModel.load()
+        }
+    }
     LaunchedEffect(Unit) {
         viewModel.shareDesiredEvents.collect { text ->
             try {
