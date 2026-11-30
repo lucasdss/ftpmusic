@@ -2,7 +2,7 @@
 
 **Announcement:** [Policy announcement: October 29, 2026](https://support.google.com/googleplay/android-developer/answer/18100766)  
 **App under review:** FTP Music **2.1.8** (`versionCode` 35), `targetSdk` **36**  
-**Recorded:** 2026-11-03 · **Updated:** 2026-11-23 (Age Signals legal hold; battery ADR-0165)
+**Recorded:** 2026-11-03 · **Updated:** 2026-11-30 (Android vitals research + Console ops runbook)
 
 ## Verdict
 
@@ -36,7 +36,7 @@ through Play Console; no review-farming or cloaking.
 | **Japan payments auth** (Dec 1 2026) | Only if selling JP via Play | **N/A default** | App has no IAP; confirm merchant account in Console |
 | **Trader status** (Nov 2026) | Developer account | **Manual Console** | Checklist below |
 | **Games for cars / XR** | No | N/A | Android Auto is **media** templates ([ADR-0146](adr/0146-android-auto-car-media-declaration.md)) |
-| **Memory + DEX quality** (Feb 2027) | Yes | On track for DEX | Release `isMinifyEnabled = true` + `proguard-android-optimize.txt`; track Android vitals after next AAB |
+| **Memory + DEX quality** (Feb 2027) | Yes | On track for DEX | Release `isMinifyEnabled = true` + `proguard-android-optimize.txt`; track Android vitals after next AAB — runbook [ANDROID_VITALS_RESEARCH.md](ANDROID_VITALS_RESEARCH.md) |
 
 ## Play Age Signals (legal hold)
 
@@ -71,11 +71,17 @@ prompts ~June 2027; enforcement **August 25, 2027**. Details: ADR-0153.
 | R8 minify | On (`isMinifyEnabled = true`) |
 | Optimize rules | `proguard-android-optimize.txt` + `proguard-rules.pro` |
 | `isShrinkResources` | **Off** — evaluate separately (dynamic resource name risk); not required for this policy cut |
-| Memory P90 / bitmap / DEX % | Record from Android vitals after next Play upload |
+| Memory P90 / bitmap / DEX % | Record from Android vitals after next Play upload — template in [ANDROID_VITALS_RESEARCH.md](ANDROID_VITALS_RESEARCH.md) |
 
 Thresholds: apps with >10 MB DEX need ≥25% optimization, shrinking, and
 obfuscation each; memory bad-behavior thresholds are RAM-tiered (Play Console
-technical quality requirements).
+technical quality requirements). Full vitals bars (crash 1.09%, ANR 0.47%,
+wake locks 5%) and evidence-gated triage:
+[ANDROID_VITALS_RESEARCH.md](ANDROID_VITALS_RESEARCH.md).
+
+**Engineering decision (2026-11-30):** No app code change for Vitals without a
+Console bad-behavior / emerging-issue cluster. Crashlytics/Sentry remain out of
+scope.
 
 ## Manifest regression guard
 
@@ -93,6 +99,8 @@ Settings → About opens the canonical privacy policy:
 
 - [ ] Complete **trader status** declaration in Play Console (Nov 2026)
 - [ ] Confirm Japan seller authorization N/A (no IAP) or complete form by Dec 1 2026 if merchant account sells JP
-- [ ] Reconfirm Data Safety + FGS (`mediaPlayback`, `dataSync`) declarations for **2.1.8**
+- [ ] Reconfirm Data Safety + FGS (`mediaPlayback`, `dataSync`) declarations for **2.1.8** / current release
 - [ ] Target audience / content rating: not Designed for Families; **Age Signals await counsel**
-- [ ] After next AAB: record memory + DEX optimization vitals vs Feb 2027 thresholds
+- [ ] Enable Play Console **email alerts** for emerging crash/ANR vitals issues ([ANDROID_VITALS_RESEARCH.md](ANDROID_VITALS_RESEARCH.md) § Console ops 2)
+- [ ] After next AAB (≥~7 days opted-in traffic): fill 28-day vitals baseline row (crash, ANR, wake locks, memory, bitmap, DEX %) in [ANDROID_VITALS_RESEARCH.md](ANDROID_VITALS_RESEARCH.md)
+- [ ] If any baseline bar fails or an emerging issue ages ≥7 days: triage via evidence-gated map in that doc — do not speculative-fix

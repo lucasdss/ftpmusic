@@ -11,5 +11,7 @@
   sidecar contract in [NAVIDROME_SESSION_SIDECAR.md](NAVIDROME_SESSION_SIDECAR.md).
   Implementation: [`ftpmusic-session/`](../ftpmusic-session/README.md).
 - [Privacy policy](privacy.html) — pointer to the canonical policy.
+- [Android Vitals research](ANDROID_VITALS_RESEARCH.md) — Play quality metrics,
+  Console baseline/alerts runbook, evidence-gated triage (no speculative SDK).
 
 The domain glossary lives at [CONTEXT.md](../CONTEXT.md).
