@@ -100,6 +100,35 @@ func TestSeekRequiresPlaybackACL(t *testing.T) {
 	}
 }
 
+func TestSetVolumeACLAndClamp(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanControlPlayback: false},
+		Queue:       []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:   Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 9000, UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	vol := 0.4
+	_, err := svc.ApplyTransport(ctx, "s1", guest, TransportOp{Op: "setVolume", Volume: &vol, ExpectedRevision: 1})
+	if err != ErrForbidden {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	hi := 1.5
+	next, err := svc.ApplyTransport(ctx, "s1", host, TransportOp{Op: "setVolume", Volume: &hi, ExpectedRevision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.Volume == nil || *next.Transport.Volume != 1 {
+		t.Fatalf("volume=%v", next.Transport.Volume)
+	}
+	if next.Transport.PositionMs != 9000 {
+		t.Fatalf("setVolume must not zero position: %d", next.Transport.PositionMs)
+	}
+}
+
 func TestKickRevokesMemberToken(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()

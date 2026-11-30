@@ -404,8 +404,10 @@ components:
       type: object
       required: [op, expectedRevision]
       properties:
-        op: { type: string, enum: [play, pause, skip, previous, seek] }
+        op: { type: string, enum: [play, pause, skip, previous, seek, playEntry, setVolume] }
         positionMs: { type: integer, format: int64 }
+        entryId: { type: string }
+        volume: { type: number, minimum: 0, maximum: 1 }
         expectedRevision: { type: integer, format: int64 }
         clientTag: { type: string }
     LibrarySearchResult:

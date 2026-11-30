@@ -1180,8 +1180,11 @@ class PlaybackManager @Inject constructor(
 
     /**
      * Web Jam party queue projection: replace Dual CONTEXT + seat Exo without
-     * Room persistence or session-autoplay prefs writes. Cast uses ClearAndPlay
-     * only for true queue identity rewrites (caller responsibility).
+     * Room persistence or session-autoplay prefs writes. Prefer incremental
+     * [Player.addMediaItem] for single-track inserts so the current period is
+     * not torn down (SPA Play Next / Append hiccup fix). Cast uses Add or
+     * ClearAndPlay; seating prefers live playhead when the current entry is
+     * unchanged.
      */
     fun applyPartyQueue(
         tracks: List<Track>,
@@ -1198,14 +1201,56 @@ class PlaybackManager @Inject constructor(
         }
         // Invalidate in-flight Continuous Play commits against the party queue (C2).
         continuousPlayEpoch++
-        val items = buildMediaItems(alignedTracks, alignedUrls)
+        val items = buildMediaItems(alignedTracks, alignedUrls).map { it.ensureEntryId() }
         val si = startIndex.coerceIn(0, items.lastIndex)
+        val newIds = alignedTracks.map { it.id }
+        val oldIds = dualQueue.getMerged().map { it.mediaId }
+        val insertAt = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleInsertIndex(oldIds, newIds)
+        val player = PlayerHolder.player
+        val seatTrackId = alignedTracks.getOrNull(si)?.id
+        val pos = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.seatPositionMs(
+            currentMediaId = player?.currentMediaItem?.mediaId,
+            seatTrackId = seatTrackId,
+            livePositionMs = player?.currentPosition,
+            sessionPositionMs = positionMs,
+        )
+
+        if (insertAt != null && oldIds.isNotEmpty()) {
+            val inserted = items[insertAt]
+            dualQueue.clearPriority()
+            dualQueue.setContextWithSource(items, "Web Jam", si)
+            val mergedAfter = dualQueue.getMerged()
+            val idsMatch = mergedAfter.map { it.mediaId } == newIds
+            if (idsMatch) {
+                if (PlayerHolder.isCasting) {
+                    val beforeEntryId = mergedAfter.getOrNull(insertAt + 1)?.queueEntryId()
+                        ?.takeIf { it > 0 }
+                    emitCastOrCommit { CastQueueAction.Add(inserted, beforeEntryId) }
+                    if (!playWhenReady) player?.pause()
+                    else if (playWhenReady && player?.isPlaying == false) player.play()
+                } else {
+                    player?.addMediaItem(insertAt, inserted)
+                    if (playWhenReady) {
+                        if (player?.isPlaying == false) player.play()
+                    } else {
+                        player?.pause()
+                    }
+                }
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-playback",
+                    "queueEdit action=applyPartyQueueIncremental insertAt=$insertAt " +
+                        "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
+                )
+                enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
+                return true
+            }
+            // Diff lied or Dual rebuild drifted — fall through to full replace.
+        }
+
         dualQueue.clearPriority()
         dualQueue.setContextWithSource(items, "Web Jam", si)
         val merged = dualQueue.getMerged()
-        val pos = positionMs.coerceAtLeast(0L)
         if (PlayerHolder.isCasting) {
-            // Full identity rewrite — ClearAndPlay once with seated position.
             playMergedQueue(merged, si, pos)
             emitClearAndPlayOrCommit(merged, si, pos)
             if (!playWhenReady) {
@@ -1214,9 +1259,25 @@ class PlaybackManager @Inject constructor(
         } else {
             queueManager.playAll(merged, si, pos, playWhenReady = playWhenReady)
         }
-        // Prefetch next-3 only window via existing coalesce (si in warm key).
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "queueEdit action=applyPartyQueueFull size=${merged.size} idx=$si pos=$pos " +
+                "sessionPos=$positionMs casting=${PlayerHolder.isCasting}",
+        )
         enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
         return true
+    }
+
+    /** Party SSE volume projection — local Exo / CastPlayer gain (0..1). */
+    fun setPartyVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        val player = PlayerHolder.player ?: return
+        if (kotlin.math.abs(player.volume - v) < 0.01f) return
+        player.volume = v
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "queueEdit action=setPartyVolume volume=$v casting=${PlayerHolder.isCasting}",
+        )
     }
 
     /**

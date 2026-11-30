@@ -109,8 +109,10 @@ export function queueOp(
 export function transportOp(
   sessionId: string,
   body: {
-    op: 'play' | 'pause' | 'skip' | 'previous' | 'seek'
+    op: 'play' | 'pause' | 'skip' | 'previous' | 'seek' | 'playEntry' | 'setVolume'
     positionMs?: number
+    entryId?: string
+    volume?: number
     expectedRevision: number
     clientTag?: string
   },

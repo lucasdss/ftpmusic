@@ -256,6 +256,20 @@ export default function App() {
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
             <ProgressBar store={store} durationSec={track?.duration} />
+            <VolumeControl
+              volume={session.transport.volume ?? 1}
+              disabled={!canPlay}
+              onChange={(volume) =>
+                withMutation(() =>
+                  transportOp(session.id, {
+                    op: 'setVolume',
+                    volume,
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                )
+              }
+            />
             {isDesktop && (
               <TransportBar
                 playing={session.transport.state === 'playing'}
@@ -365,6 +379,21 @@ export default function App() {
 
       {!isDesktop && session && (
         <div className="sticky-transport">
+          <VolumeControl
+            volume={session.transport.volume ?? 1}
+            disabled={!canPlay}
+            compact
+            onChange={(volume) =>
+              withMutation(() =>
+                transportOp(session.id, {
+                  op: 'setVolume',
+                  volume,
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              )
+            }
+          />
           <TransportBar
             playing={session.transport.state === 'playing'}
             canPlay={canPlay}
@@ -440,16 +469,67 @@ const TransportBar = memo(function TransportBar({
 }) {
   return (
     <div className="transport">
-      <button aria-label="Previous" disabled={!canNav} onClick={onPrev}>
+      <button aria-label="Previous track" title="Previous track" disabled={!canNav} onClick={onPrev}>
         ⏮
       </button>
-      <button className="primary" aria-label={playing ? 'Pause' : 'Play'} disabled={!canPlay} onClick={onToggle}>
+      <button
+        className="primary"
+        aria-label={playing ? 'Pause' : 'Play'}
+        title={playing ? 'Pause' : 'Play'}
+        disabled={!canPlay}
+        onClick={onToggle}
+      >
         {playing ? '⏸' : '▶'}
       </button>
-      <button aria-label="Next" disabled={!canNav} onClick={onNext}>
+      <button aria-label="Next track" title="Next track" disabled={!canNav} onClick={onNext}>
         ⏭
       </button>
     </div>
+  )
+})
+
+const VolumeControl = memo(function VolumeControl({
+  volume,
+  disabled,
+  onChange,
+  compact = false,
+}: {
+  volume: number
+  disabled: boolean
+  onChange: (volume: number) => void
+  compact?: boolean
+}) {
+  const [local, setLocal] = useState(volume)
+  const debounceRef = useRef<number | null>(null)
+  useEffect(() => {
+    setLocal(volume)
+  }, [volume])
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current)
+    }
+  }, [])
+  const pct = Math.round(local * 100)
+  return (
+    <label className={`volume ${compact ? 'compact' : ''}`}>
+      <span className="volume-label">Volume {pct}%</span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={pct}
+        disabled={disabled}
+        aria-label="Host speaker volume"
+        title="Adjust volume on the host phone / speaker"
+        onChange={(e) => {
+          const next = Number(e.target.value) / 100
+          setLocal(next)
+          if (debounceRef.current) window.clearTimeout(debounceRef.current)
+          debounceRef.current = window.setTimeout(() => onChange(next), 160)
+        }}
+      />
+    </label>
   )
 })
 
@@ -472,7 +552,7 @@ const QueueRow = memo(function QueueRow({
   onMove: (toIndex: number) => void
   onRemove: () => void
 }) {
-  const bandLabel = entry.band === 'PRIORITY' ? 'Next' : entry.band === 'LATE' ? 'Later' : ''
+  const bandLabel = entry.band === 'PRIORITY' ? 'Play next' : entry.band === 'LATE' ? 'Later' : ''
   return (
     <li className={active ? 'active' : ''}>
       <span className="idx">{index + 1}</span>
@@ -485,15 +565,31 @@ const QueueRow = memo(function QueueRow({
         </div>
       </div>
       {allowReorder && (
-        <div className="row-actions">
-          <button aria-label={`Move ${entry.title || 'track'} up`} disabled={busy || index === 0} onClick={() => onMove(index - 1)}>
-            ↑
+        <div className="row-actions labeled">
+          <button
+            aria-label={`Move ${entry.title || 'track'} up`}
+            title="Move earlier in the party queue"
+            disabled={busy || index === 0}
+            onClick={() => onMove(index - 1)}
+          >
+            Up
           </button>
-          <button aria-label={`Move ${entry.title || 'track'} down`} disabled={busy || isLast} onClick={() => onMove(index + 1)}>
-            ↓
+          <button
+            aria-label={`Move ${entry.title || 'track'} down`}
+            title="Move later in the party queue"
+            disabled={busy || isLast}
+            onClick={() => onMove(index + 1)}
+          >
+            Down
           </button>
-          <button aria-label={`Remove ${entry.title || 'track'}`} disabled={busy} onClick={onRemove}>
-            ×
+          <button
+            className="danger-action"
+            aria-label={`Remove ${entry.title || 'track'}`}
+            title="Remove from the party queue"
+            disabled={busy}
+            onClick={onRemove}
+          >
+            Remove
           </button>
         </div>
       )}
@@ -548,6 +644,10 @@ const SearchPane = memo(function SearchPane({
           aria-label="Search library"
         />
       </label>
+      <p className="action-legend muted">
+        <strong>Queue</strong> appends at the end · <strong>Play next</strong> inserts after the current song
+        (neither interrupts what’s playing).
+      </p>
       {loading && <p className="muted">Searching…</p>}
       {err && <p className="error">{err}</p>}
 
@@ -629,12 +729,23 @@ function SongRow({
         <div className="t">{song.title}</div>
         <div className="a">{song.artist}</div>
       </div>
-      <div className="row-actions">
-        <button aria-label={`Add ${song.title}`} disabled={busy} onClick={() => onAdd(song.id, 'CONTEXT')}>
-          +
+      <div className="row-actions labeled">
+        <button
+          aria-label={`Queue ${song.title} at end`}
+          title="Append to the end of the party queue — does not interrupt the current song"
+          disabled={busy}
+          onClick={() => onAdd(song.id, 'CONTEXT')}
+        >
+          Queue
         </button>
-        <button aria-label={`Play next ${song.title}`} disabled={busy} onClick={() => onAdd(song.id, 'PRIORITY')}>
-          ▷|
+        <button
+          className="accent-action"
+          aria-label={`Play ${song.title} next`}
+          title="Insert after the current song — plays next without stopping now"
+          disabled={busy}
+          onClick={() => onAdd(song.id, 'PRIORITY')}
+        >
+          Play next
         </button>
       </div>
     </li>

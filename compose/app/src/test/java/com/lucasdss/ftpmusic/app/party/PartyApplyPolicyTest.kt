@@ -75,4 +75,40 @@ class PartyApplyPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun sameEntryQueueOnly_skipsTransportSeek() {
+        assertFalse(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = false,
+                sameTransportEntry = true,
+                skipQueueRebuild = false,
+                localIndex = 2,
+                intentStartIndex = 2,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 90_000L,
+                intentPositionMs = 12_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun transportChange_stillAppliesAfterQueue() {
+        assertTrue(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = true,
+                sameTransportEntry = false,
+                skipQueueRebuild = false,
+                localIndex = 2,
+                intentStartIndex = 3,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 0L,
+                intentPositionMs = 0L,
+            ),
+        )
+    }
 }

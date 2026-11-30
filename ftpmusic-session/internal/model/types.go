@@ -62,7 +62,9 @@ type Transport struct {
 	TrackID    string         `json:"trackId,omitempty"`
 	EntryID    string         `json:"entryId,omitempty"`
 	PositionMs int64          `json:"positionMs,omitempty"`
-	UpdatedAt  time.Time      `json:"updatedAt"`
+	// Volume is host playback gain 0..1 (SPA / setVolume). Nil means unset (treat as 1).
+	Volume    *float64  `json:"volume,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // PlaybackNode is the registered Android device lease.
@@ -136,11 +138,12 @@ type QueueOp struct {
 
 // TransportOp is a transport intent mutation.
 type TransportOp struct {
-	Op               string `json:"op"`
-	EntryID          string `json:"entryId"`
-	PositionMs       *int64 `json:"positionMs"`
-	ExpectedRevision int64  `json:"expectedRevision"`
-	ClientTag        string `json:"clientTag"`
+	Op               string   `json:"op"`
+	EntryID          string   `json:"entryId"`
+	PositionMs       *int64   `json:"positionMs"`
+	Volume           *float64 `json:"volume"`
+	ExpectedRevision int64    `json:"expectedRevision"`
+	ClientTag        string   `json:"clientTag"`
 }
 
 // PermissionsPatch updates guest permissions.

@@ -34,6 +34,8 @@ export interface Transport {
   trackId?: string
   entryId?: string
   positionMs?: number
+  /** Host playback gain 0..1 when set via setVolume. */
+  volume?: number
   updatedAt: string
 }
 

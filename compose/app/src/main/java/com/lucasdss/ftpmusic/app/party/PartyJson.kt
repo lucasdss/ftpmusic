@@ -51,6 +51,11 @@ internal object PartyJson {
                 trackId = t.optString("trackId"),
                 entryId = t.optString("entryId"),
                 positionMs = t.optLong("positionMs"),
+                volume = if (t.has("volume") && !t.isNull("volume")) {
+                    t.optDouble("volume").toFloat().coerceIn(0f, 1f)
+                } else {
+                    null
+                },
             ),
             spaUrl = o.optString("spaUrl", ""),
         )

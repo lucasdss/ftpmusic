@@ -34,7 +34,7 @@ input {
   min-height: 100dvh;
   max-width: 960px;
   margin: 0 auto;
-  padding: 16px 16px calc(140px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(200px + env(safe-area-inset-bottom));
 }
 
 .shell.desktop {
@@ -272,6 +272,64 @@ button.primary,
   min-height: 48px;
 }
 
+.row-actions.labeled {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 52%;
+}
+
+.row-actions.labeled button {
+  min-width: auto;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.row-actions .accent-action {
+  background: color-mix(in srgb, var(--accent) 28%, var(--panel));
+  color: var(--fg);
+}
+
+.row-actions .danger-action {
+  color: var(--danger);
+}
+
+.action-legend {
+  font-size: 0.82rem;
+  margin: 0 0 12px;
+  line-height: 1.35;
+}
+
+.action-legend strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.volume {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 4px;
+  width: min(360px, 100%);
+}
+
+.volume.compact {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 0 8px;
+}
+
+.volume-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.volume input[type='range'] {
+  width: 100%;
+  min-height: 32px;
+  accent-color: var(--accent);
+}
+
 .row-btn {
   width: 100%;
   display: flex;
@@ -317,7 +375,8 @@ button.primary,
   right: 0;
   bottom: calc(56px + env(safe-area-inset-bottom));
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   padding: 8px 12px;
   background: linear-gradient(180deg, transparent, rgba(11, 11, 15, 0.92) 30%);
   z-index: 15;

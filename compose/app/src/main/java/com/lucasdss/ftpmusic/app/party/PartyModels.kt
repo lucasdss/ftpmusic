@@ -25,6 +25,8 @@ data class PartyTransport(
     val trackId: String = "",
     val entryId: String = "",
     val positionMs: Long = 0L,
+    /** Host playback gain 0..1 when set by SPA/host setVolume CAS. */
+    val volume: Float? = null,
 )
 
 data class PartyHealth(

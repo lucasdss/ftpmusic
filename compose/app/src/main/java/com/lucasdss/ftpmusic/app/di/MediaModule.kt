@@ -73,6 +73,7 @@ object MediaModule {
         offlineModeManager: com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager,
         playbackManager: com.lucasdss.ftpmusic.app.playback.PlaybackManager,
         storage: SecureStorage,
+        partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander,
     ): MediaSessionCallback = MediaSessionCallback(
         trackDao = trackDao,
         metadataDao = metadataDao,
@@ -95,6 +96,7 @@ object MediaModule {
         ignoreRemoteStop = {
             com.lucasdss.ftpmusic.app.playback.BtResumeStorage.ignoreRemoteStop(storage)
         },
+        partyHostCommander = partyHostCommander,
     )
 
     @Provides

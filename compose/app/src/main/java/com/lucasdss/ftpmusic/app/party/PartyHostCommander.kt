@@ -29,6 +29,8 @@ class PartyHostCommander @Inject constructor(
     fun seek(positionMs: Long) = enqueueTransport("seek", positionMs = positionMs)
     fun playEntry(entryId: String, positionMs: Long = 0L) =
         enqueueTransport("playEntry", positionMs = positionMs, entryId = entryId)
+    fun setVolume(volume: Float) =
+        enqueueTransport("setVolume", volume = volume.coerceIn(0f, 1f))
 
     fun queueAdd(trackId: String, band: String = "CONTEXT") {
         if (!isPartyActive()) return
@@ -103,10 +105,11 @@ class PartyHostCommander @Inject constructor(
         op: String,
         positionMs: Long? = null,
         entryId: String? = null,
+        volume: Float? = null,
     ) {
         if (!isPartyActive()) return
         scope.launch {
-            casTransport { rev, sid, token ->
+            val ok = casTransport { rev, sid, token ->
                 api.transportOp(
                     sessionId = sid,
                     memberToken = token,
@@ -114,14 +117,21 @@ class PartyHostCommander @Inject constructor(
                     expectedRevision = rev,
                     positionMs = positionMs,
                     entryId = entryId,
+                    volume = volume,
                     clientTag = "android-host",
+                )
+            }
+            if (!ok) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-party",
+                    "cas fail op=$op",
                 )
             }
         }
     }
 
     /**
-     * Blocking CAS with one 409 retry. Returns true on Ok.
+     * Blocking CAS with up to [CAS_ATTEMPTS] tries on 409. Returns true on Ok.
      * Updates mirror on Ok/Conflict.
      */
     suspend fun casTransport(
@@ -141,24 +151,43 @@ class PartyHostCommander @Inject constructor(
     ): Boolean {
         val c = mirror.credsOrNull() ?: run {
             Log.w(TAG, "CAS skipped: no creds")
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-party",
+                "cas skipped no-creds",
+            )
             return false
         }
         var rev = mirror.revision()
-        repeat(2) { attempt ->
+        repeat(CAS_ATTEMPTS) { attempt ->
             when (val result = block(rev, c.sessionId, c.memberToken)) {
                 is PartyCasResult.Ok -> {
                     mirror.updateSession(result.session)
+                    if (attempt > 0) {
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                            "ftpmusic-party",
+                            "cas ok afterConflict attempt=${attempt + 1} rev=${result.session.revision}",
+                        )
+                    }
                     return true
                 }
                 is PartyCasResult.Conflict -> {
                     mirror.updateSession(result.session)
                     rev = result.session.revision
-                    if (attempt == 0) return@repeat
-                    Log.w(TAG, "CAS conflict after retry")
-                    return false
+                    if (attempt == CAS_ATTEMPTS - 1) {
+                        Log.w(TAG, "CAS conflict after $CAS_ATTEMPTS attempts")
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                            "ftpmusic-party",
+                            "cas conflict exhausted attempts=$CAS_ATTEMPTS rev=$rev",
+                        )
+                        return false
+                    }
                 }
                 is PartyCasResult.Err -> {
                     Log.w(TAG, "CAS error: ${result.message}")
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "cas err msg=${result.message}",
+                    )
                     return false
                 }
             }
@@ -168,5 +197,6 @@ class PartyHostCommander @Inject constructor(
 
     companion object {
         private const val TAG = "PartyHostCommander"
+        internal const val CAS_ATTEMPTS = 5
     }
 }

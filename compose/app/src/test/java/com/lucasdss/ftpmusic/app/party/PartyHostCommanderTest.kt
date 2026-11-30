@@ -18,7 +18,7 @@ class PartyHostCommanderTest {
     )
 
     @Test
-    fun casTransport_retriesOnceOnConflict() = runTest {
+    fun casTransport_retriesOnConflictUntilOk() = runTest {
         val api = mockk<PartyApiClient>()
         val mirror = PartySessionMirror()
         mirror.setCreds("s1", "token")
@@ -27,19 +27,23 @@ class PartyHostCommanderTest {
         val commander = PartyHostCommander(api, mirror, fence)
 
         every {
-            api.transportOp("s1", "token", "skip", 1, any(), any(), any())
+            api.transportOp("s1", "token", "skip", 1, any(), any(), any(), any())
         } returns PartyCasResult.Conflict(session(2))
         every {
-            api.transportOp("s1", "token", "skip", 2, any(), any(), any())
-        } returns PartyCasResult.Ok(session(3))
+            api.transportOp("s1", "token", "skip", 2, any(), any(), any(), any())
+        } returns PartyCasResult.Conflict(session(3))
+        every {
+            api.transportOp("s1", "token", "skip", 3, any(), any(), any(), any())
+        } returns PartyCasResult.Ok(session(4))
 
         val ok = commander.casTransport { rev, sid, token ->
             api.transportOp(sid, token, "skip", rev)
         }
         assertTrue(ok)
-        assertEqualsLike(3, mirror.revision())
-        verify(exactly = 1) { api.transportOp("s1", "token", "skip", 1, any(), any(), any()) }
-        verify(exactly = 1) { api.transportOp("s1", "token", "skip", 2, any(), any(), any()) }
+        assertEqualsLike(4, mirror.revision())
+        verify(exactly = 1) { api.transportOp("s1", "token", "skip", 1, any(), any(), any(), any()) }
+        verify(exactly = 1) { api.transportOp("s1", "token", "skip", 2, any(), any(), any(), any()) }
+        verify(exactly = 1) { api.transportOp("s1", "token", "skip", 3, any(), any(), any(), any()) }
     }
 
     @Test

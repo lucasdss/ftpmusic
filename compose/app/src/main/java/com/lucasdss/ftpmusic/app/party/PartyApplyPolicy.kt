@@ -31,4 +31,37 @@ object PartyApplyPolicy {
         if (localPositionMs == null) return true
         return kotlin.math.abs(localPositionMs - intentPositionMs) > seekThresholdMs
     }
+
+    /**
+     * Queue-only same-entry deltas must not re-seek from stale session positionMs
+     * (heartbeat projection is not applied on Android). Transport apply only when
+     * transport identity/state actually changed, or Dual already matched (skip rebuild).
+     */
+    fun shouldApplyTransport(
+        queueChanged: Boolean,
+        transportChanged: Boolean,
+        sameTransportEntry: Boolean,
+        skipQueueRebuild: Boolean,
+        localIndex: Int,
+        intentStartIndex: Int,
+        localPlaying: Boolean?,
+        intentPlaying: Boolean,
+        localPositionMs: Long?,
+        intentPositionMs: Long,
+    ): Boolean {
+        if (skipQueueRebuild) {
+            return shouldApplyTransportAfterSkip(
+                localIndex = localIndex,
+                intentStartIndex = intentStartIndex,
+                localPlaying = localPlaying,
+                intentPlaying = intentPlaying,
+                localPositionMs = localPositionMs,
+                intentPositionMs = intentPositionMs,
+            )
+        }
+        if (queueChanged && sameTransportEntry && !transportChanged) {
+            return false
+        }
+        return transportChanged || queueChanged
+    }
 }

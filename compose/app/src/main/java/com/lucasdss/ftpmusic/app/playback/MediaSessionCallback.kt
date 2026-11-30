@@ -93,6 +93,7 @@ class MediaSessionCallback(
     private val secureStorage: SecureStorage? = null,
     /** ADR-0154: when true, remap remote Stop → Pause (Symfonium-class). */
     private val ignoreRemoteStop: () -> Boolean = { false },
+    private val partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
@@ -218,6 +219,20 @@ class MediaSessionCallback(
                     "ftpmusic-playback",
                     "transport action=$action fromIdx=$fromIdx via=media_button",
                 )
+                // Party: route through CAS so Exo does not desync from session SoT.
+                val commander = partyHostCommander
+                if (commander != null && commander.isPartyActive()) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            commander.skip()
+                            return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            commander.previous()
+                            return true
+                        }
+                    }
+                }
             }
         }
         return super.onMediaButtonEvent(session, controllerInfo, intent)

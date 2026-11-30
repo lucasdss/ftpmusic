@@ -192,6 +192,7 @@ class PartyApiClient @Inject constructor(
         expectedRevision: Long,
         positionMs: Long? = null,
         entryId: String? = null,
+        volume: Float? = null,
         clientTag: String? = null,
     ): PartyCasResult {
         val body = JSONObject()
@@ -200,6 +201,7 @@ class PartyApiClient @Inject constructor(
             .apply {
                 if (positionMs != null) put("positionMs", positionMs)
                 if (!entryId.isNullOrBlank()) put("entryId", entryId)
+                if (volume != null) put("volume", volume.toDouble())
                 if (!clientTag.isNullOrBlank()) put("clientTag", clientTag)
             }
             .toString()

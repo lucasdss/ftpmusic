@@ -197,4 +197,79 @@ class PartyPlaybackApplyTest {
         assertEquals(12_000L, clear.startPositionMs)
         verify { mockPlayer.pause() }
     }
+
+    @Test
+    fun applyPartyQueue_incrementalAppend_usesAddMediaItemNotSetMediaItems() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b")),
+                listOf(url("a"), url("b")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 55_000L
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.isPlaying } returns true
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 55_000L
+        every { mockPlayer.isPlaying } returns true
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 12_000L, // stale session pos — must not setMediaItems rewind
+                playWhenReady = true,
+            )
+        }
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(atLeast = 1) { mockPlayer.addMediaItem(any<Int>(), any()) }
+        assertEquals(3, m.dualQueueSize)
+    }
+
+    @Test
+    fun applyPartyQueue_fullReplace_prefersLivePosition() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b")),
+                listOf(url("a"), url("b")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 77_000L
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 77_000L
+        // Reorder forces full replace
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("b"), track("a")),
+                listOf(url("b"), url("a")),
+                startIndex = 1,
+                positionMs = 5_000L,
+                playWhenReady = true,
+            )
+        }
+        verify {
+            mockPlayer.setMediaItems(any(), 1, 77_000L)
+        }
+    }
 }

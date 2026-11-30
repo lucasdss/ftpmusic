@@ -43,4 +43,9 @@ object PartyQueueApplier {
             prev.transport.entryId != next.transport.entryId ||
             prev.transport.trackId != next.transport.trackId
     }
+
+    fun volumeChanged(prev: PartySessionDocument?, next: PartySessionDocument): Boolean {
+        if (prev == null) return next.transport.volume != null
+        return prev.transport.volume != next.transport.volume
+    }
 }

@@ -403,7 +403,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if member.Role != RoleHost {
 			switch op.Op {
-			case "play", "pause", "seek", "playEntry":
+			case "play", "pause", "seek", "playEntry", "setVolume":
 				if !cur.Permissions.GuestsCanControlPlayback {
 					return cur, nil, ErrForbidden
 				}
@@ -466,6 +466,19 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 				return cur, nil, fmt.Errorf("positionMs required")
 			}
 			cur.Transport.PositionMs = *op.PositionMs
+			cur.Transport.UpdatedAt = now
+		case "setVolume":
+			if op.Volume == nil {
+				return cur, nil, fmt.Errorf("volume required")
+			}
+			v := *op.Volume
+			if v < 0 {
+				v = 0
+			}
+			if v > 1 {
+				v = 1
+			}
+			cur.Transport.Volume = &v
 			cur.Transport.UpdatedAt = now
 		default:
 			return cur, nil, fmt.Errorf("unknown op")

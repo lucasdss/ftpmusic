@@ -140,7 +140,8 @@ class PartyPlaybackNode @Inject constructor(
         val intent = PartyQueueApplier.toIntent(session)
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
         val transportChanged = PartyQueueApplier.transportChanged(prev, session)
-        if (!queueChanged && !transportChanged) return
+        val volumeChanged = PartyQueueApplier.volumeChanged(prev, session)
+        if (!queueChanged && !transportChanged && !volumeChanged) return
 
         withContext(Dispatchers.Main) {
             fence.runAsNode {
@@ -154,24 +155,28 @@ class PartyPlaybackNode @Inject constructor(
                     applyQueue(intent, session)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
-                val needTransport = if (skipQueueRebuild) {
-                    val player = PlayerHolder.player
-                    PartyApplyPolicy.shouldApplyTransportAfterSkip(
-                        localIndex = playbackManager.currentQueueIndex(),
-                        intentStartIndex = intent.startIndex,
-                        localPlaying = player?.isPlaying,
-                        intentPlaying = intent.playing,
-                        localPositionMs = player?.currentPosition,
-                        intentPositionMs = intent.positionMs,
-                    )
-                } else {
-                    transportChanged || queueChanged
-                }
+                val player = PlayerHolder.player
+                val sameEntry = prev?.transport?.entryId == session.transport.entryId
+                val needTransport = PartyApplyPolicy.shouldApplyTransport(
+                    queueChanged = queueChanged,
+                    transportChanged = transportChanged,
+                    sameTransportEntry = sameEntry,
+                    skipQueueRebuild = skipQueueRebuild,
+                    localIndex = playbackManager.currentQueueIndex(),
+                    intentStartIndex = intent.startIndex,
+                    localPlaying = player?.isPlaying,
+                    intentPlaying = intent.playing,
+                    localPositionMs = player?.currentPosition,
+                    intentPositionMs = intent.positionMs,
+                )
                 if (needTransport) {
                     applyTransport(intent)
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
                     }
+                }
+                if (volumeChanged) {
+                    session.transport.volume?.let { playbackManager.setPartyVolume(it) }
                 }
             }
         }
