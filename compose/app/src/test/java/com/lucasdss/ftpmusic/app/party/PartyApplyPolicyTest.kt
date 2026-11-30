@@ -111,4 +111,38 @@ class PartyApplyPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun rejectEarlierIndex_whenEntryUnchanged() {
+        assertTrue(
+            PartyApplyPolicy.shouldRejectEarlierIndex(
+                localIndex = 3,
+                intentStartIndex = 1,
+                transportEntryChanged = false,
+            ),
+        )
+        assertEquals(
+            3,
+            PartyApplyPolicy.effectiveStartIndex(3, 1, transportEntryChanged = false),
+        )
+    }
+
+    @Test
+    fun allowEarlierIndex_whenUserPreviousOrPlayEntry() {
+        assertFalse(
+            PartyApplyPolicy.shouldRejectEarlierIndex(
+                localIndex = 3,
+                intentStartIndex = 1,
+                transportEntryChanged = true,
+            ),
+        )
+        assertEquals(
+            1,
+            PartyApplyPolicy.effectiveStartIndex(3, 1, transportEntryChanged = true),
+        )
+    }
+
+    private fun assertEquals(expected: Int, actual: Int) {
+        org.junit.Assert.assertEquals(expected, actual)
+    }
 }

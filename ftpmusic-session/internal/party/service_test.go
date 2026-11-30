@@ -286,3 +286,38 @@ func TestPlayEntrySeatsTransport(t *testing.T) {
 		t.Fatalf("expected forbidden, got %v", err)
 	}
 }
+
+func TestApplyQueueSameEntryStampsHeartbeatPosition(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions:  Permissions{GuestsCanReorder: true},
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: now},
+		Queue: []QueueEntry{
+			{EntryID: "e1", TrackID: "t1"},
+			{EntryID: "e2", TrackID: "t2"},
+			{EntryID: "e3", TrackID: "t3"},
+		},
+		Transport: Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 100, UpdatedAt: now},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	pos := int64(12_345)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{PositionMs: &pos, TransportState: TransportPlaying}); err != nil {
+		t.Fatal(err)
+	}
+	to := 2
+	next, err := svc.ApplyQueue(ctx, "s1", host, QueueOp{
+		Op: "move", EntryID: "e3", ToIndex: &to, ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Transport.EntryID != "e1" {
+		t.Fatalf("entry changed: %+v", next.Transport)
+	}
+	if next.Transport.PositionMs != 12_345 {
+		t.Fatalf("expected stamped heartbeat position, got %d", next.Transport.PositionMs)
+	}
+}

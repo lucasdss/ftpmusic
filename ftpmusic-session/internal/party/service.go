@@ -301,7 +301,9 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 		op.Duration = song.Duration
 	}
 
+	var beforeEntryID string
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
+		beforeEntryID = cur.Transport.EntryID
 		switch op.Op {
 		case "add":
 			band := op.Band
@@ -362,7 +364,7 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 			return cur, changes, nil
 		case "move":
 			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
-				return cur, nil, ErrForbidden
+				return cur, nil, fmt.Errorf("toIndex required")
 			}
 			if op.ToIndex == nil {
 				return cur, nil, fmt.Errorf("toIndex required")
@@ -393,6 +395,14 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 		return SessionDocument{}, err
 	}
 	if applied && len(changes) > 0 {
+		// Same-entry queue edits: stamp position from latest heartbeat projection so
+		// delta Session does not rebroadcast a stale playhead to the SPA/phone.
+		if next.Transport.EntryID != "" && next.Transport.EntryID == beforeEntryID {
+			if fresh, _, gerr := s.Store.GetSession(ctx, sessionID); gerr == nil &&
+				fresh.Transport.EntryID == next.Transport.EntryID {
+				next.Transport.PositionMs = fresh.Transport.PositionMs
+			}
+		}
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
 	}
 	return next, nil

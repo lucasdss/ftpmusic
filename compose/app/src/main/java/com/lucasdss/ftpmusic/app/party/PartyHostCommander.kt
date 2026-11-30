@@ -1,6 +1,8 @@
 package com.lucasdss.ftpmusic.app.party
 
+import android.os.SystemClock
 import android.util.Log
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +21,8 @@ class PartyHostCommander @Inject constructor(
     private val fence: PartyActiveFence,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var lastAutoAdvanceAtMs: Long = 0L
+    @Volatile private var lastAutoAdvanceEntryId: String? = null
 
     fun isPartyActive(): Boolean = fence.isActive()
 
@@ -31,6 +35,38 @@ class PartyHostCommander @Inject constructor(
         enqueueTransport("playEntry", positionMs = positionMs, entryId = entryId)
     fun setVolume(volume: Float) =
         enqueueTransport("setVolume", volume = volume.coerceIn(0f, 1f))
+
+    /**
+     * Natural Exo AUTO advance while party is live: CAS session forward so later
+     * queue deltas cannot yank the player back to the finished entry.
+     */
+    fun onLocalAutoAdvance(dualTrackIds: List<String>, index: Int, transitionReason: Int) {
+        val session = mirror.sessionOrNull()
+        val newEntryId = mirror.entryIdAtDualIndex(dualTrackIds, index)
+        if (!PartyAutoAdvance.shouldCasSync(
+                partyActive = isPartyActive(),
+                nodeApplying = fence.isApplying(),
+                transitionReason = transitionReason,
+                sessionEntryId = session?.transport?.entryId,
+                newEntryId = newEntryId,
+            )
+        ) {
+            return
+        }
+        val entryId = newEntryId ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (entryId == lastAutoAdvanceEntryId && now - lastAutoAdvanceAtMs < AUTO_ADVANCE_DEBOUNCE_MS) {
+            return
+        }
+        lastAutoAdvanceEntryId = entryId
+        lastAutoAdvanceAtMs = now
+        PlayerHolder.lastTransportAction = "PARTY_AUTO_ADVANCE"
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "autoAdvance cas playEntry=$entryId idx=$index",
+        )
+        playEntry(entryId, positionMs = 0L)
+    }
 
     fun queueAdd(trackId: String, band: String = "CONTEXT") {
         if (!isPartyActive()) return
@@ -198,5 +234,6 @@ class PartyHostCommander @Inject constructor(
     companion object {
         private const val TAG = "PartyHostCommander"
         internal const val CAS_ATTEMPTS = 5
+        private const val AUTO_ADVANCE_DEBOUNCE_MS = 300L
     }
 }

@@ -1247,6 +1247,13 @@ class MediaService : MediaLibraryService() {
                     "ftpmusic-playback",
                     "transition id=${mediaItem.mediaId} reason=$reason idx=$logIdx count=$logCount",
                 )
+                // Party Class C: natural AUTO must CAS-advance session entryId so a
+                // later queue delta cannot JumpTo the finished track.
+                if (partyHostCommander.isPartyActive()) {
+                    val dualIds = playbackManager.currentQueueMediaIdList()
+                    val idx = (player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: logIdx) ?: 0
+                    partyHostCommander.onLocalAutoAdvance(dualIds, idx, reason)
+                }
                 val uriId = mediaItem.localConfiguration?.uri?.toString()?.let { streamUrlTrackId(it) }
                 if (uriId != null && uriId != mediaItem.mediaId) {
                     com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(

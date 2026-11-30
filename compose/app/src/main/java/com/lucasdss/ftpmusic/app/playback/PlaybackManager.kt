@@ -1222,6 +1222,7 @@ class PlaybackManager @Inject constructor(
             val mergedAfter = dualQueue.getMerged()
             val idsMatch = mergedAfter.map { it.mediaId } == newIds
             if (idsMatch) {
+                PlayerHolder.lastTransportAction = "PARTY_QUEUE"
                 if (PlayerHolder.isCasting) {
                     val beforeEntryId = mergedAfter.getOrNull(insertAt + 1)?.queueEntryId()
                         ?.takeIf { it > 0 }
@@ -1247,6 +1248,7 @@ class PlaybackManager @Inject constructor(
             // Diff lied or Dual rebuild drifted — fall through to full replace.
         }
 
+        PlayerHolder.lastTransportAction = "PARTY_QUEUE"
         dualQueue.clearPriority()
         dualQueue.setContextWithSource(items, "Web Jam", si)
         val merged = dualQueue.getMerged()
@@ -1289,6 +1291,7 @@ class PlaybackManager @Inject constructor(
         val si = index.coerceIn(0, merged.lastIndex)
         val current = currentCanonicalIndex()
         if (si != current) {
+            PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
             playQueueItem(si, playWhenReady = playing)
         }
         val player = PlayerHolder.player
@@ -1300,6 +1303,7 @@ class PlaybackManager @Inject constructor(
             }
             // Allow seek-to-0 (SPA skip zeros position); still ignore tiny deltas.
             if (positionMs >= 0 && kotlin.math.abs(player.currentPosition - positionMs) > 2_000) {
+                PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
                 player.seekTo(positionMs)
             }
         }

@@ -64,4 +64,30 @@ object PartyApplyPolicy {
         }
         return transportChanged || queueChanged
     }
+
+    /**
+     * Reject seating at an earlier index when the delta did not change transport
+     * entry (stale session after local AUTO). User previous/playEntry always
+     * changes entryId, so those remain allowed.
+     */
+    fun shouldRejectEarlierIndex(
+        localIndex: Int,
+        intentStartIndex: Int,
+        transportEntryChanged: Boolean,
+    ): Boolean =
+        intentStartIndex < localIndex && !transportEntryChanged
+
+    /**
+     * Seat index for queue/transport apply — clamp to local when rejecting regress.
+     */
+    fun effectiveStartIndex(
+        localIndex: Int,
+        intentStartIndex: Int,
+        transportEntryChanged: Boolean,
+    ): Int =
+        if (shouldRejectEarlierIndex(localIndex, intentStartIndex, transportEntryChanged)) {
+            localIndex
+        } else {
+            intentStartIndex
+        }
 }

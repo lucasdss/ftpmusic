@@ -44,7 +44,8 @@ export default function App() {
   const [pinRequired, setPinRequired] = useState(false)
   const [sessionId, setSessionId] = useState('')
   const [tab, setTab] = useState<Tab>('now')
-  const [busy, setBusy] = useState(false)
+  const [queueBusy, setQueueBusy] = useState(false)
+  const [transportBusy, setTransportBusy] = useState(false)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | null>(null)
   const structRef = useRef(structuralKey(store.getState()))
@@ -132,8 +133,12 @@ export default function App() {
     }
   }
 
-  const withMutation = async (fn: () => Promise<unknown>) => {
+  const withMutation = async (
+    fn: () => Promise<unknown>,
+    scope: 'queue' | 'transport' = 'queue',
+  ) => {
     if (!state.session) return
+    const setBusy = scope === 'transport' ? setTransportBusy : setQueueBusy
     setBusy(true)
     try {
       const next = (await fn()) as { revision?: number } | undefined
@@ -158,7 +163,8 @@ export default function App() {
   const track = currentTrack(session)
   // Prefer store nodeOnline (updated by projection) so stale lastSeen in React state is OK.
   const nodeOffline = !session?.playbackNode || state.nodeOnline === false
-  const transportOk = !busy && !nodeOffline
+  // Queue mutations must not freeze play/skip (hang-free SPA).
+  const transportOk = !transportBusy && !nodeOffline
   const canPlay = transportOk && canControl(session, isHostUser)
   const canNav = transportOk && canSkip(session, isHostUser)
 
@@ -222,13 +228,13 @@ export default function App() {
           <button
             className="icon-btn"
             aria-label="End party"
-            disabled={busy}
+            disabled={queueBusy || transportBusy}
             onClick={() =>
               withMutation(async () => {
                 await endSession(session.id)
                 store.disconnect()
                 return undefined
-              })
+              }, 'transport')
             }
           >
             ×
@@ -260,13 +266,15 @@ export default function App() {
               volume={session.transport.volume ?? 1}
               disabled={!canPlay}
               onChange={(volume) =>
-                withMutation(() =>
-                  transportOp(session.id, {
-                    op: 'setVolume',
-                    volume,
-                    expectedRevision: session.revision,
-                    clientTag: clientTag(),
-                  }),
+                withMutation(
+                  () =>
+                    transportOp(session.id, {
+                      op: 'setVolume',
+                      volume,
+                      expectedRevision: session.revision,
+                      clientTag: clientTag(),
+                    }),
+                  'transport',
                 )
               }
             />
@@ -276,30 +284,36 @@ export default function App() {
                 canPlay={canPlay}
                 canNav={canNav}
                 onPrev={() =>
-                  withMutation(() =>
-                    transportOp(session.id, {
-                      op: 'previous',
-                      expectedRevision: session.revision,
-                      clientTag: clientTag(),
-                    }),
+                  withMutation(
+                    () =>
+                      transportOp(session.id, {
+                        op: 'previous',
+                        expectedRevision: session.revision,
+                        clientTag: clientTag(),
+                      }),
+                    'transport',
                   )
                 }
                 onToggle={() =>
-                  withMutation(() =>
-                    transportOp(session.id, {
-                      op: session.transport.state === 'playing' ? 'pause' : 'play',
-                      expectedRevision: session.revision,
-                      clientTag: clientTag(),
-                    }),
+                  withMutation(
+                    () =>
+                      transportOp(session.id, {
+                        op: session.transport.state === 'playing' ? 'pause' : 'play',
+                        expectedRevision: session.revision,
+                        clientTag: clientTag(),
+                      }),
+                    'transport',
                   )
                 }
                 onNext={() =>
-                  withMutation(() =>
-                    transportOp(session.id, {
-                      op: 'skip',
-                      expectedRevision: session.revision,
-                      clientTag: clientTag(),
-                    }),
+                  withMutation(
+                    () =>
+                      transportOp(session.id, {
+                        op: 'skip',
+                        expectedRevision: session.revision,
+                        clientTag: clientTag(),
+                      }),
+                    'transport',
                   )
                 }
               />
@@ -328,7 +342,7 @@ export default function App() {
                     index={i}
                     active={q.entryId === session.transport.entryId}
                     canReorder={canReorder(session, isHostUser)}
-                    busy={busy}
+                    busy={queueBusy}
                     isLast={i === session.queue.length - 1}
                     onMove={(toIndex) =>
                       withMutation(() =>
@@ -361,7 +375,7 @@ export default function App() {
         {showSearch && session && (
           <SearchPane
             sessionId={session.id}
-            busy={busy}
+            busy={queueBusy}
             onAdd={(trackId, band) =>
               withMutation(() =>
                 queueOp(session.id, {
@@ -384,13 +398,15 @@ export default function App() {
             disabled={!canPlay}
             compact
             onChange={(volume) =>
-              withMutation(() =>
-                transportOp(session.id, {
-                  op: 'setVolume',
-                  volume,
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                }),
+              withMutation(
+                () =>
+                  transportOp(session.id, {
+                    op: 'setVolume',
+                    volume,
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                'transport',
               )
             }
           />
@@ -399,30 +415,36 @@ export default function App() {
             canPlay={canPlay}
             canNav={canNav}
             onPrev={() =>
-              withMutation(() =>
-                transportOp(session.id, {
-                  op: 'previous',
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                }),
+              withMutation(
+                () =>
+                  transportOp(session.id, {
+                    op: 'previous',
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                'transport',
               )
             }
             onToggle={() =>
-              withMutation(() =>
-                transportOp(session.id, {
-                  op: session.transport.state === 'playing' ? 'pause' : 'play',
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                }),
+              withMutation(
+                () =>
+                  transportOp(session.id, {
+                    op: session.transport.state === 'playing' ? 'pause' : 'play',
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                'transport',
               )
             }
             onNext={() =>
-              withMutation(() =>
-                transportOp(session.id, {
-                  op: 'skip',
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                }),
+              withMutation(
+                () =>
+                  transportOp(session.id, {
+                    op: 'skip',
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                'transport',
               )
             }
           />

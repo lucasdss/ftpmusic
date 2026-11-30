@@ -28,7 +28,8 @@ import okhttp3.Request
  * Android playback-node: SSE subscriber + Dual/player projector + heartbeat.
  *
  * Perf: queue identity changes rebuild Dual once; transport (skip/pause) uses
- * JumpTo/seek only. Heartbeat is 15s with edge sends on transport changes.
+ * JumpTo/seek only. Heartbeat is ~1s while playing (SPA progress) and 15s paused,
+ * with edge sends on transport changes.
  */
 @Singleton
 class PartyPlaybackNode @Inject constructor(
@@ -146,13 +147,32 @@ class PartyPlaybackNode @Inject constructor(
         withContext(Dispatchers.Main) {
             fence.runAsNode {
                 val dualIds = playbackManager.currentQueueMediaIdList()
+                val localIndex = playbackManager.currentQueueIndex()
+                val entryChanged = prev?.transport?.entryId != session.transport.entryId
+                val startIndex = PartyApplyPolicy.effectiveStartIndex(
+                    localIndex = localIndex,
+                    intentStartIndex = intent.startIndex,
+                    transportEntryChanged = entryChanged,
+                )
+                if (startIndex != intent.startIndex) {
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "guard skipRegress local=$localIndex intent=${intent.startIndex} " +
+                            "entryChanged=$entryChanged",
+                    )
+                }
+                val seated = if (startIndex == intent.startIndex) {
+                    intent
+                } else {
+                    intent.copy(startIndex = startIndex)
+                }
                 val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
                     queueChanged = queueChanged,
                     dualTrackIds = dualIds,
-                    sessionTrackIds = intent.trackIds,
+                    sessionTrackIds = seated.trackIds,
                 )
                 if (queueChanged && !skipQueueRebuild) {
-                    applyQueue(intent, session)
+                    applyQueue(seated, session)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
                 val player = PlayerHolder.player
@@ -163,14 +183,14 @@ class PartyPlaybackNode @Inject constructor(
                     sameTransportEntry = sameEntry,
                     skipQueueRebuild = skipQueueRebuild,
                     localIndex = playbackManager.currentQueueIndex(),
-                    intentStartIndex = intent.startIndex,
+                    intentStartIndex = seated.startIndex,
                     localPlaying = player?.isPlaying,
-                    intentPlaying = intent.playing,
+                    intentPlaying = seated.playing,
                     localPositionMs = player?.currentPosition,
-                    intentPositionMs = intent.positionMs,
+                    intentPositionMs = seated.positionMs,
                 )
                 if (needTransport) {
-                    applyTransport(intent)
+                    applyTransport(seated)
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
                     }
@@ -223,10 +243,11 @@ class PartyPlaybackNode @Inject constructor(
     }
 
     private suspend fun runHeartbeatLoop(sessionId: String, memberToken: String) {
-        // Align with SSE keepalive / node lease (45s); edge sends keep SPA lastSeen fresh.
+        // Playing: ~1s so SPA progress can resync; paused: 15s lease keepalive.
+        var nextIntervalMs = HEARTBEAT_PAUSED_INTERVAL_MS
         while (scope.isActive && this.sessionId == sessionId) {
             var waited = 0L
-            while (waited < HEARTBEAT_INTERVAL_MS && scope.isActive && this.sessionId == sessionId) {
+            while (waited < nextIntervalMs && scope.isActive && this.sessionId == sessionId) {
                 if (heartbeatNow) break
                 delay(HEARTBEAT_POLL_MS)
                 waited += HEARTBEAT_POLL_MS
@@ -237,6 +258,11 @@ class PartyPlaybackNode @Inject constructor(
                 val snap = withContext(Dispatchers.Main) {
                     val p = PlayerHolder.player
                     val sid = lastSession
+                    val dualIds = playbackManager.currentQueueMediaIdList()
+                    val idx = playbackManager.currentQueueIndex()
+                    val liveTrackId = p?.currentMediaItem?.mediaId
+                    val liveEntryId = mirror.entryIdAtDualIndex(dualIds, idx)
+                        ?: sid?.queue?.getOrNull(idx)?.entryId
                     HeartbeatSnap(
                         positionMs = p?.currentPosition ?: sid?.transport?.positionMs ?: 0L,
                         state = when {
@@ -244,9 +270,14 @@ class PartyPlaybackNode @Inject constructor(
                             p.isPlaying -> "playing"
                             else -> "paused"
                         },
-                        trackId = sid?.transport?.trackId.orEmpty(),
-                        entryId = sid?.transport?.entryId.orEmpty(),
+                        trackId = liveTrackId ?: sid?.transport?.trackId.orEmpty(),
+                        entryId = liveEntryId ?: sid?.transport?.entryId.orEmpty(),
                     )
+                }
+                nextIntervalMs = if (snap.state == "playing") {
+                    HEARTBEAT_PLAYING_INTERVAL_MS
+                } else {
+                    HEARTBEAT_PAUSED_INTERVAL_MS
                 }
                 api.heartbeat(
                     sessionId = sessionId,
@@ -271,7 +302,8 @@ class PartyPlaybackNode @Inject constructor(
 
     companion object {
         private const val TAG = "PartyPlaybackNode"
-        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val HEARTBEAT_PLAYING_INTERVAL_MS = 1_000L
+        private const val HEARTBEAT_PAUSED_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_POLL_MS = 500L
     }
 }
