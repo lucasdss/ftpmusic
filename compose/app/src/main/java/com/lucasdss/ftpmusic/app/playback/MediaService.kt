@@ -2119,6 +2119,27 @@ class MediaService : MediaLibraryService() {
                 runCatching { downloadManager.markFailedCt(failedId, reason = "playback_error_$errorCode") }
             }
         }
+        // H2: Party fence blocks Dual remove — CAS path may no-op; skip native
+        // REMOVE_TERMINAL so sticky corpses are not trapped under partyBlocksNative.
+        if (playbackManager.blocksNativeQueueMutation()) {
+            DiagnosticLog.w(
+                "ftpmusic-playback",
+                "autoSkip action=REMOVE_TERMINAL_SKIP_PARTY trackId=${failedId ?: "-"} " +
+                    "idx=$fromIdx count=$itemCount errorCode=$errorCode",
+            )
+            if (autoSkipBurst.atThreshold()) {
+                pauseAfterBurst(ep, fromIdx, SourceErrorKind.REMOTE_MISSING, failedId)
+                return
+            }
+            if (fromIdx < itemCount - 1) {
+                ep.seekToNextMediaItem()
+                resumeAfterSkip(ep)
+            } else {
+                ep.pause()
+                PlayerHolder.playbackErrorAutoSkipInFlight = false
+            }
+            return
+        }
         val dualIds = playbackManager.currentQueueMediaIdList()
         val removeIdx = when {
             !failedId.isNullOrEmpty() -> dualIds.indexOf(failedId).takeIf { it >= 0 }

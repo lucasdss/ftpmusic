@@ -16,6 +16,7 @@ import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.playback.QueueManager
 import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -102,6 +103,19 @@ class PartyPlaybackApplyTest {
         m.clearPartyPlayback()
         assertEquals(0, m.dualQueueSize)
         assertTrue(m.currentQueueMediaIdList().isEmpty())
+    }
+
+    @Test
+    fun clearPartyPlayback_doesNotClearPersistence() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        m.clearPartyPlayback()
+        // C1: party end must not wipe Room pre-party seed.
+        coVerify(exactly = 0) { mockPersistenceManager.clear() }
     }
 
     @Test

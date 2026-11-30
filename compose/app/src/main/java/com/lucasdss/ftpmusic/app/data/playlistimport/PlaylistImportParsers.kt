@@ -19,7 +19,8 @@ object PlaylistImportParsers {
         return when {
             lowerName.endsWith(".m3u") || lowerName.endsWith(".m3u8") || looksLikeM3u(trimmed) ->
                 parseM3u(trimmed, sourceHint)
-            looksLikeCsv(trimmed) -> parseCsv(trimmed, sourceHint)
+            // Filename .csv forces CSV; paste/text needs a real header (not "Title - Artist, Live").
+            lowerName.endsWith(".csv") || looksLikeCsv(trimmed) -> parseCsv(trimmed, sourceHint)
             else -> parsePlainText(trimmed, sourceHint)
         }
     }
@@ -193,11 +194,16 @@ object PlaylistImportParsers {
             head.contains("#EXTINF:", ignoreCase = true)
     }
 
+    /**
+     * CSV only when the first line looks like a header (title/artist keys).
+     * A lone comma in paste text (e.g. `The Beatles - Hey Jude, Live`) must stay
+     * plain-text — not Artist/Title column mis-route.
+     */
     private fun looksLikeCsv(text: String): Boolean {
         val first = text.lineSequence().firstOrNull()?.trim().orEmpty()
         if (first.isEmpty()) return false
         val cells = splitCsvLine(first).map { normalizeHeader(it) }
-        return cells.any { it in TITLE_KEYS || it in ARTIST_KEYS } || first.count { it == ',' } >= 1
+        return cells.any { it in TITLE_KEYS || it in ARTIST_KEYS }
     }
 
     private fun normalizeHeader(raw: String): String =

@@ -290,6 +290,32 @@ class PlaylistRepository @Inject constructor(
             return
         }
 
+        val localCount = try {
+            playlistDao.getEntries(playlistId).size
+        } catch (_: Exception) {
+            0
+        }
+        // Local-ahead: do not shrink Room when server is still empty/partial after
+        // a local import add (import P1 / reconcile race).
+        if (entryEntities.size < localCount) {
+            Log.d(
+                "ftpmusic-playlist",
+                "refreshImported abort — local-ahead local=$localCount server=${entryEntities.size} " +
+                    "playlistId=$playlistId",
+            )
+            val metaOnly = latest.copy(
+                name = pl["name"] as? String ?: latest.name,
+                comment = pl["comment"] as? String ?: latest.comment,
+                owner = pl["owner"] as? String ?: latest.owner,
+                isPublic = (pl["public"] as? Boolean) ?: latest.isPublic,
+                coverArt = pl["coverArt"] as? String ?: latest.coverArt,
+                lastSyncedAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+            )
+            playlistDao.upsertAll(listOf(metaOnly))
+            return
+        }
+
         val playlistMeta = latest.copy(
             name = pl["name"] as? String ?: latest.name,
             comment = pl["comment"] as? String ?: latest.comment,
@@ -306,7 +332,7 @@ class PlaylistRepository @Inject constructor(
         if (entryEntities.isNotEmpty()) {
             playlistDao.replaceEntries(playlistId, entryEntities)
         } else {
-            // True empty playlist (songCount==0).
+            // True empty playlist (songCount==0) and local also empty (guard above).
             playlistDao.clearEntries(playlistId)
         }
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
@@ -545,6 +571,9 @@ class PlaylistRepository @Inject constructor(
         if (matchedIds.isNotEmpty()) {
             // Preserve import relative order among matched ids.
             addToPlaylist(playlistId, matchedIds.distinct())
+            // Await flush so detail refresh cannot wipe local matches while
+            // add_tracks is still in flight / server empty (import P1).
+            syncWorker.flushNowAndAwait()
         }
         if (pending.isNotEmpty()) {
             pending.chunked(200).forEach { chunk ->

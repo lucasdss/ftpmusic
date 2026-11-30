@@ -122,7 +122,8 @@ class PartySessionController @Inject constructor(
             }
         } finally {
             withContext(Dispatchers.Main) {
-                playbackManager.clearPartyPlayback()
+                // C1: reseed Dual from Room pre-party queue; never wipe persistence.
+                playbackManager.clearPartyPlayback(restorePersistedQueue = true)
                 node.stop()
             }
             memberToken = null

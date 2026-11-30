@@ -63,6 +63,26 @@ class PlaylistImportParsersTest {
     }
 
     @Test
+    fun `paste with comma in title is plain text not CSV`() {
+        val text = "The Beatles - Hey Jude, Live\nRadiohead - Karma Police\n"
+        val result = PlaylistImportParsers.parse(text)
+        assertEquals(2, result.rows.size)
+        assertEquals("The Beatles", result.rows[0].artist)
+        assertEquals("Hey Jude, Live", result.rows[0].title)
+        assertEquals("Radiohead", result.rows[1].artist)
+        assertEquals("Karma Police", result.rows[1].title)
+    }
+
+    @Test
+    fun `csv filename without header still uses CSV columns`() {
+        val csv = "Fleet Foxes,Helplessness Blues\nRadiohead,Karma Police\n"
+        val result = PlaylistImportParsers.parse(csv, fileName = "export.csv")
+        assertEquals(2, result.rows.size)
+        assertEquals("Fleet Foxes", result.rows[0].artist)
+        assertEquals("Helplessness Blues", result.rows[0].title)
+    }
+
+    @Test
     fun `csv duration mm colon ss`() {
         val csv = "Title,Artist,Duration\nSong,Band,3:45\n"
         val result = PlaylistImportParsers.parseCsv(csv)

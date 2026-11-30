@@ -716,6 +716,20 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
+    fun `migration 72 to 73 creates playlist_pending_entries`() {
+        run(AppDatabase.MIGRATION_72_73)
+        verify {
+            db.execSQL(match { it.contains("CREATE TABLE IF NOT EXISTS `playlist_pending_entries`") })
+        }
+        verify {
+            db.execSQL(match { it.contains("idx_playlist_pending_playlist_id") })
+        }
+        verify {
+            db.execSQL(match { it.contains("idx_playlist_pending_identity") })
+        }
+    }
+
+    @Test
     fun `FTS5 callback creates table on create and open`() {
         AppDatabase.FTS5_CALLBACK.onCreate(db)
         AppDatabase.FTS5_CALLBACK.onOpen(db)

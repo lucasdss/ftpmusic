@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * CP-7: cap on autoplay-stamped CONTEXT rows in the merged queue. CP bursts are
@@ -523,15 +524,20 @@ class PlaybackManager @Inject constructor(
         if (!next) clearAutoplayQueue()
     }
 
-    /** New album/playlist/shuffle/mix — session follows Settings master (market ON default). */
+    /**
+     * New album/playlist/shuffle/mix — session follows Settings master (market ON default).
+     * Always bumps [continuousPlayEpoch] so in-flight CP loads cannot append onto the
+     * replaced queue even when the session flag value is unchanged (C2).
+     */
     fun resetSessionAutoplayFromMaster() {
+        continuousPlayEpoch++
         val master = _continuousPlayEnabled.value
-        if (_sessionAutoplayEnabled.value != master) {
-            continuousPlayEpoch++
-        }
         _sessionAutoplayEnabled.value = master
         persistSessionAutoplay(master)
     }
+
+    /** True when Party fence blocks Dual mutations (host CAS / SSE apply only). */
+    fun blocksNativeQueueMutation(): Boolean = partyBlocksNative()
 
     /** Restore session flag after process death (before/with queue restore). */
     fun hydrateSessionAutoplay(enabled: Boolean) {
@@ -1172,6 +1178,8 @@ class PlaybackManager @Inject constructor(
             clearPartyPlayback()
             return false
         }
+        // Invalidate in-flight Continuous Play commits against the party queue (C2).
+        continuousPlayEpoch++
         val items = buildMediaItems(alignedTracks, alignedUrls)
         val si = startIndex.coerceIn(0, items.lastIndex)
         dualQueue.clearPriority()
@@ -1222,11 +1230,15 @@ class PlaybackManager @Inject constructor(
      * Full Dual + Exo/Cast wipe for Web Jam empty queue / party end.
      * Unlike [clearQueue] (trim keep Now Playing), this clears everything.
      * Call from [PartyActiveFence.runAsNode] or host end path.
+     *
+     * Does **not** clear Room queue persistence — party apply never wrote over the
+     * pre-party seed (C1). Pass [restorePersistedQueue]=true on host End so the
+     * same-session Dual is reseeded from Room.
      */
-    fun clearPartyPlayback() {
+    fun clearPartyPlayback(restorePersistedQueue: Boolean = false) {
         ensurePlayer()
+        continuousPlayEpoch++
         dualQueue.clear()
-        scope.launch { persistenceManager.clear() }
         if (PlayerHolder.isCasting) {
             playMergedQueue(emptyList(), 0)
             emitClearAndPlayOrCommit(emptyList(), 0)
@@ -1240,8 +1252,30 @@ class PlaybackManager @Inject constructor(
         }
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playback",
-            "queueEdit action=clearPartyPlayback casting=${PlayerHolder.isCasting} size=0",
+            "queueEdit action=clearPartyPlayback casting=${PlayerHolder.isCasting} " +
+                "size=0 restore=$restorePersistedQueue",
         )
+        if (restorePersistedQueue) {
+            scope.launch {
+                val saved = runCatching { persistenceManager.restore() }.getOrNull()
+                if (saved == null || saved.tracks.isEmpty()) return@launch
+                withContext(Dispatchers.Main) {
+                    restoreQueue(
+                        tracks = saved.tracks,
+                        streamUrls = saved.urls,
+                        startIndex = saved.currentIndex,
+                        contextSize = saved.contextSize,
+                        isPriorityFlags = saved.isPriorityFlags,
+                        entryIds = saved.entryIds,
+                        nextEntryId = saved.nextEntryId,
+                        positionMs = saved.positionMs,
+                        isAutoplayFlags = saved.isAutoplayFlags,
+                        isLateFlags = saved.isLateFlags,
+                        playWhenReady = false,
+                    )
+                }
+            }
+        }
     }
 
     fun removeFromQueue(index: Int) {

@@ -243,12 +243,20 @@ class PlaylistDetailViewModel @Inject constructor(
 
             // Re-check after network: local reorder in flight OR outbound pending
             // (sync_tracks etc.) — do not wipe Room; worker re-reads entries on flush.
+            // Local-ahead: keep Room when server is still empty/partial after import (P1).
             val pendingAfter = try {
                 pendingChangeDao.pendingCountForPlaylist(playlistId)
             } catch (_: Exception) {
                 0
             }
-            val skipEntryWipe = reorderPersistPending() || pendingAfter > 0
+            val localCount = try {
+                playlistDao.getEntries(playlistId).size
+            } catch (_: Exception) {
+                0
+            }
+            val skipEntryWipe = reorderPersistPending() ||
+                pendingAfter > 0 ||
+                localCount > tracks.size
             playlistDao.upsertAll(listOf(playlistMeta))
             if (!skipEntryWipe) {
                 playlistDao.clearEntries(playlistId)

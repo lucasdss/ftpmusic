@@ -576,6 +576,25 @@ class PlaybackManagerTest {
     }
 
     @Test
+    fun `resetSessionAutoplayFromMaster always bumps continuousPlayEpoch`() {
+        val mgr = PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+        )
+        // Session already matches master — old code skipped bump; C2 requires bump.
+        val before = mgr.continuousPlayEpoch
+        mgr.resetSessionAutoplayFromMaster()
+        assertEquals(before + 1, mgr.continuousPlayEpoch)
+        mgr.resetSessionAutoplayFromMaster()
+        assertEquals(before + 2, mgr.continuousPlayEpoch)
+    }
+
+    @Test
     fun `session cannot enable when master is off`() {
         val mgr = PlaybackManager(
             queueManager,

@@ -227,6 +227,11 @@ class PlaylistSyncWorker(
                         // Remove from local DB after successful server deletion
                         playlistDao.clearEntries(playlistId)
                         playlistDao.delete(playlistId)
+                        try {
+                            pendingEntryDao?.deleteByPlaylistId(playlistId)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "pending entry delete failed: ${e.message}")
+                        }
                     }
 
                     "sync_tracks" -> {
