@@ -33,8 +33,11 @@ input {
 .shell {
   min-height: 100dvh;
   max-width: 960px;
+  width: 100%;
   margin: 0 auto;
-  padding: 16px 16px calc(200px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(160px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
+  box-sizing: border-box;
 }
 
 .shell.desktop {
@@ -131,7 +134,7 @@ button.primary,
 }
 
 .art {
-  width: min(70vw, 280px);
+  width: min(100%, 280px);
   aspect-ratio: 1;
   border-radius: 16px;
   overflow: hidden;
@@ -167,7 +170,7 @@ button.primary,
 }
 
 .progress {
-  width: min(90vw, 420px);
+  width: min(100%, 420px);
 }
 
 .bar {
@@ -275,7 +278,21 @@ button.primary,
 .row-actions.labeled {
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: 52%;
+  max-width: min(52%, 11rem);
+}
+
+@media (max-width: 420px) {
+  .list li {
+    flex-wrap: wrap;
+  }
+
+  .row-actions.labeled {
+    width: 100%;
+    max-width: none;
+    justify-content: flex-start;
+    margin-top: 4px;
+    padding-left: 34px;
+  }
 }
 
 .row-actions.labeled button {

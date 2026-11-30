@@ -29,6 +29,29 @@ class PartyQueueDiffTest {
     }
 
     @Test
+    fun singleMove_forward() {
+        assertEquals(
+            1 to 2,
+            PartyQueueDiff.singleMove(listOf("a", "b", "c", "d"), listOf("a", "c", "b", "d")),
+        )
+    }
+
+    @Test
+    fun singleMove_backward() {
+        assertEquals(
+            3 to 1,
+            PartyQueueDiff.singleMove(listOf("a", "b", "c", "d"), listOf("a", "d", "b", "c")),
+        )
+    }
+
+    @Test
+    fun singleMove_nullOnInsertOrMulti() {
+        assertNull(PartyQueueDiff.singleMove(listOf("a", "b"), listOf("a", "b", "c")))
+        assertNull(PartyQueueDiff.singleMove(listOf("a", "b", "c"), listOf("c", "b", "a")))
+        assertNull(PartyQueueDiff.singleMove(listOf("a", "b", "c"), listOf("a", "b", "c")))
+    }
+
+    @Test
     fun seatPosition_prefersLiveWhenSameTrack() {
         assertEquals(
             90_000L,

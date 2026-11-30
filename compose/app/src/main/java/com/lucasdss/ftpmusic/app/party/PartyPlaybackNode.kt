@@ -39,6 +39,7 @@ class PartyPlaybackNode @Inject constructor(
     private val storage: SecureStorage,
     private val auth: SubsonicAuthHelper,
     private val mirror: PartySessionMirror,
+    private val commander: PartyHostCommander,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val applyMutex = Mutex()
@@ -54,12 +55,40 @@ class PartyPlaybackNode @Inject constructor(
         this.sessionId = sessionId
         this.memberToken = memberToken
         fence.setActive(true)
+        // C6b: host NP CAS Ok → apply locally without waiting for SSE echo.
+        commander.localTransportApplier = { session -> applyHostCasSession(session) }
         sseJob = scope.launch { runSseLoop(sessionId, memberToken) }
         heartbeatJob = scope.launch { runHeartbeatLoop(sessionId, memberToken) }
     }
 
     fun stop() {
         stopInternal(clearFence = true)
+    }
+
+    /**
+     * Host-immediate transport apply after CAS (Main thread). Updates
+     * [lastSession] so the SSE echo is a no-op when identical.
+     */
+    fun applyHostCasSession(session: PartySessionDocument) {
+        val prev = lastSession
+        if (prev != null &&
+            prev.revision == session.revision &&
+            !PartyQueueApplier.transportChanged(prev, session) &&
+            !PartyQueueApplier.volumeChanged(prev, session)
+        ) {
+            return
+        }
+        lastSession = session
+        mirror.updateSession(session)
+        fence.runAsNode {
+            val intent = PartyQueueApplier.toIntent(session)
+            playbackManager.applyPartyTransport(
+                index = intent.startIndex,
+                playing = intent.playing,
+                positionMs = intent.positionMs,
+            )
+        }
+        heartbeatNow = true
     }
 
     private fun stopInternal(clearFence: Boolean) {
@@ -71,6 +100,7 @@ class PartyPlaybackNode @Inject constructor(
         memberToken = null
         lastSession = null
         heartbeatNow = false
+        commander.localTransportApplier = null
         if (clearFence) fence.setActive(false)
     }
 

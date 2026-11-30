@@ -47,9 +47,11 @@ When applying a session queue whose **transport `entryId` is unchanged**:
 2. Prefer **incremental** timeline mutation when the new ordered track-id list
    is a single-item insert into the previous Dual list (append or mid-queue
    insert): `addMediaItem` / Dual insert — **not** `setMediaItems`.
-3. Full `setMediaItems` / ClearAndPlay only for reorder, multi-diff, remove of
-   non-tail, empty→non-empty identity rewrite, or transport entry change that
-   requires rebuild.
+3. Single-item **move/reorder** uses Dual + `moveMediaItem` / Cast Move — **not**
+   `setMediaItems`. Full `setMediaItems` / ClearAndPlay only for multi-diff,
+   remove of non-tail, empty→non-empty identity rewrite, or transport entry
+   change that requires rebuild. See
+   [`party-transport-mobile-and-reorder-spec.md`](party-transport-mobile-and-reorder-spec.md) C7.
 4. After an incremental or same-entry full apply, **do not** re-seek via
    `applyPartyTransport` solely because `queueChanged` was true; only apply
    transport when `transportChanged` or index/playing truly diverge.
@@ -73,8 +75,9 @@ Keep ≥48px touch targets. Show a one-line legend under Search results header.
 - ACL: same as play/pause (`host` **or** `guestsCanControlPlayback`).
 - Android playback-node applies via existing `SET_VOLUME` / player+Cast path
   (party branch already leaves volume local — wire from SSE apply).
-- SPA: slider on Now pane (+ sticky transport on mobile), shows percent;
-  optimistic local UI, reconcile from delta.
+- SPA: slider on **Now pane only** (no sticky duplicate); shows percent;
+  optimistic local UI, reconcile from delta. Host app volume CAS-mirrors so
+  SPA tracks phone gain (C5/C9 in party-transport-mobile-and-reorder-spec).
 
 ### C4 — Host skip reliability
 

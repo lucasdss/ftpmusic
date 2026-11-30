@@ -263,20 +263,28 @@ export default function App() {
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
             <ProgressBar store={store} durationSec={track?.duration} />
+            {/* C5: volume lives in Now pane only (not sticky). Debounced without transportBusy. */}
             <VolumeControl
               volume={session.transport.volume ?? 1}
               disabled={!canPlay}
               onChange={(volume) =>
-                withMutation(
-                  () =>
-                    transportOp(session.id, {
-                      op: 'setVolume',
-                      volume,
-                      expectedRevision: session.revision,
-                      clientTag: clientTag(),
-                    }),
-                  'transport',
-                )
+                void transportOp(session.id, {
+                  op: 'setVolume',
+                  volume,
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                })
+                  .then((next) => {
+                    if (next && 'id' in next) store.applySession(next as never)
+                  })
+                  .catch((err: Error & { status?: number; session?: typeof session }) => {
+                    if (err.status === 409 && err.session) {
+                      store.applySession(err.session)
+                      showToast('Updated — try again')
+                    } else {
+                      showToast(err.message || 'Volume failed')
+                    }
+                  })
               }
             />
             {isDesktop && (
@@ -394,23 +402,6 @@ export default function App() {
 
       {!isDesktop && session && (
         <div className="sticky-transport">
-          <VolumeControl
-            volume={session.transport.volume ?? 1}
-            disabled={!canPlay}
-            compact
-            onChange={(volume) =>
-              withMutation(
-                () =>
-                  transportOp(session.id, {
-                    op: 'setVolume',
-                    volume,
-                    expectedRevision: session.revision,
-                    clientTag: clientTag(),
-                  }),
-                'transport',
-              )
-            }
-          />
           <TransportBar
             playing={session.transport.state === 'playing'}
             canPlay={canPlay}

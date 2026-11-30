@@ -12,7 +12,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Host app → sidecar CAS bridge (Spotify-style). Audio follows via SSE apply.
+ * Host app → sidecar CAS bridge (Spotify-style). After CAS Ok the host applies
+ * locally via [localTransportApplier] so NP controls are immediately audible
+ * (C6b); SSE echo remains idempotent.
  */
 @Singleton
 class PartyHostCommander @Inject constructor(
@@ -24,7 +26,18 @@ class PartyHostCommander @Inject constructor(
     @Volatile private var lastAutoAdvanceAtMs: Long = 0L
     @Volatile private var lastAutoAdvanceEntryId: String? = null
 
+    /**
+     * Invoked on Main after a successful transport CAS so the hosting device
+     * does not wait solely on SSE echo. Set from MediaService.
+     */
+    @Volatile
+    var localTransportApplier: ((PartySessionDocument) -> Unit)? = null
+
     fun isPartyActive(): Boolean = fence.isActive()
+
+    /** Session transport playing flag for NP toggle when player.isPlaying disagrees. */
+    fun sessionIsPlaying(): Boolean? =
+        mirror.sessionOrNull()?.transport?.state?.equals("playing", ignoreCase = true)
 
     fun play() = enqueueTransport("play")
     fun pause(positionMs: Long) = enqueueTransport("pause", positionMs = positionMs)
@@ -144,9 +157,14 @@ class PartyHostCommander @Inject constructor(
         volume: Float? = null,
     ) {
         if (!isPartyActive()) return
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "cas enqueue op=$op",
+        )
         scope.launch {
+            var applied: PartySessionDocument? = null
             val ok = casTransport { rev, sid, token ->
-                api.transportOp(
+                val result = api.transportOp(
                     sessionId = sid,
                     memberToken = token,
                     op = op,
@@ -156,12 +174,25 @@ class PartyHostCommander @Inject constructor(
                     volume = volume,
                     clientTag = "android-host",
                 )
+                if (result is PartyCasResult.Ok) {
+                    applied = result.session
+                }
+                result
             }
             if (!ok) {
                 com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                     "ftpmusic-party",
                     "cas fail op=$op",
                 )
+                return@launch
+            }
+            val session = applied ?: mirror.sessionOrNull() ?: return@launch
+            // C6b: host-immediate apply (skip for volume — already local / SSE).
+            val applier = localTransportApplier
+            if (op != "setVolume" && applier != null) {
+                withContext(Dispatchers.Main) {
+                    applier.invoke(session)
+                }
             }
         }
     }
@@ -198,12 +229,10 @@ class PartyHostCommander @Inject constructor(
             when (val result = block(rev, c.sessionId, c.memberToken)) {
                 is PartyCasResult.Ok -> {
                     mirror.updateSession(result.session)
-                    if (attempt > 0) {
-                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
-                            "ftpmusic-party",
-                            "cas ok afterConflict attempt=${attempt + 1} rev=${result.session.revision}",
-                        )
-                    }
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "cas ok op-attempt=${attempt + 1} rev=${result.session.revision}",
+                    )
                     return true
                 }
                 is PartyCasResult.Conflict -> {

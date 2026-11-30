@@ -587,22 +587,19 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 	if doc.PlaybackNode == nil || doc.PlaybackNode.DeviceID == "" {
 		return ErrNoPlaybackLease
 	}
+	// C8: heartbeat is lease + playhead projection only. Never overwrite
+	// Transport.State / EntryID / TrackID from live player — those are CAS intents
+	// (pause/skip) and clobbering them makes host NP controls feel dead.
 	next, err := s.Store.PatchProjection(ctx, sessionID, func(cur SessionDocument) (SessionDocument, error) {
 		now := time.Now().UTC()
 		if cur.PlaybackNode != nil {
 			cur.PlaybackNode.LastSeen = now
 		}
 		if req.PositionMs != nil {
-			cur.Transport.PositionMs = *req.PositionMs
-		}
-		if req.TransportState != "" {
-			cur.Transport.State = req.TransportState
-		}
-		if req.TrackID != "" {
-			cur.Transport.TrackID = req.TrackID
-		}
-		if req.EntryID != "" {
-			cur.Transport.EntryID = req.EntryID
+			// Same-entry playhead only; ignore position if heartbeat names a different entry.
+			if req.EntryID == "" || req.EntryID == cur.Transport.EntryID {
+				cur.Transport.PositionMs = *req.PositionMs
+			}
 		}
 		cur.Transport.UpdatedAt = now
 		return cur, nil

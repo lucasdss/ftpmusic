@@ -1,0 +1,62 @@
+# Spec: Party transport live controls, mobile volume, zero-hiccup reorder
+
+Status: Active  
+Date: 2026-11-30  
+Related: [`party-spa-queue-ux-and-skip-spec.md`](party-spa-queue-ux-and-skip-spec.md),
+diagnostics 2026-11-30T22:14 (v2.2.0/38 Pixel 8 Pro)
+
+## Problem
+
+1. Host NP play/pause/next/prev feel dead in Party — CAS-only with no local apply;
+   heartbeat overwrites `Transport.State`/`EntryID`; MediaSession/notif bypass CAS.
+2. SPA shows volume twice on mobile (Now + sticky); host app volume not mirrored.
+3. SPA mobile horizontal overflow (`90vw`, `min-width: 320px`, labeled queue actions).
+4. Queue reorder still uses `setMediaItems` — audible hiccup (never acceptable).
+
+## Contracts (supersede conflicting prior C1.3 / C3 dual-volume)
+
+### C5 — SPA volume placement
+
+- Volume control lives in SPA **Now pane** only (mobile + desktop).
+- Sticky transport = play/skip only (no second volume).
+- Slider binds to `transport.volume`; optimistic while dragging; reconcile from delta.
+
+### C6 — All host transport entry points CAS
+
+NP, notification, MediaSession commands, BT media keys → `PartyHostCommander`
+while fence active (no bare `player.pause` / `seekToNext`).
+
+### C6b — Host-immediate apply
+
+After successful host transport CAS, apply pause/play/skip/previous locally under
+`runAsNode` on the playback device. Do not wait solely on SSE echo for audible
+feedback. SSE apply remains idempotent.
+
+### C7 — Zero-hiccup reorder
+
+Single-item move: Dual + `moveMediaItem` / Cast `Move`. Never `setMediaItems` /
+ClearAndPlay for a pure reorder. Tests fail if reorder invokes `setMediaItems`.
+
+### C8 — Heartbeat projection
+
+Heartbeat may update `playbackNode.lastSeen` and same-entry `positionMs` only.
+Must **not** overwrite `Transport.State`, `EntryID`, or `TrackID` from live player.
+
+### C9 — Host volume mirror
+
+While party active, host `SET_VOLUME` applies locally and CAS `setVolume` so SPA
+Now slider tracks app gain.
+
+### C10 — Diagnostics
+
+Log every host control (`control op=… via=np|notif|session`) and every CAS
+outcome (`cas op=… result=ok|conflict|err|no-creds`).
+
+## Acceptance
+
+- [ ] NP pause/play/next/prev while party active change audio within ~300ms
+- [ ] Heartbeat does not revert pause/skip in KV
+- [ ] SPA Now has one volume; sticky has none; app volume updates SPA
+- [ ] No horizontal page scroll on narrow phones
+- [ ] Reorder: no `setMediaItems`; no audible REMOVE yank
+- [ ] Unit/Vitest coverage for each transport/queue action

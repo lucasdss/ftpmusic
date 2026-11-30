@@ -1206,6 +1206,7 @@ class PlaybackManager @Inject constructor(
         val newIds = alignedTracks.map { it.id }
         val oldIds = dualQueue.getMerged().map { it.mediaId }
         val insertAt = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleInsertIndex(oldIds, newIds)
+        val move = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleMove(oldIds, newIds)
         val player = PlayerHolder.player
         val seatTrackId = alignedTracks.getOrNull(si)?.id
         val pos = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.seatPositionMs(
@@ -1246,6 +1247,40 @@ class PlaybackManager @Inject constructor(
                 return true
             }
             // Diff lied or Dual rebuild drifted — fall through to full replace.
+        }
+
+        // C7: single-item reorder — moveMediaItem / Cast Move, never setMediaItems.
+        if (move != null && oldIds.isNotEmpty()) {
+            val (from, to) = move
+            dualQueue.clearPriority()
+            dualQueue.setContextWithSource(items, "Web Jam", si)
+            val mergedAfter = dualQueue.getMerged()
+            if (mergedAfter.map { it.mediaId } == newIds) {
+                PlayerHolder.lastTransportAction = "PARTY_QUEUE"
+                if (PlayerHolder.isCasting) {
+                    val movedItem = mergedAfter[to]
+                    val beforeEntryId = mergedAfter.getOrNull(to + 1)?.queueEntryId()?.takeIf { it > 0 }
+                    emitCastOrCommit {
+                        CastQueueAction.Move(movedItem.queueEntryId(), beforeEntryId)
+                    }
+                    if (!playWhenReady) player?.pause()
+                    else if (playWhenReady && player?.isPlaying == false) player.play()
+                } else {
+                    player?.moveMediaItem(from, to)
+                    if (playWhenReady) {
+                        if (player?.isPlaying == false) player.play()
+                    } else {
+                        player?.pause()
+                    }
+                }
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-playback",
+                    "queueEdit action=applyPartyQueueMove from=$from to=$to " +
+                        "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
+                )
+                enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
+                return true
+            }
         }
 
         PlayerHolder.lastTransportAction = "PARTY_QUEUE"

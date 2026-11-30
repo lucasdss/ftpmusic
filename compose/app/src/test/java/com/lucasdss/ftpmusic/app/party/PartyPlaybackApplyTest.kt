@@ -238,14 +238,14 @@ class PartyPlaybackApplyTest {
     }
 
     @Test
-    fun applyPartyQueue_fullReplace_prefersLivePosition() {
+    fun applyPartyQueue_singleMove_usesMoveMediaItemNotSetMediaItems() {
         val fence = PartyActiveFence()
         fence.setActive(true)
         val m = mgr(fence)
         fence.runAsNode {
             m.applyPartyQueue(
-                listOf(track("a"), track("b")),
-                listOf(url("a"), url("b")),
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
                 startIndex = 0,
                 positionMs = 0L,
                 playWhenReady = true,
@@ -254,22 +254,24 @@ class PartyPlaybackApplyTest {
         every { mockPlayer.currentMediaItem } returns
             MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
         every { mockPlayer.currentPosition } returns 77_000L
+        every { mockPlayer.isPlaying } returns true
         io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
         every { mockPlayer.currentMediaItem } returns
             MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
         every { mockPlayer.currentPosition } returns 77_000L
-        // Reorder forces full replace
+        every { mockPlayer.isPlaying } returns true
+        // C7: reorder must moveMediaItem — never setMediaItems hiccup
         fence.runAsNode {
             m.applyPartyQueue(
-                listOf(track("b"), track("a")),
-                listOf(url("b"), url("a")),
-                startIndex = 1,
+                listOf(track("a"), track("c"), track("b")),
+                listOf(url("a"), url("c"), url("b")),
+                startIndex = 0,
                 positionMs = 5_000L,
                 playWhenReady = true,
             )
         }
-        verify {
-            mockPlayer.setMediaItems(any(), 1, 77_000L)
-        }
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        // [a,b,c] → [a,c,b] is moveMediaItem(1, 2) (b forward) / equivalent to c back
+        verify(exactly = 1) { mockPlayer.moveMediaItem(1, 2) }
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.media3.common.Player
+import com.lucasdss.ftpmusic.app.party.PartyTransportBridge
 
 /**
  * Handles MEDIA_ACTION broadcasts from notification action buttons.
@@ -15,6 +16,9 @@ import androidx.media3.common.Player
  * Lock screen / Quick Settings transport goes through the MediaSession token
  * path and doesn't use this receiver; custom session commands use
  * [MediaSessionCallback.onCustomCommand].
+ *
+ * While Party is live, transport routes through [PartyTransportBridge] (CAS)
+ * instead of bare player commands.
  */
 class MediaActionReceiver : BroadcastReceiver() {
 
@@ -36,6 +40,21 @@ class MediaActionReceiver : BroadcastReceiver() {
         }
 
         val commandCode = intent.getLongExtra(EXTRA_COMMAND, 0)
+        val partyOp = when (commandCode) {
+            Player.COMMAND_PLAY_PAUSE.toLong() -> PartyTransportBridge.Op.PLAY_PAUSE
+            Player.COMMAND_SEEK_TO_NEXT.toLong() -> PartyTransportBridge.Op.SKIP_NEXT
+            Player.COMMAND_SEEK_TO_PREVIOUS.toLong() -> PartyTransportBridge.Op.SKIP_PREV
+            else -> null
+        }
+        if (partyOp != null && PartyTransportBridge.dispatch(partyOp)) {
+            Log.d(TAG, "MediaActionReceiver: party CAS op=$partyOp")
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-party",
+                "control op=$partyOp via=notif",
+            )
+            return
+        }
+
         val player = PlayerHolder.player
         if (player == null) {
             Log.w(TAG, "MediaActionReceiver: no player available, dropping command=$commandCode")

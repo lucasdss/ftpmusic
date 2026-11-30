@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.Rating
 import androidx.media3.common.ThumbRating
 import androidx.media3.session.LibraryResult
@@ -182,6 +183,42 @@ class MediaSessionCallback(
             )
             BtResumeEvents.record("ignore_remote_stop", "via=command")
             return SessionResult.RESULT_INFO_SKIPPED
+        }
+        // C6: System UI / Cast / MediaSession transport must CAS while party live.
+        val commander = partyHostCommander
+        if (commander != null && commander.isPartyActive()) {
+            val op = when (playerCommand) {
+                Player.COMMAND_PLAY_PAUSE -> {
+                    val playing = commander.sessionIsPlaying()
+                        ?: session.player.isPlaying
+                    if (playing) {
+                        commander.pause(session.player.currentPosition.coerceAtLeast(0L))
+                    } else {
+                        commander.play()
+                    }
+                    "play_pause"
+                }
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                -> {
+                    commander.skip()
+                    "skip"
+                }
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                -> {
+                    commander.previous()
+                    "previous"
+                }
+                else -> null
+            }
+            if (op != null) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-party",
+                    "control op=$op via=session",
+                )
+                return SessionResult.RESULT_INFO_SKIPPED
+            }
         }
         return SessionResult.RESULT_SUCCESS
     }

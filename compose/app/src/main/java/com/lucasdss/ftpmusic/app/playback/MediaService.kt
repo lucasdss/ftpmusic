@@ -2653,6 +2653,17 @@ class MediaService : MediaLibraryService() {
             )
             provider.onCustomAction = { action -> handleReactionCustomAction(action) }
             ReactionCommandBridge.handler = { action -> handleReactionCustomAction(action) }
+            com.lucasdss.ftpmusic.app.party.PartyTransportBridge.handler =
+                com.lucasdss.ftpmusic.app.party.PartyTransportBridge.Handler { op ->
+                    when (op) {
+                        com.lucasdss.ftpmusic.app.party.PartyTransportBridge.Op.PLAY_PAUSE ->
+                            handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+                        com.lucasdss.ftpmusic.app.party.PartyTransportBridge.Op.SKIP_NEXT ->
+                            handlePlaybackControl(PlaybackControl.SKIP_NEXT)
+                        com.lucasdss.ftpmusic.app.party.PartyTransportBridge.Op.SKIP_PREV ->
+                            handlePlaybackControl(PlaybackControl.SKIP_PREV)
+                    }
+                }
             StickyPreviousBridge.handler = { p -> requestStickyPrevious(p) }
             notificationProvider = provider
             setMediaNotificationProvider(provider)
@@ -2979,6 +2990,7 @@ class MediaService : MediaLibraryService() {
         CastButtonState.onConnectRequested = null
         CastButtonState.onConnectCancelled = null
         ReactionCommandBridge.handler = null
+        com.lucasdss.ftpmusic.app.party.PartyTransportBridge.handler = null
         StickyPreviousBridge.handler = null
         notificationProvider?.onCustomAction = null
         try {
@@ -5694,12 +5706,19 @@ class MediaService : MediaLibraryService() {
     @VisibleForTesting
     internal fun handlePlaybackControl(control: PlaybackControl) {
         val player = PlayerHolder.player ?: return
-        // Spotify-style: while Party is live, transport CAS only — Dual/player
-        // follow via PartyPlaybackNode SSE apply.
+        // Party live: CAS + host-immediate apply (C6b). Volume also CAS-mirrors (C9).
         if (partyHostCommander.isPartyActive()) {
             when (control) {
                 PlaybackControl.PLAY_PAUSE -> {
-                    if (player.isPlaying) {
+                    // Prefer session SoT when player disagrees (notif bypass / Cast lag).
+                    val sessionPlaying = partyHostCommander.sessionIsPlaying()
+                    val shouldPause = sessionPlaying ?: player.isPlaying
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "control op=${if (shouldPause) "pause" else "play"} via=np " +
+                            "sessionPlaying=$sessionPlaying playerPlaying=${player.isPlaying}",
+                    )
+                    if (shouldPause) {
                         partyHostCommander.pause(player.currentPosition.coerceAtLeast(0L))
                     } else {
                         partyHostCommander.play()
@@ -5707,21 +5726,37 @@ class MediaService : MediaLibraryService() {
                     return
                 }
                 PlaybackControl.SKIP_NEXT -> {
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "control op=skip via=np",
+                    )
                     partyHostCommander.skip()
                     return
                 }
                 PlaybackControl.SKIP_PREV -> {
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "control op=previous via=np",
+                    )
                     partyHostCommander.previous()
                     return
                 }
                 is PlaybackControl.SEEK_TO -> {
                     val duration = player.duration.takeIf { it > 0 } ?: return
                     val pos = (control.fraction.coerceIn(0f, 1f) * duration).toLong()
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-party",
+                        "control op=seek via=np pos=$pos",
+                    )
                     partyHostCommander.seek(pos)
                     return
                 }
+                is PlaybackControl.SET_VOLUME -> {
+                    // Fall through to local apply, then CAS so SPA Now mirrors app.
+                    // (Handled after local SET_VOLUME block via partyVolumeCas.)
+                }
                 else -> {
-                    // volume / sleep / speed / repeat stay local
+                    // sleep / speed / repeat stay local
                 }
             }
         }
@@ -5892,6 +5927,10 @@ class MediaService : MediaLibraryService() {
                     }
                 } else {
                     player.volume = control.volume
+                }
+                // C9: mirror host gain into session so SPA Now slider tracks the app.
+                if (partyHostCommander.isPartyActive()) {
+                    partyHostCommander.setVolume(control.volume)
                 }
             }
 

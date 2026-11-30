@@ -171,7 +171,10 @@ func TestHeartbeatBroadcastsProjectionWithoutRevisionBump(t *testing.T) {
 
 	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
 	pos := int64(4200)
-	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{PositionMs: &pos, TransportState: TransportPlaying}); err != nil {
+	// TransportState / EntryID in the request must not clobber CAS intent (C8).
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &pos, TransportState: TransportPaused, EntryID: "e-other", TrackID: "t-other",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	doc, _, err := store.GetSession(ctx, "s1")
@@ -181,8 +184,31 @@ func TestHeartbeatBroadcastsProjectionWithoutRevisionBump(t *testing.T) {
 	if doc.Revision != 3 {
 		t.Fatalf("revision bumped: %d", doc.Revision)
 	}
+	// Different entryId → position must stay (same-entry guard).
+	if doc.Transport.PositionMs != 100 {
+		t.Fatalf("position clobbered across entry: %d", doc.Transport.PositionMs)
+	}
+	if doc.Transport.State != TransportPlaying {
+		t.Fatalf("state clobbered: %s", doc.Transport.State)
+	}
+	if doc.Transport.EntryID != "e1" {
+		t.Fatalf("entryId clobbered: %s", doc.Transport.EntryID)
+	}
+	// Same-entry heartbeat updates position only.
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &pos, TransportState: TransportPaused, EntryID: "e1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err = store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if doc.Transport.PositionMs != 4200 {
 		t.Fatalf("position=%d", doc.Transport.PositionMs)
+	}
+	if doc.Transport.State != TransportPlaying {
+		t.Fatalf("state must remain CAS SoT: %s", doc.Transport.State)
 	}
 	select {
 	case ev := <-client.Events():
