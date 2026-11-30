@@ -615,6 +615,7 @@ components:
             properties:
               id: { type: string }
               name: { type: string }
+              coverId: { type: string }
         albums:
           type: array
           items:

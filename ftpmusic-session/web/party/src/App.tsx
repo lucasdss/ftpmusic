@@ -15,6 +15,7 @@ import {
   transportOp,
 } from './api'
 import { CoverArt } from './CoverArt'
+import { suggestedGuestDisplayName } from './guestDisplayName'
 import { transportControlsEnabled } from './partyControlBusy'
 import { ProgressBar } from './ProgressBar'
 import {
@@ -26,7 +27,14 @@ import {
   structuralKey,
   type SessionState,
 } from './sessionStore'
-import type { LibraryAlbum, LibrarySearchResult, LibrarySong, QueueEntry, Tab } from './types'
+import type {
+  LibraryAlbum,
+  LibraryArtist,
+  LibrarySearchResult,
+  LibrarySong,
+  QueueEntry,
+  Tab,
+} from './types'
 import { DESKTOP_MQ, paneVisible, useMediaQuery } from './useMediaQuery'
 import './App.css'
 
@@ -38,7 +46,7 @@ export default function App() {
   const [state, setState] = useState<SessionState>(store.getState())
   const [joined, setJoined] = useState(false)
   const [memberId, setMemberId] = useState(() => getStoredMemberId())
-  const [displayName, setDisplayName] = useState('')
+  const [displayName, setDisplayName] = useState(() => suggestedGuestDisplayName(joinCode))
   const [pin, setPin] = useState('')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
@@ -113,10 +121,11 @@ export default function App() {
     setJoining(true)
     setJoinError('')
     try {
+      const name = displayName.trim() || suggestedGuestDisplayName(joinCode)
       const resp = await join(sessionId, {
         joinCode,
         pin: pin || undefined,
-        displayName: displayName || 'Guest',
+        displayName: name,
       })
       setStoredMemberId(resp.memberId)
       setMemberId(resp.memberId)
@@ -137,8 +146,9 @@ export default function App() {
   const withMutation = async (
     fn: () => Promise<unknown>,
     scope: 'queue' | 'transport' = 'queue',
+    successToast?: string,
   ) => {
-    if (!state.session) return
+    if (!state.session) return false
     const setBusy = scope === 'transport' ? setTransportBusy : setQueueBusy
     setBusy(true)
     try {
@@ -146,6 +156,8 @@ export default function App() {
       if (next && 'id' in (next as object)) {
         store.applySession(next as never)
       }
+      if (successToast) showToast(successToast)
+      return true
     } catch (err) {
       const e = err as Error & { status?: number; session?: typeof state.session }
       if (e.status === 409 && e.session) {
@@ -154,6 +166,7 @@ export default function App() {
       } else {
         showToast(e.message || 'Action failed')
       }
+      return false
     } finally {
       setBusy(false)
     }
@@ -187,11 +200,11 @@ export default function App() {
           <label>
             Display name
             <input
-              autoFocus
+              autoFocus={!pinRequired}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Your name"
-              required
+              placeholder="Random name — edit if you like"
+              maxLength={40}
             />
           </label>
           {(pinRequired || pin) && (
@@ -301,6 +314,7 @@ export default function App() {
                         clientTag: clientTag(),
                       }),
                     'transport',
+                    'Previous',
                   )
                 }
                 onToggle={() =>
@@ -323,6 +337,7 @@ export default function App() {
                         clientTag: clientTag(),
                       }),
                     'transport',
+                    'Skipped',
                   )
                 }
               />
@@ -347,31 +362,42 @@ export default function App() {
                 {session.queue.map((q, i) => (
                   <QueueRow
                     key={q.entryId}
+                    sessionId={session.id}
                     entry={q}
                     index={i}
                     active={q.entryId === session.transport.entryId}
+                    playing={
+                      q.entryId === session.transport.entryId &&
+                      session.transport.state === 'playing'
+                    }
                     canReorder={canReorder(session, isHostUser)}
                     busy={queueBusy}
                     isLast={i === session.queue.length - 1}
                     onMove={(toIndex) =>
-                      withMutation(() =>
-                        queueOp(session.id, {
-                          op: 'move',
-                          entryId: q.entryId,
-                          toIndex,
-                          expectedRevision: session.revision,
-                          clientTag: clientTag(),
-                        }),
+                      withMutation(
+                        () =>
+                          queueOp(session.id, {
+                            op: 'move',
+                            entryId: q.entryId,
+                            toIndex,
+                            expectedRevision: session.revision,
+                            clientTag: clientTag(),
+                          }),
+                        'queue',
+                        'Moved',
                       )
                     }
                     onRemove={() =>
-                      withMutation(() =>
-                        queueOp(session.id, {
-                          op: 'remove',
-                          entryId: q.entryId,
-                          expectedRevision: session.revision,
-                          clientTag: clientTag(),
-                        }),
+                      withMutation(
+                        () =>
+                          queueOp(session.id, {
+                            op: 'remove',
+                            entryId: q.entryId,
+                            expectedRevision: session.revision,
+                            clientTag: clientTag(),
+                          }),
+                        'queue',
+                        'Removed',
                       )
                     }
                   />
@@ -385,17 +411,21 @@ export default function App() {
           <SearchPane
             sessionId={session.id}
             busy={queueBusy}
-            onAdd={(trackId, band) =>
-              withMutation(() =>
-                queueOp(session.id, {
-                  op: 'add',
-                  trackId,
-                  band,
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                }),
+            onAdd={async (trackId, band) => {
+              const ok = await withMutation(
+                () =>
+                  queueOp(session.id, {
+                    op: 'add',
+                    trackId,
+                    band,
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
+                  }),
+                'queue',
+                band === 'PRIORITY' ? 'Playing next' : 'Added to queue',
               )
-            }
+              return !!ok
+            }}
           />
         )}
       </main>
@@ -415,6 +445,7 @@ export default function App() {
                     clientTag: clientTag(),
                   }),
                 'transport',
+                'Previous',
               )
             }
             onToggle={() =>
@@ -437,6 +468,7 @@ export default function App() {
                     clientTag: clientTag(),
                   }),
                 'transport',
+                'Skipped',
               )
             }
           />
@@ -548,30 +580,61 @@ const VolumeControl = memo(function VolumeControl({
 })
 
 const QueueRow = memo(function QueueRow({
+  sessionId,
   entry,
   index,
   active,
+  playing,
   canReorder: allowReorder,
   busy,
   isLast,
   onMove,
   onRemove,
 }: {
+  sessionId: string
   entry: QueueEntry
   index: number
   active: boolean
+  playing: boolean
   canReorder: boolean
   busy: boolean
   isLast: boolean
   onMove: (toIndex: number) => void
   onRemove: () => void
 }) {
+  const rowRef = useRef<HTMLLIElement | null>(null)
   const bandLabel = entry.band === 'PRIORITY' ? 'Play next' : entry.band === 'LATE' ? 'Later' : ''
+
+  useEffect(() => {
+    if (!active || !rowRef.current) return
+    rowRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [active, entry.entryId])
+
   return (
-    <li className={active ? 'active' : ''}>
+    <li
+      ref={rowRef}
+      className={active ? 'active now-playing' : ''}
+      aria-current={active ? 'true' : undefined}
+    >
       <span className="idx">{index + 1}</span>
+      <div className="list-thumb" aria-hidden>
+        <CoverArt
+          sessionId={sessionId}
+          coverId={entry.coverId}
+          title={entry.title}
+          size={56}
+          className="list-thumb-art"
+        />
+      </div>
       <div className="meta">
-        <div className="t">{entry.title || entry.trackId}</div>
+        <div className="t">
+          {entry.title || entry.trackId}
+          {active && (
+            <span className="now-chip" aria-hidden>
+              {playing ? '▶' : '❚❚'} Now playing
+            </span>
+          )}
+        </div>
         <div className="a">
           {entry.artist || 'Unknown'}
           {bandLabel ? ` · ${bandLabel}` : ''}
@@ -618,7 +681,7 @@ const SearchPane = memo(function SearchPane({
 }: {
   sessionId: string
   busy: boolean
-  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => void
+  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
 }) {
   const [q, setQ] = useState('')
   const [result, setResult] = useState<LibrarySearchResult | null>(null)
@@ -670,24 +733,51 @@ const SearchPane = memo(function SearchPane({
           <button className="link" onClick={() => setAlbum(null)}>
             ← Back
           </button>
-          <h3>
-            {album.album.name} · {album.album.artist}
-          </h3>
+          <div className="album-head">
+            <div className="list-thumb lg" aria-hidden>
+              <CoverArt
+                sessionId={sessionId}
+                coverId={album.album.coverId}
+                title={album.album.name}
+                size={96}
+                className="list-thumb-art"
+              />
+            </div>
+            <h3>
+              {album.album.name}
+              <span className="a"> · {album.album.artist}</span>
+            </h3>
+          </div>
           <ul className="list">
             {album.tracks.map((s) => (
-              <SongRow key={s.id} song={s} busy={busy} onAdd={onAdd} />
+              <SongRow key={s.id} sessionId={sessionId} song={s} busy={busy} onAdd={onAdd} />
             ))}
           </ul>
         </div>
       ) : (
         result && (
           <div className="search-results">
+            {!!result.artists?.length && (
+              <>
+                <h3>Artists</h3>
+                <ul className="list">
+                  {result.artists.map((a) => (
+                    <ArtistRow
+                      key={a.id}
+                      sessionId={sessionId}
+                      artist={a}
+                      onPick={() => setQ(a.name)}
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
             {!!result.songs.length && (
               <>
                 <h3>Songs</h3>
                 <ul className="list">
                   {result.songs.map((s) => (
-                    <SongRow key={s.id} song={s} busy={busy} onAdd={onAdd} />
+                    <SongRow key={s.id} sessionId={sessionId} song={s} busy={busy} onAdd={onAdd} />
                   ))}
                 </ul>
               </>
@@ -709,6 +799,15 @@ const SearchPane = memo(function SearchPane({
                           }
                         }}
                       >
+                        <div className="list-thumb" aria-hidden>
+                          <CoverArt
+                            sessionId={sessionId}
+                            coverId={a.coverId}
+                            title={a.name}
+                            size={56}
+                            className="list-thumb-art"
+                          />
+                        </div>
                         <div className="meta">
                           <div className="t">{a.name}</div>
                           <div className="a">{a.artist}</div>
@@ -720,7 +819,9 @@ const SearchPane = memo(function SearchPane({
                 </ul>
               </>
             )}
-            {!result.songs.length && !result.albums.length && <p className="empty">No results</p>}
+            {!result.songs.length &&
+              !result.albums.length &&
+              !result.artists?.length && <p className="empty">No results</p>}
           </div>
         )
       )}
@@ -728,17 +829,75 @@ const SearchPane = memo(function SearchPane({
   )
 })
 
+function ArtistRow({
+  sessionId,
+  artist,
+  onPick,
+}: {
+  sessionId: string
+  artist: LibraryArtist
+  onPick: () => void
+}) {
+  return (
+    <li>
+      <button className="row-btn" onClick={onPick} title={`Search ${artist.name}`}>
+        <div className="list-thumb artist" aria-hidden>
+          <CoverArt
+            sessionId={sessionId}
+            coverId={artist.coverId}
+            title={artist.name}
+            size={56}
+            className="list-thumb-art"
+            round
+          />
+        </div>
+        <div className="meta">
+          <div className="t">{artist.name}</div>
+          <div className="a">Artist</div>
+        </div>
+        <span>›</span>
+      </button>
+    </li>
+  )
+}
+
 function SongRow({
+  sessionId,
   song,
   busy,
   onAdd,
 }: {
+  sessionId: string
   song: LibrarySong
   busy: boolean
-  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => void
+  onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
 }) {
+  const [feedback, setFeedback] = useState<'queue' | 'next' | null>(null)
+  const feedbackTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimer.current) window.clearTimeout(feedbackTimer.current)
+    }
+  }, [])
+
+  const flash = (kind: 'queue' | 'next') => {
+    setFeedback(kind)
+    if (feedbackTimer.current) window.clearTimeout(feedbackTimer.current)
+    feedbackTimer.current = window.setTimeout(() => setFeedback(null), 1000)
+  }
+
   return (
     <li>
+      <div className="list-thumb" aria-hidden>
+        <CoverArt
+          sessionId={sessionId}
+          coverId={song.coverId}
+          title={song.title}
+          size={56}
+          className="list-thumb-art"
+        />
+      </div>
       <div className="meta">
         <div className="t">{song.title}</div>
         <div className="a">{song.artist}</div>
@@ -747,19 +906,27 @@ function SongRow({
         <button
           aria-label={`Queue ${song.title} at end`}
           title="Append to the end of the party queue — does not interrupt the current song"
-          disabled={busy}
-          onClick={() => onAdd(song.id, 'CONTEXT')}
+          disabled={busy || feedback !== null}
+          onClick={() => {
+            void onAdd(song.id, 'CONTEXT').then((ok) => {
+              if (ok) flash('queue')
+            })
+          }}
         >
-          Queue
+          {feedback === 'queue' ? 'Queued' : 'Queue'}
         </button>
         <button
           className="accent-action"
           aria-label={`Play ${song.title} next`}
           title="Insert after the current song — plays next without stopping now"
-          disabled={busy}
-          onClick={() => onAdd(song.id, 'PRIORITY')}
+          disabled={busy || feedback !== null}
+          onClick={() => {
+            void onAdd(song.id, 'PRIORITY').then((ok) => {
+              if (ok) flash('next')
+            })
+          }}
         >
-          Play next
+          {feedback === 'next' ? 'Next' : 'Play next'}
         </button>
       </div>
     </li>

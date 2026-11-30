@@ -230,8 +230,79 @@ button.primary,
   background: transparent;
 }
 
-.list li.active {
-  background: var(--panel);
+.list li.active,
+.list li.now-playing {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.list-thumb {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #2a2150, #12121a);
+}
+
+.list-thumb.lg {
+  width: 72px;
+  height: 72px;
+  flex-basis: 72px;
+  border-radius: 10px;
+}
+
+.list-thumb.artist,
+.list-thumb.artist .list-thumb-art,
+.list-thumb.artist .art-fallback,
+.list-thumb-art.round,
+.art-fallback.round {
+  border-radius: 50%;
+}
+
+.list-thumb-art,
+.list-thumb .art-img,
+.list-thumb .art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  color: #cbbfff;
+}
+
+.album-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+.album-head h3 {
+  margin: 0;
+  min-width: 0;
+}
+
+.album-head .a {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.now-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  white-space: nowrap;
 }
 
 .idx {
@@ -249,6 +320,15 @@ button.primary,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.list li.now-playing .meta .t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  white-space: normal;
+  overflow: visible;
 }
 
 .meta .a {
@@ -352,6 +432,7 @@ button.primary,
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   background: transparent;
   text-align: left;
 }
@@ -429,6 +510,21 @@ button.primary,
   border-radius: 999px;
   padding: 10px 16px;
   z-index: 20;
+  animation: toast-in 160ms ease-out;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  max-width: min(90vw, 360px);
+  text-align: center;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 @media (min-width: 768px) {

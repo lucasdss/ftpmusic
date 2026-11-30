@@ -223,8 +223,9 @@ type LibrarySearchResult struct {
 
 // LibraryArtist is a redacted artist hit.
 type LibraryArtist struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	CoverID string `json:"coverId"`
 }
 
 // LibraryAlbum is a redacted album hit.

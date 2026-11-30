@@ -93,6 +93,7 @@ export interface LibraryAlbum {
 export interface LibraryArtist {
   id: string
   name: string
+  coverId?: string
 }
 
 export interface LibrarySearchResult {

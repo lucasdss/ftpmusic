@@ -884,8 +884,9 @@ func parseSearch3(body []byte) LibrarySearchResult {
 		SubsonicResponse struct {
 			SearchResult3 struct {
 				Artist []struct {
-					ID   string `json:"id"`
-					Name string `json:"name"`
+					ID      string `json:"id"`
+					Name    string `json:"name"`
+					CoverID string `json:"coverArt"`
 				} `json:"artist"`
 				Album []struct {
 					ID      string `json:"id"`
@@ -911,7 +912,7 @@ func parseSearch3(body []byte) LibrarySearchResult {
 		Songs:   []LibrarySong{},
 	}
 	for _, a := range env.SubsonicResponse.SearchResult3.Artist {
-		out.Artists = append(out.Artists, LibraryArtist{ID: a.ID, Name: a.Name})
+		out.Artists = append(out.Artists, LibraryArtist{ID: a.ID, Name: a.Name, CoverID: a.CoverID})
 	}
 	for _, a := range env.SubsonicResponse.SearchResult3.Album {
 		out.Albums = append(out.Albums, LibraryAlbum{ID: a.ID, Name: a.Name, Artist: a.Artist, CoverID: a.CoverID})
