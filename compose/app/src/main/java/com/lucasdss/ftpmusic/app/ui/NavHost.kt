@@ -49,6 +49,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.google.android.gms.cast.framework.CastContext
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
+import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.di.AppIssueEntryPoint
@@ -1553,6 +1554,16 @@ fun FtpmusicNavHost() {
                 )
             }
         }
+    }
+
+    // ADR-0172: dismiss Cast picker when leaving Wi‑Fi/Ethernet while idle.
+    val castOnWifiOrEthernet by NetworkPolicyState.wifiOrEthernetFlow.collectAsState()
+    LaunchedEffect(
+        castOnWifiOrEthernet,
+        CastButtonState.isCasting.value,
+        CastButtonState.connectingDeviceName.value,
+    ) {
+        CastButtonState.dismissPickerIfNotVisible()
     }
 
     if (CastButtonState.showDialog.value) {

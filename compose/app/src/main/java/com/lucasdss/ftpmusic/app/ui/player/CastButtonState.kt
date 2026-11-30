@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.ui.player
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import com.google.android.gms.cast.CastDevice
+import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 
 /**
@@ -42,11 +43,25 @@ object CastButtonState {
     var connectUserAborted: Boolean = false
 
     /**
-     * Cast button stays visible even with zero discoveries so the picker can open
-     * and request ACTIVE_SCAN (passive discovery alone must not hide the affordance).
+     * Visible on Wi‑Fi/Ethernet, or while casting/connecting (ADR-0172).
+     * Zero discoveries on LAN still show the button so the picker can open and
+     * request ACTIVE_SCAN (passive discovery alone must not hide the affordance).
      */
     val isButtonVisible: Boolean
-        get() = true
+        get() =
+            NetworkPolicyState.wifiOrEthernet ||
+                isCasting.value ||
+                connectingDeviceName.value != null
+
+    /**
+     * Close the picker when the Cast affordance is no longer visible (e.g. left
+     * Wi‑Fi while idle). Cancels an in-flight connect if one was armed.
+     */
+    fun dismissPickerIfNotVisible() {
+        if (isButtonVisible || !showDialog.value) return
+        showDialog.value = false
+        onConnectCancelled?.invoke()
+    }
 
     /**
      * Callback invoked immediately when the user initiates Cast disconnection.

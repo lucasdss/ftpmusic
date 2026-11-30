@@ -1,14 +1,23 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
 import com.google.android.gms.cast.CastDevice
+import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 
 class CastButtonStateTest {
+
+    @Before
+    fun setUp() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
+        CastButtonState.connectingDeviceName.value = null
+        CastButtonState.onConnectCancelled = null
+    }
 
     @After
     fun teardown() {
@@ -17,23 +26,37 @@ class CastButtonStateTest {
         PlayerHolder.castDeviceName = null
         CastButtonState.isCasting.value = false
         CastButtonState.connectedDeviceName.value = null
+        CastButtonState.connectingDeviceName.value = null
         CastButtonState.showDialog.value = false
         CastButtonState.discoveredDevices.value = emptyList()
         CastButtonState.isScanning.value = false
         CastButtonState.connectionWeak.value = false
         CastButtonState.onForceScanRequested = null
+        CastButtonState.onConnectCancelled = null
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
     }
 
     @Test
-    fun `isButtonVisible true when no devices and not casting`() {
-        // Always-visible so picker can open under passive discovery.
+    fun `isButtonVisible true on wifi with no devices and not casting`() {
+        // LAN + zero devices: picker must still open under passive discovery.
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         CastButtonState.discoveredDevices.value = emptyList()
         CastButtonState.isCasting.value = false
         assertTrue(CastButtonState.isButtonVisible)
     }
 
     @Test
-    fun `isButtonVisible true when devices found`() {
+    fun `isButtonVisible false on cellular when idle`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = false)
+        CastButtonState.discoveredDevices.value = emptyList()
+        CastButtonState.isCasting.value = false
+        CastButtonState.connectingDeviceName.value = null
+        assertFalse(CastButtonState.isButtonVisible)
+    }
+
+    @Test
+    fun `isButtonVisible true when devices found on wifi`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         val device = mockk<CastDevice>()
         every { device.friendlyName } returns "Mini Speaker"
         every { device.deviceId } returns "abc123"
@@ -44,14 +67,24 @@ class CastButtonStateTest {
     }
 
     @Test
-    fun `isButtonVisible true when casting even with no discovered devices`() {
+    fun `isButtonVisible true when casting even off wifi`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = false)
         CastButtonState.discoveredDevices.value = emptyList()
         CastButtonState.isCasting.value = true
+        assertTrue(CastButtonState.isButtonVisible)
+    }
+
+    @Test
+    fun `isButtonVisible true when connecting even off wifi`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = false)
+        CastButtonState.isCasting.value = false
+        CastButtonState.connectingDeviceName.value = "Living Room"
         assertTrue(CastButtonState.isButtonVisible)
     }
 
     @Test
     fun `isButtonVisible true when both devices found and casting`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         val device = mockk<CastDevice>()
         every { device.friendlyName } returns "Mini Speaker"
         every { device.deviceId } returns "abc123"
@@ -59,6 +92,35 @@ class CastButtonStateTest {
         CastButtonState.discoveredDevices.value = listOf(device)
         CastButtonState.isCasting.value = true
         assertTrue(CastButtonState.isButtonVisible)
+    }
+
+    @Test
+    fun `dismissPickerIfNotVisible closes dialog and cancels connect when hidden`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = false)
+        CastButtonState.isCasting.value = false
+        CastButtonState.connectingDeviceName.value = null
+        CastButtonState.showDialog.value = true
+        var cancelled = false
+        CastButtonState.onConnectCancelled = { cancelled = true }
+
+        CastButtonState.dismissPickerIfNotVisible()
+
+        assertFalse(CastButtonState.showDialog.value)
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun `dismissPickerIfNotVisible no-op when casting off wifi`() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = false)
+        CastButtonState.isCasting.value = true
+        CastButtonState.showDialog.value = true
+        var cancelled = false
+        CastButtonState.onConnectCancelled = { cancelled = true }
+
+        CastButtonState.dismissPickerIfNotVisible()
+
+        assertTrue(CastButtonState.showDialog.value)
+        assertFalse(cancelled)
     }
 
     @Test

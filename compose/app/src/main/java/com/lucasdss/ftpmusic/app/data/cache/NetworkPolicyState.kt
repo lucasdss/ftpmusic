@@ -2,6 +2,9 @@ package com.lucasdss.ftpmusic.app.data.cache
 
 import android.net.ConnectivityManager
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Process-wide network policy snapshot for sync / download / playback gates (ADR-0105).
@@ -14,9 +17,18 @@ object NetworkPolicyState {
     @Volatile
     var librarySyncWifiOnly: Boolean = false
 
-    /** Active network is Wi‑Fi or Ethernet with INTERNET. Optimistic true until first probe. */
-    @Volatile
-    var wifiOrEthernet: Boolean = true
+    /**
+     * Active network is Wi‑Fi or Ethernet with INTERNET. Optimistic true until first probe.
+     * StateFlow so Cast UI (ADR-0172) recomposes on transport changes from NetworkCallback.
+     */
+    private val _wifiOrEthernet = MutableStateFlow(true)
+    val wifiOrEthernetFlow: StateFlow<Boolean> = _wifiOrEthernet.asStateFlow()
+
+    var wifiOrEthernet: Boolean
+        get() = _wifiOrEthernet.value
+        set(value) {
+            _wifiOrEthernet.value = value
+        }
 
     /** One-shot override after user confirms cellular sync warn (not persisted). */
     @Volatile

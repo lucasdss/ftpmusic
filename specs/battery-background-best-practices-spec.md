@@ -21,8 +21,9 @@ Cast discoverability, sync correctness, and Play policy posture.
   continuous `PERFORM_ACTIVE_SCAN`).
 - `PERFORM_ACTIVE_SCAN` only while Cast picker is open (`showDialog`) or during
   an explicit force-scan window (~5s), then revert to passive.
-- Cast affordance remains visible even with zero discovered devices so the
-  picker (and ACTIVE_SCAN) can be opened.
+- On Wi‑Fi/Ethernet (or while casting/connecting), Cast affordance remains
+  visible even with zero discovered devices so the picker (and ACTIVE_SCAN)
+  can be opened. Off-LAN idle hide is ADR-0172.
 
 ### Reachability keepalive
 
@@ -60,8 +61,9 @@ Cast discoverability, sync correctness, and Play policy posture.
 ## Plan challenge (failure modes)
 
 1. **WifiLock leak on cancel** — mitigated by per-batch `finally { release }`.
-2. **Cast button invisible under passive-only** — mitigated by always-visible
-   Cast affordance so picker can open and request ACTIVE_SCAN.
+2. **Cast button invisible under passive-only** — mitigated by LAN (or
+   casting/connecting) affordance so picker can open and request ACTIVE_SCAN
+   (ADR-0172 supersedes always-visible off-LAN).
 3. **Reachability `stop()` on background** — rejected; would unregister
    NetworkCallback and stale-out background playback consumers. Keepalive
    pause/slow only.

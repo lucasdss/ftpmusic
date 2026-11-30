@@ -177,7 +177,8 @@ class CastBehaviorMapCompletionTest {
 
         cs.isCasting.value = false
         cs.connectedDeviceName.value = null
-        assertTrue(cs.isButtonVisible) // always visible so picker can open under passive discovery
+        com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState.resetForTests(wifiOrEthernet = true)
+        assertTrue(cs.isButtonVisible) // LAN visible so picker can open under passive discovery
     }
 
     // ═════════════════════════════════════════════════════════════════
