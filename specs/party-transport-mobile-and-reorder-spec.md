@@ -32,6 +32,10 @@ After successful host transport CAS, apply pause/play/skip/previous locally unde
 `runAsNode` on the playback device. Do not wait solely on SSE echo for audible
 feedback. SSE apply remains idempotent.
 
+**Known residual:** host apply is not yet on the same `applyMutex` as SSE
+`applySession`. Consistency relies on shared CAS SoT + idempotent transport.
+Optional next: [`party-host-apply-sse-mutex-followup.md`](party-host-apply-sse-mutex-followup.md).
+
 ### C7 — Zero-hiccup reorder
 
 Single-item move: Dual + `moveMediaItem` / Cast `Move`. Never `setMediaItems` /
@@ -60,3 +64,8 @@ outcome (`cas op=… result=ok|conflict|err|no-creds`).
 - [ ] No horizontal page scroll on narrow phones
 - [ ] Reorder: no `setMediaItems`; no audible REMOVE yank
 - [ ] Unit/Vitest coverage for each transport/queue action
+
+## Deferred
+
+- Serialize host CAS apply with SSE apply (mutex / latest-wins): see
+  [`party-host-apply-sse-mutex-followup.md`](party-host-apply-sse-mutex-followup.md).
