@@ -121,6 +121,9 @@
     <string name="player_party_invite_hint">Guests open the link or scan the QR in a browser. Playback stays on this phone.</string>
     <string name="player_party_invite_hint_listen_along">Guests open the link or scan the QR in a browser to hear the same music on their device.</string>
     <string name="player_party_suggestion_title">Song suggestion</string>
+    <string name="player_party_suggestion_inbox_title">Party suggestions</string>
+    <string name="player_party_suggestion_inbox_hint">%1$d waiting — choose Play now, Play next, Add, or Decline</string>
+    <string name="player_party_suggestion_badge_cd">Open party suggestions, %1$d waiting</string>
     <string name="player_party_suggestion_from">From %1$s</string>
     <string name="player_party_suggestion_play_now">Play now</string>
     <string name="player_party_suggestion_play_next">Play next</string>

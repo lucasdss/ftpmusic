@@ -151,7 +151,8 @@ fun FtpmusicNavHost() {
     val partyShowConfirm by partyHostViewModel.showConfirm.collectAsStateWithLifecycle()
     val partyShowEndConfirm by partyHostViewModel.showEndConfirm.collectAsStateWithLifecycle()
     val partyShowInvite by partyHostViewModel.showInvite.collectAsStateWithLifecycle()
-    val partyPendingSuggestion by partyHostViewModel.pendingSuggestion.collectAsStateWithLifecycle()
+    val partyPendingSuggestions by partyHostViewModel.pendingSuggestions.collectAsStateWithLifecycle()
+    val partyShowSuggestionInbox by partyHostViewModel.showSuggestionInbox.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
@@ -1417,6 +1418,8 @@ fun FtpmusicNavHost() {
                             onCopyPartyLink = { partyHostViewModel.copyPartyLink(appContext) },
                             onSharePartyLink = { partyHostViewModel.sharePartyLink(appContext) },
                             onOpenPartyInvite = { partyHostViewModel.openInvite() },
+                            partySuggestionCount = partyPendingSuggestions.size,
+                            onOpenPartySuggestions = { partyHostViewModel.openSuggestionInbox() },
                             modifier = Modifier,
                         )
 
@@ -1533,12 +1536,17 @@ fun FtpmusicNavHost() {
                                 )
                             }
                         }
-                        val pendingSuggestion = partyPendingSuggestion
-                        if (partyHostState.active && pendingSuggestion != null) {
+                        if (
+                            partyHostState.active &&
+                            partyShowSuggestionInbox &&
+                            partyPendingSuggestions.isNotEmpty()
+                        ) {
                             com.lucasdss.ftpmusic.app.ui.player.PartySuggestionSheet(
-                                suggestion = pendingSuggestion,
-                                onResolve = { action -> partyHostViewModel.resolveSuggestion(action) },
-                                onDismiss = { partyHostViewModel.dismissSuggestion() },
+                                suggestions = partyPendingSuggestions,
+                                onResolve = { id, action ->
+                                    partyHostViewModel.resolveSuggestion(id, action)
+                                },
+                                onDismiss = { partyHostViewModel.dismissSuggestionInbox() },
                             )
                         }
 

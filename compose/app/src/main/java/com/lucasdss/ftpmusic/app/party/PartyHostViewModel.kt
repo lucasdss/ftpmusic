@@ -29,8 +29,8 @@ class PartyHostViewModel @Inject constructor(
     val partyState: StateFlow<PartyHostState> = controller.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PartyHostState())
 
-    val pendingSuggestion: StateFlow<PartySuggestion?> = mirror.pendingSuggestion
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val pendingSuggestions: StateFlow<List<PartySuggestion>> = mirror.pendingSuggestions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _showConfirm = MutableStateFlow(false)
     val showConfirm: StateFlow<Boolean> = _showConfirm.asStateFlow()
@@ -40,6 +40,9 @@ class PartyHostViewModel @Inject constructor(
 
     private val _showInvite = MutableStateFlow(false)
     val showInvite: StateFlow<Boolean> = _showInvite.asStateFlow()
+
+    private val _showSuggestionInbox = MutableStateFlow(false)
+    val showSuggestionInbox: StateFlow<Boolean> = _showSuggestionInbox.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -138,12 +141,20 @@ class PartyHostViewModel @Inject constructor(
         ).show()
     }
 
-    fun resolveSuggestion(action: PartySuggestionAction) {
-        val sug = mirror.pendingSuggestion.value ?: return
-        commander.resolveSuggestion(sug.id, action)
+    fun openSuggestionInbox() {
+        if (mirror.pendingSuggestions.value.isEmpty()) return
+        _showSuggestionInbox.value = true
     }
 
-    fun dismissSuggestion() {
-        mirror.clearPendingSuggestion()
+    fun dismissSuggestionInbox() {
+        _showSuggestionInbox.value = false
+    }
+
+    fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
+        mirror.removeSuggestion(suggestionId)
+        commander.resolveSuggestion(suggestionId, action)
+        if (mirror.pendingSuggestions.value.isEmpty()) {
+            _showSuggestionInbox.value = false
+        }
     }
 }

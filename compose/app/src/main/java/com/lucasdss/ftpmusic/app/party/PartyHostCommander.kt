@@ -62,7 +62,7 @@ class PartyHostCommander @Inject constructor(
                     expectedRevision = rev,
                 )
             }
-            mirror.clearPendingSuggestion()
+            mirror.removeSuggestion(suggestionId)
             if (ok && action != PartySuggestionAction.Decline) {
                 val session = mirror.sessionOrNull() ?: return@launch
                 val applier = localTransportApplier

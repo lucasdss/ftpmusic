@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class PartySessionMirror @Inject constructor() {
     private val creds = AtomicReference<Creds?>(null)
     private val snapshot = AtomicReference<PartySessionDocument?>(null)
-    private val _pendingSuggestion = MutableStateFlow<PartySuggestion?>(null)
-    val pendingSuggestion: StateFlow<PartySuggestion?> = _pendingSuggestion.asStateFlow()
+    private val _pendingSuggestions = MutableStateFlow<List<PartySuggestion>>(emptyList())
+    val pendingSuggestions: StateFlow<List<PartySuggestion>> = _pendingSuggestions.asStateFlow()
 
     data class Creds(val sessionId: String, val memberToken: String)
 
@@ -27,20 +27,32 @@ class PartySessionMirror @Inject constructor() {
     fun clear() {
         creds.set(null)
         snapshot.set(null)
-        _pendingSuggestion.value = null
+        _pendingSuggestions.value = emptyList()
     }
 
     fun updateSession(session: PartySessionDocument) {
         snapshot.set(session)
     }
 
+    /** Queue a pending suggestion; replaces any prior pending from the same guest. */
     fun offerSuggestion(suggestion: PartySuggestion) {
         if (suggestion.status != "pending") return
-        _pendingSuggestion.value = suggestion
+        val withoutSameGuest = _pendingSuggestions.value.filterNot {
+            it.id == suggestion.id ||
+                (
+                    suggestion.suggestedByMemberId.isNotBlank() &&
+                        it.suggestedByMemberId == suggestion.suggestedByMemberId
+                    )
+        }
+        _pendingSuggestions.value = withoutSameGuest + suggestion
     }
 
-    fun clearPendingSuggestion() {
-        _pendingSuggestion.value = null
+    fun removeSuggestion(suggestionId: String) {
+        _pendingSuggestions.value = _pendingSuggestions.value.filterNot { it.id == suggestionId }
+    }
+
+    fun clearPendingSuggestions() {
+        _pendingSuggestions.value = emptyList()
     }
 
     fun credsOrNull(): Creds? = creds.get()

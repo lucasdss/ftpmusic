@@ -170,6 +170,8 @@ fun PlayerBar(
     onCopyPartyLink: () -> Unit = {},
     onSharePartyLink: () -> Unit = {},
     onOpenPartyInvite: () -> Unit = {},
+    partySuggestionCount: Int = 0,
+    onOpenPartySuggestions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     with(state) {
@@ -280,6 +282,8 @@ fun PlayerBar(
                             onSharePartyLink = onSharePartyLink,
                             onEndParty = onEndParty,
                             onOpenPartyInvite = onOpenPartyInvite,
+                            partySuggestionCount = partySuggestionCount,
+                            onOpenPartySuggestions = onOpenPartySuggestions,
                         )
                         Spacer(Modifier.height(spacingXS()))
 
@@ -613,6 +617,8 @@ private fun PlayerFullHeader(
     onSharePartyLink: () -> Unit = {},
     onEndParty: () -> Unit = {},
     onOpenPartyInvite: () -> Unit = {},
+    partySuggestionCount: Int = 0,
+    onOpenPartySuggestions: () -> Unit = {},
 ) {
     with(state) {
         if (partyStarting) {
@@ -669,6 +675,37 @@ private fun PlayerFullHeader(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
+                if (partySuggestionCount > 0) {
+                    BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = BrandPurple,
+                                contentColor = Color.White,
+                            ) {
+                                Text(
+                                    if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .clickable { onOpenPartySuggestions() }
+                            .padding(end = spacingXS())
+                            .testTag("party_banner_suggestions"),
+                    ) {
+                        Icon(
+                            Icons.Default.Notifications,
+                            stringResource(
+                                R.string.player_party_suggestion_badge_cd,
+                                partySuggestionCount,
+                            ),
+                            tint = BrandPurple,
+                            modifier = Modifier
+                                .size(adp(28f))
+                                .padding(adp(4f)),
+                        )
+                    }
+                }
                 Icon(
                     Icons.Default.ContentCopy,
                     stringResource(R.string.player_party_copy_link),

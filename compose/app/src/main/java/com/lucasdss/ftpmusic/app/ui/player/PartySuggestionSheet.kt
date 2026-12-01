@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -36,12 +38,12 @@ import com.lucasdss.ftpmusic.app.ui.spacingXL
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartySuggestionSheet(
-    suggestion: PartySuggestion,
-    onResolve: (PartySuggestionAction) -> Unit,
+    suggestions: List<PartySuggestion>,
+    onResolve: (suggestionId: String, action: PartySuggestionAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (suggestions.isEmpty()) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val from = suggestion.suggestedByName.ifBlank { suggestion.suggestedByMemberId }.ifBlank { "Guest" }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -51,76 +53,103 @@ fun PartySuggestionSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacingXL(), vertical = spacingL()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                stringResource(R.string.player_party_suggestion_title),
+                stringResource(R.string.player_party_suggestion_inbox_title),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp,
                 color = BrandPurple,
             )
             Spacer(Modifier.height(spacingS()))
             Text(
-                stringResource(R.string.player_party_suggestion_from, from),
+                stringResource(R.string.player_party_suggestion_inbox_hint, suggestions.size),
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp,
             )
-            Spacer(Modifier.height(spacingM()))
-            Text(
-                suggestion.title.ifBlank { suggestion.trackId },
-                fontWeight = FontWeight.Medium,
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("party_suggestion_title"),
-            )
-            if (suggestion.artist.isNotBlank()) {
-                Text(
-                    suggestion.artist,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
             Spacer(Modifier.height(spacingL()))
-            Button(
-                onClick = { onResolve(PartySuggestionAction.PlayNow) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("party_suggestion_play_now"),
-            ) {
-                Text(stringResource(R.string.player_party_suggestion_play_now))
+            suggestions.forEach { suggestion ->
+                SuggestionCard(
+                    suggestion = suggestion,
+                    onResolve = { action -> onResolve(suggestion.id, action) },
+                )
+                Spacer(Modifier.height(spacingM()))
             }
-            Spacer(Modifier.height(spacingS()))
-            OutlinedButton(
-                onClick = { onResolve(PartySuggestionAction.PlayNext) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("party_suggestion_play_next"),
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("party_suggestion_inbox_done"),
             ) {
-                Text(stringResource(R.string.player_party_suggestion_play_next))
-            }
-            Spacer(Modifier.height(spacingS()))
-            OutlinedButton(
-                onClick = { onResolve(PartySuggestionAction.Add) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("party_suggestion_add"),
-            ) {
-                Text(stringResource(R.string.player_party_suggestion_add))
-            }
-            Spacer(Modifier.height(spacingS()))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                TextButton(
-                    onClick = { onResolve(PartySuggestionAction.Decline) },
-                    modifier = Modifier.testTag("party_suggestion_decline"),
-                ) {
-                    Text(stringResource(R.string.player_party_suggestion_decline))
-                }
+                Text(stringResource(R.string.player_party_invite_done))
             }
             Spacer(Modifier.height(spacingM()))
+        }
+    }
+}
+
+@Composable
+private fun SuggestionCard(
+    suggestion: PartySuggestion,
+    onResolve: (PartySuggestionAction) -> Unit,
+) {
+    val from = suggestion.suggestedByName.ifBlank { suggestion.suggestedByMemberId }.ifBlank { "Guest" }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .testTag("party_suggestion_card_${suggestion.id}"),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            stringResource(R.string.player_party_suggestion_from, from),
+            fontSize = 12.sp,
+        )
+        Text(
+            suggestion.title.ifBlank { suggestion.trackId },
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            modifier = Modifier.testTag("party_suggestion_title"),
+        )
+        if (suggestion.artist.isNotBlank()) {
+            Text(suggestion.artist, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(spacingS()))
+        Button(
+            onClick = { onResolve(PartySuggestionAction.PlayNow) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("party_suggestion_play_now"),
+        ) {
+            Text(stringResource(R.string.player_party_suggestion_play_now))
+        }
+        Spacer(Modifier.height(spacingS()))
+        OutlinedButton(
+            onClick = { onResolve(PartySuggestionAction.PlayNext) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("party_suggestion_play_next"),
+        ) {
+            Text(stringResource(R.string.player_party_suggestion_play_next))
+        }
+        Spacer(Modifier.height(spacingS()))
+        OutlinedButton(
+            onClick = { onResolve(PartySuggestionAction.Add) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("party_suggestion_add"),
+        ) {
+            Text(stringResource(R.string.player_party_suggestion_add))
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            TextButton(
+                onClick = { onResolve(PartySuggestionAction.Decline) },
+                modifier = Modifier.testTag("party_suggestion_decline"),
+            ) {
+                Text(stringResource(R.string.player_party_suggestion_decline))
+            }
         }
     }
 }
