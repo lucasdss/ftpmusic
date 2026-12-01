@@ -1412,6 +1412,7 @@ fun FtpmusicNavHost() {
                             partyActive = partyHostState.active,
                             partyStarting = partyHostState.starting,
                             partyJoinCode = partyHostState.joinCode,
+                            partyListeningMode = partyHostState.listeningMode,
                             onStartParty = { partyHostViewModel.onStartPartyClicked() },
                             onEndParty = { partyHostViewModel.onEndPartyClicked() },
                             onCopyPartyLink = { partyHostViewModel.copyPartyLink(appContext) },

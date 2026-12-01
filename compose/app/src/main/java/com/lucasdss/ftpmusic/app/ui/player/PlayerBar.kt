@@ -76,6 +76,7 @@ import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
@@ -165,6 +166,7 @@ fun PlayerBar(
     partyActive: Boolean = false,
     partyStarting: Boolean = false,
     partyJoinCode: String? = null,
+    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
     onStartParty: () -> Unit = {},
     onEndParty: () -> Unit = {},
     onCopyPartyLink: () -> Unit = {},
@@ -277,6 +279,7 @@ fun PlayerBar(
                             partyActive = partyActive,
                             partyStarting = partyStarting,
                             partyJoinCode = partyJoinCode,
+                            partyListeningMode = partyListeningMode,
                             onStartParty = onStartParty,
                             onCopyPartyLink = onCopyPartyLink,
                             onSharePartyLink = onSharePartyLink,
@@ -612,6 +615,7 @@ private fun PlayerFullHeader(
     partyActive: Boolean = false,
     partyStarting: Boolean = false,
     partyJoinCode: String? = null,
+    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
     onStartParty: () -> Unit = {},
     onCopyPartyLink: () -> Unit = {},
     onSharePartyLink: () -> Unit = {},
@@ -646,30 +650,29 @@ private fun PlayerFullHeader(
             }
         }
         if (partyActive) {
+            val partyAccent = PartyModeChrome.accent(partyListeningMode)
+            val partyIcon = PartyModeChrome.icon(partyListeningMode)
+            val modeCd = stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
             Row(
                 Modifier.fillMaxWidth()
-                    .background(BrandPurple.copy(alpha = 0.14f))
+                    .background(partyAccent.copy(alpha = 0.14f))
                     .padding(horizontal = spacingXL(), vertical = spacingS())
                     .clickable { onOpenPartyInvite() }
                     .testTag("party_live_banner"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Default.Groups,
-                    null,
-                    tint = BrandPurple,
-                    modifier = Modifier.size(adp(12f)),
+                    partyIcon,
+                    modeCd,
+                    tint = partyAccent,
+                    modifier = Modifier
+                        .size(adp(12f))
+                        .testTag("party_live_mode_icon"),
                 )
                 Spacer(Modifier.width(spacingS()))
                 FittingText(
-                    text = if (!partyJoinCode.isNullOrBlank()) {
-                        stringResource(R.string.player_party_live) +
-                            " · " +
-                            stringResource(R.string.player_party_join_code, partyJoinCode)
-                    } else {
-                        stringResource(R.string.player_party_live)
-                    },
-                    color = BrandPurple,
+                    text = partyLiveBannerLabel(partyListeningMode, partyJoinCode),
+                    color = partyAccent,
                     fontSize = textLabelS(),
                     minFontSize = textMicro(),
                     fontWeight = FontWeight.SemiBold,
@@ -679,7 +682,7 @@ private fun PlayerFullHeader(
                     BadgedBox(
                         badge = {
                             Badge(
-                                containerColor = BrandPurple,
+                                containerColor = partyAccent,
                                 contentColor = Color.White,
                             ) {
                                 Text(
@@ -699,7 +702,7 @@ private fun PlayerFullHeader(
                                 R.string.player_party_suggestion_badge_cd,
                                 partySuggestionCount,
                             ),
-                            tint = BrandPurple,
+                            tint = partyAccent,
                             modifier = Modifier
                                 .size(adp(28f))
                                 .padding(adp(4f)),
@@ -709,7 +712,7 @@ private fun PlayerFullHeader(
                 Icon(
                     Icons.Default.ContentCopy,
                     stringResource(R.string.player_party_copy_link),
-                    tint = BrandPurple,
+                    tint = partyAccent,
                     modifier = Modifier
                         .size(adp(28f))
                         .clickable { onCopyPartyLink() }
@@ -719,7 +722,7 @@ private fun PlayerFullHeader(
                 Icon(
                     Icons.Default.Share,
                     stringResource(R.string.player_party_share_link),
-                    tint = BrandPurple,
+                    tint = partyAccent,
                     modifier = Modifier
                         .size(adp(28f))
                         .clickable { onSharePartyLink() }
@@ -728,7 +731,7 @@ private fun PlayerFullHeader(
                 )
                 Text(
                     stringResource(R.string.player_party_end),
-                    color = BrandPurple,
+                    color = partyAccent,
                     fontSize = textLabelS(),
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -916,13 +919,21 @@ private fun PlayerFullHeader(
                         )
                     } else {
                         Icon(
-                            Icons.Default.Groups,
                             if (partyActive) {
-                                stringResource(R.string.player_party_invite_title)
+                                PartyModeChrome.icon(partyListeningMode)
+                            } else {
+                                Icons.Default.Groups
+                            },
+                            if (partyActive) {
+                                stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
                             } else {
                                 stringResource(R.string.player_party_start)
                             },
-                            tint = if (partyActive) BrandPurple else Color.White.copy(alpha = 0.85f),
+                            tint = if (partyActive) {
+                                PartyModeChrome.accent(partyListeningMode)
+                            } else {
+                                Color.White.copy(alpha = 0.85f)
+                            },
                             modifier = Modifier.size(iconSmall()),
                         )
                     }
