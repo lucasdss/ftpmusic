@@ -30,8 +30,10 @@ HTTP (#5045) is still draft and plugins do not host guest SPAs.
 1. **Web-for-all-users.** During an active party, control UI is the SPA at
    `https://{gateway}/party/{joinCode}`. Native FTP Music queue edits are either
    disabled or forwarded through the sidecar only (no Dual split-brain).
-2. **Host-only audio (v1).** Phone / Cast / BT on the host device plays sound.
-   Guest browsers are control + browse only — no multi-ear A/V sync.
+2. **Host-only audio (Mode A / `host_speaker`, default).** Phone / Cast / BT on
+   the host device plays sound. Guest browsers are control + browse only.
+   Mode B Listen Along (`listen_along`) adds browser audio per ADR-0174 /
+   [`party-listen-along-spec.md`](party-listen-along-spec.md).
 3. **Temporary session.** Idle TTL (default 4h) ends the party; join tokens and
    the public link die; optional PIN at join.
 4. **Sidecar-hosted SPA + SoT.** `ftpmusic-session` serves static SPA assets and
@@ -145,7 +147,8 @@ the live link can browse the **proxied** host library for the session lifetime.
 
 - Host permissions / kick UI in SPA (API exists; UI later)
 - Drag-and-drop reorder; seek scrubber UI
-- Guest local audio / remote sync listen
+- Guest local audio / remote sync listen (Mode A); see Mode B in
+  [`party-listen-along-spec.md`](party-listen-along-spec.md)
 - BLE invite, Blend, group recommendations
 - Waiting on Navidrome #5045 to ship v1
 - Serving the SPA from WASM plugin sandbox

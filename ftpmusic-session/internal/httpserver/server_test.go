@@ -227,6 +227,110 @@ func TestPlaybackNodeRequiresSubsonicAndHost(t *testing.T) {
 	_ = res.Body.Close()
 }
 
+func TestLibraryStreamListenAlongACL(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "stream") {
+			if r.Header.Get("Range") != "" {
+				w.Header().Set("Content-Range", "bytes 0-3/4")
+				w.Header().Set("Accept-Ranges", "bytes")
+				w.Header().Set("Content-Type", "audio/mpeg")
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write([]byte("abcd"))
+				return
+			}
+			w.Header().Set("Content-Type", "audio/mpeg")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("abcd"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	t.Cleanup(nd.Close)
+
+	dir := t.TempDir()
+	store, err := kv.Open(filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(nd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := sse.NewHub()
+	svc := party.NewService(store, hub, gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	api := New(config.Config{StaticDir: filepath.Join(dir, "static"), SSEHeartbeat: time.Second}, gw, svc, hub, slog.Default())
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	put := func(id, mode string) string {
+		t.Helper()
+		doc := model.SessionDocument{
+			ID: id, JoinCode: id + "code12", HostUser: "host", Revision: 1,
+			ListeningMode: model.ListeningMode(mode),
+			Queue:         []model.QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+			Members:       []model.Member{{MemberID: "g1", Username: "guest", DisplayName: "G", Role: model.RoleGuest, JoinedAt: now}},
+			Transport:     model.Transport{State: model.TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: now},
+			CreatedAt:     now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+		}
+		if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+			t.Fatal(err)
+		}
+		tok, _ := auth.NewMemberToken()
+		_ = store.PutMember(ctx, kv.MemberRecord{
+			SessionID: id, MemberID: "g1", Username: "guest", Role: model.RoleGuest, TokenHash: auth.HashToken(tok),
+		})
+		return tok
+	}
+
+	getStream := func(sessionID, token, trackID string, withRange bool) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/rest/ext/party/sessions/"+sessionID+"/library/stream/"+trackID, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if withRange {
+			req.Header.Set("Range", "bytes=0-3")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	tokA := put("modeA", string(model.ListeningModeHostSpeaker))
+	res := getStream("modeA", tokA, "t1", false)
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("mode A stream: %d %s", res.StatusCode, body)
+	}
+
+	tokB := put("modeB", string(model.ListeningModeListenAlong))
+	res = getStream("modeB", tokB, "other", false)
+	body, _ = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-queued: %d %s", res.StatusCode, body)
+	}
+
+	res = getStream("modeB", tokB, "t1", false)
+	body, _ = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || string(body) != "abcd" {
+		t.Fatalf("mode B stream: %d %s", res.StatusCode, body)
+	}
+
+	res = getStream("modeB", tokB, "t1", true)
+	body, _ = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusPartialContent {
+		t.Fatalf("range: %d %s", res.StatusCode, body)
+	}
+}
+
 func TestMemberCookieSecureOnForwardedHTTPS(t *testing.T) {
 	srv, store, _ := testServerParts(t)
 	ctx := context.Background()

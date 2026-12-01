@@ -53,10 +53,13 @@ class PartyHostViewModel @Inject constructor(
         _showConfirm.value = false
     }
 
-    fun confirmStartParty(context: Context) {
+    fun confirmStartParty(
+        context: Context,
+        listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    ) {
         _showConfirm.value = false
         viewModelScope.launch {
-            val result = controller.startParty()
+            val result = controller.startParty(listeningMode = listeningMode)
             if (result.active && !result.spaUrl.isNullOrBlank()) {
                 _showInvite.value = true
             } else if (!result.error.isNullOrBlank()) {

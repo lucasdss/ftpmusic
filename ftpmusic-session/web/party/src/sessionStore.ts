@@ -30,6 +30,7 @@ export function structuralKey(state: SessionState): string {
     s.queue.map((q) => `${q.entryId}:${q.trackId}`).join(','),
     s.transport.entryId || '',
     s.transport.state,
+    s.listeningMode || 'host_speaker',
     s.members.length,
     s.permissions.guestsCanControlPlayback ? 1 : 0,
     s.permissions.guestsCanReorder ? 1 : 0,

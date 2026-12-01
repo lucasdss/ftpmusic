@@ -4,6 +4,8 @@ export type Band = 'CONTEXT' | 'PRIORITY' | 'LATE'
 
 export type TransportState = 'playing' | 'paused' | 'stopped'
 
+export type ListeningMode = 'host_speaker' | 'listen_along'
+
 export interface Permissions {
   guestsCanControlPlayback: boolean
   guestsCanReorder: boolean
@@ -49,6 +51,7 @@ export interface SessionDocument {
   joinCode: string
   hostUser: string
   revision: number
+  listeningMode?: ListeningMode
   permissions: Permissions
   members: Member[]
   queue: QueueEntry[]

@@ -28,6 +28,24 @@ const (
 	TransportStopped TransportState = "stopped"
 )
 
+// ListeningMode selects host-speaker vs listen-along party audio posture.
+type ListeningMode string
+
+const (
+	ListeningModeHostSpeaker ListeningMode = "host_speaker"
+	ListeningModeListenAlong ListeningMode = "listen_along"
+)
+
+// NormalizeListeningMode returns a valid mode; empty/unknown → host_speaker.
+func NormalizeListeningMode(m ListeningMode) ListeningMode {
+	switch m {
+	case ListeningModeListenAlong:
+		return ListeningModeListenAlong
+	default:
+		return ListeningModeHostSpeaker
+	}
+}
+
 // Permissions controls guest capabilities.
 type Permissions struct {
 	GuestsCanControlPlayback bool `json:"guestsCanControlPlayback"`
@@ -75,20 +93,21 @@ type PlaybackNode struct {
 
 // SessionDocument is the CAS source of truth for a party.
 type SessionDocument struct {
-	ID             string       `json:"id"`
-	JoinCode       string       `json:"joinCode"`
-	HostUser       string       `json:"hostUser"`
-	Revision       int64        `json:"revision"`
-	Permissions    Permissions  `json:"permissions"`
-	Members        []Member     `json:"members"`
-	Queue          []QueueEntry `json:"queue"`
-	Transport      Transport    `json:"transport"`
+	ID             string        `json:"id"`
+	JoinCode       string        `json:"joinCode"`
+	HostUser       string        `json:"hostUser"`
+	Revision       int64         `json:"revision"`
+	ListeningMode  ListeningMode `json:"listeningMode"`
+	Permissions    Permissions   `json:"permissions"`
+	Members        []Member      `json:"members"`
+	Queue          []QueueEntry  `json:"queue"`
+	Transport      Transport     `json:"transport"`
 	PlaybackNode   *PlaybackNode `json:"playbackNode,omitempty"`
-	PlaylistID     string       `json:"playlistId,omitempty"`
-	PinRequired    bool         `json:"pinRequired"`
-	CreatedAt      time.Time    `json:"createdAt"`
-	ExpiresAt      time.Time    `json:"expiresAt"`
-	LastActivityAt time.Time    `json:"lastActivityAt"`
+	PlaylistID     string        `json:"playlistId,omitempty"`
+	PinRequired    bool          `json:"pinRequired"`
+	CreatedAt      time.Time     `json:"createdAt"`
+	ExpiresAt      time.Time     `json:"expiresAt"`
+	LastActivityAt time.Time     `json:"lastActivityAt"`
 }
 
 // HostCreds stores host-delegated Subsonic auth for library proxy (never returned to SPA).
@@ -105,12 +124,13 @@ type HostCreds struct {
 type CreateSessionRequest struct {
 	SeedTrackIDs []string `json:"seedTrackIds"`
 	// SeedStartIndex is the Dual playhead index within SeedTrackIDs (default 0).
-	SeedStartIndex int    `json:"seedStartIndex"`
-	SeedPositionMs int64  `json:"seedPositionMs"`
-	SeedPlaying    bool   `json:"seedPlaying"`
-	Pin            string `json:"pin"`
-	IdleTTLSeconds int    `json:"idleTtlSeconds"`
-	DisplayName    string `json:"displayName"`
+	SeedStartIndex int           `json:"seedStartIndex"`
+	SeedPositionMs int64         `json:"seedPositionMs"`
+	SeedPlaying    bool          `json:"seedPlaying"`
+	ListeningMode  ListeningMode `json:"listeningMode"`
+	Pin            string        `json:"pin"`
+	IdleTTLSeconds int           `json:"idleTtlSeconds"`
+	DisplayName    string        `json:"displayName"`
 }
 
 // JoinRequest is the body for POST /sessions/{id}/join.

@@ -1,5 +1,16 @@
 package com.lucasdss.ftpmusic.app.party
 
+/** Party audio posture set at create (immutable for the session). */
+enum class PartyListeningMode(val wire: String) {
+    HostSpeaker("host_speaker"),
+    ListenAlong("listen_along");
+
+    companion object {
+        fun fromWire(raw: String?): PartyListeningMode =
+            entries.firstOrNull { it.wire.equals(raw, ignoreCase = true) } ?: HostSpeaker
+    }
+}
+
 /** Minimal session document fields the playback node needs. */
 data class PartySessionDocument(
     val id: String,
@@ -8,6 +19,7 @@ data class PartySessionDocument(
     val queue: List<PartyQueueEntry>,
     val transport: PartyTransport,
     val spaUrl: String = "",
+    val listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
 )
 
 data class PartyQueueEntry(

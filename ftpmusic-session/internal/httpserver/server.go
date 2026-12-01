@@ -63,6 +63,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/album/{albumId}", s.handleLibraryAlbum)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/song/{songId}", s.handleLibrarySong)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/cover/{coverId}", s.handleLibraryCover)
+	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/stream/{trackId}", s.handleLibraryStream)
 
 	s.mux.HandleFunc("GET /party/{joinCode}", s.handleSPA)
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
@@ -500,6 +501,57 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(res.Body)
+}
+
+func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	trackID := r.PathValue("trackId")
+	stream, err := s.svc.OpenQueueStream(r.Context(), id, member, trackID, r.Header.Get("Range"))
+	if err != nil {
+		switch {
+		case errors.Is(err, party.ErrStreamMode), errors.Is(err, party.ErrStreamTrackNotInQueue), errors.Is(err, party.ErrForbidden):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case err.Error() == "rate limited":
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+		case err.Error() == "trackId required":
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		default:
+			if errors.Is(err, kv.ErrNotFound) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		}
+		return
+	}
+	defer stream.Close()
+	if stream.Status >= 400 {
+		http.Error(w, "upstream stream error", stream.Status)
+		return
+	}
+	w.Header().Set("Content-Type", stream.ContentType)
+	w.Header().Set("Cache-Control", "private, no-store")
+	if stream.AcceptRanges != "" {
+		w.Header().Set("Accept-Ranges", stream.AcceptRanges)
+	} else {
+		w.Header().Set("Accept-Ranges", "bytes")
+	}
+	if stream.ContentRange != "" {
+		w.Header().Set("Content-Range", stream.ContentRange)
+	}
+	if stream.ContentLength != "" {
+		w.Header().Set("Content-Length", stream.ContentLength)
+	}
+	w.WriteHeader(stream.Status)
+	_, _ = io.Copy(w, stream.Body)
 }
 
 func (s *Server) handlePassThrough(w http.ResponseWriter, r *http.Request) {

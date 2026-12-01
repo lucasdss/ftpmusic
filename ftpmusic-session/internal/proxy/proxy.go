@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -156,4 +157,60 @@ func (g *Gateway) DoCover(auth url.Values, coverID string, size int) (CoverResul
 		ct = "image/jpeg"
 	}
 	return CoverResult{Body: body, ContentType: ct, Status: resp.StatusCode}, nil
+}
+
+// StreamResult is an open ND /rest/stream response (caller must Close Body).
+type StreamResult struct {
+	Body          io.ReadCloser
+	Status        int
+	ContentType   string
+	ContentLength string
+	AcceptRanges  string
+	ContentRange  string
+}
+
+// Close closes the upstream body when present.
+func (r *StreamResult) Close() error {
+	if r == nil || r.Body == nil {
+		return nil
+	}
+	return r.Body.Close()
+}
+
+// DoStream opens a streaming Subsonic stream.view call (Range-aware, no full buffer).
+func (g *Gateway) DoStream(ctx context.Context, auth url.Values, trackID string, rangeHeader string) (*StreamResult, error) {
+	u := *g.target
+	u.Path = strings.TrimRight(u.Path, "/") + "/rest/stream.view"
+	q := u.Query()
+	for k, vs := range auth {
+		for _, v := range vs {
+			q.Set(k, v)
+		}
+	}
+	q.Set("id", trackID)
+	u.RawQuery = q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if rangeHeader != "" {
+		req.Header.Set("Range", rangeHeader)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	return &StreamResult{
+		Body:          resp.Body,
+		Status:        resp.StatusCode,
+		ContentType:   ct,
+		ContentLength: resp.Header.Get("Content-Length"),
+		AcceptRanges:  resp.Header.Get("Accept-Ranges"),
+		ContentRange:  resp.Header.Get("Content-Range"),
+	}, nil
 }

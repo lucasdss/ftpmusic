@@ -26,6 +26,10 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrNoPlaybackLease is returned when heartbeat runs before a node is registered.
 	ErrNoPlaybackLease = errors.New("playback node not registered")
+	// ErrStreamMode is returned when guest stream is requested outside listen_along.
+	ErrStreamMode = errors.New("stream requires listen_along mode")
+	// ErrStreamTrackNotInQueue is returned when trackId is not in the live queue.
+	ErrStreamTrackNotInQueue = errors.New("track not in queue")
 )
 
 // Service owns party session lifecycle and mutations.
@@ -105,10 +109,11 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 		JoinedAt:    now,
 	}
 	doc := SessionDocument{
-		ID:       uuid.NewString(),
-		JoinCode: joinCode,
-		HostUser: user,
-		Revision: 1,
+		ID:            uuid.NewString(),
+		JoinCode:      joinCode,
+		HostUser:      user,
+		Revision:      1,
+		ListeningMode: NormalizeListeningMode(req.ListeningMode),
 		Permissions: Permissions{
 			GuestsCanControlPlayback: true,
 			GuestsCanReorder:         true,
@@ -751,6 +756,42 @@ func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.Memb
 		size = 800
 	}
 	return s.GW.DoCover(auth.HostCredsValues(creds), coverID, size)
+}
+
+// AuthorizeQueueStream checks Mode B + queue membership for guest audio.
+func (s *Service) AuthorizeQueueStream(ctx context.Context, sessionID string, member kv.MemberRecord, trackID string) error {
+	if trackID == "" {
+		return fmt.Errorf("trackId required")
+	}
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return fmt.Errorf("rate limited")
+	}
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	mode := NormalizeListeningMode(doc.ListeningMode)
+	if mode != ListeningModeListenAlong {
+		return ErrStreamMode
+	}
+	for _, e := range doc.Queue {
+		if e.TrackID == trackID {
+			return nil
+		}
+	}
+	return ErrStreamTrackNotInQueue
+}
+
+// OpenQueueStream authorizes and opens a proxied ND stream for a queued track.
+func (s *Service) OpenQueueStream(ctx context.Context, sessionID string, member kv.MemberRecord, trackID string, rangeHeader string) (*proxy.StreamResult, error) {
+	if err := s.AuthorizeQueueStream(ctx, sessionID, member, trackID); err != nil {
+		return nil, err
+	}
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GW.DoStream(ctx, auth.HostCredsValues(creds), trackID, rangeHeader)
 }
 
 // NodeOnline reports whether the playback node lease is fresh.

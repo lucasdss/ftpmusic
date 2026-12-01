@@ -7,6 +7,7 @@ type (
 	Role                   = model.Role
 	Band                   = model.Band
 	TransportState         = model.TransportState
+	ListeningMode          = model.ListeningMode
 	Permissions            = model.Permissions
 	Member                 = model.Member
 	QueueEntry             = model.QueueEntry
@@ -48,4 +49,12 @@ const (
 	TransportPlaying = model.TransportPlaying
 	TransportPaused  = model.TransportPaused
 	TransportStopped = model.TransportStopped
+
+	ListeningModeHostSpeaker = model.ListeningModeHostSpeaker
+	ListeningModeListenAlong = model.ListeningModeListenAlong
 )
+
+// NormalizeListeningMode re-exports model.NormalizeListeningMode.
+func NormalizeListeningMode(m ListeningMode) ListeningMode {
+	return model.NormalizeListeningMode(m)
+}

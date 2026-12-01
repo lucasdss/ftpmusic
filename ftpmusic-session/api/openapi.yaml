@@ -56,6 +56,10 @@ paths:
                 seedTrackIds:
                   type: array
                   items: { type: string }
+                listeningMode:
+                  type: string
+                  enum: [host_speaker, listen_along]
+                  default: host_speaker
                 pin: { type: string }
                 idleTtlSeconds: { type: integer, default: 14400 }
                 displayName: { type: string }
@@ -294,6 +298,33 @@ paths:
         "429":
           description: Rate limited
 
+  /rest/ext/party/sessions/{id}/library/stream/{trackId}:
+    get:
+      summary: Host-mediated queue track stream (listen_along only)
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: path
+          name: trackId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Full audio body from Navidrome stream
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content (Range)
+        "403":
+          description: Mode A, track not in queue, or forbidden
+        "429":
+          description: Rate limited
+        "502":
+          description: Upstream stream failure
+
   /rest/ext/party/sessions/{id}/kick:
     post:
       summary: Kick a guest and revoke their memberToken
@@ -389,6 +420,11 @@ components:
     SessionDocument:
       type: object
       description: See docs/NAVIDROME_SESSION_SIDECAR.md §5.2
+      properties:
+        listeningMode:
+          type: string
+          enum: [host_speaker, listen_along]
+          default: host_speaker
     QueueOp:
       type: object
       required: [op, expectedRevision]

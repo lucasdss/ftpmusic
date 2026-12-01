@@ -58,8 +58,29 @@ internal object PartyJson {
                 },
             ),
             spaUrl = o.optString("spaUrl", ""),
+            listeningMode = PartyListeningMode.fromWire(o.optString("listeningMode", "")),
         )
     }
+
+    fun createSessionBody(
+        displayName: String,
+        seedTrackIds: List<String>,
+        seedStartIndex: Int,
+        seedPositionMs: Long,
+        seedPlaying: Boolean,
+        listeningMode: PartyListeningMode,
+    ): String = JSONObject()
+        .put("displayName", displayName)
+        .put("listeningMode", listeningMode.wire)
+        .apply {
+            if (seedTrackIds.isNotEmpty()) {
+                put("seedTrackIds", JSONArray(seedTrackIds))
+                put("seedStartIndex", seedStartIndex.coerceAtLeast(0))
+                put("seedPositionMs", seedPositionMs.coerceAtLeast(0L))
+                put("seedPlaying", seedPlaying)
+            }
+        }
+        .toString()
 
     fun sessionFromWelcomeOrDelta(data: String): PartySessionDocument? {
         val o = JSONObject(data)

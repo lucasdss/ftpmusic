@@ -259,8 +259,9 @@ Request bodies: [`ftpmusic-session/api/openapi.yaml`](../ftpmusic-session/api/op
 8. Process death: re-register playback-node, resubscribe SSE, recover from
    session snapshot (not a Navidrome playlist).
 
-v1 audio is **host-only** (phone / Cast / BT). Guest browsers are control +
-browse only.
+Mode A (`host_speaker`) audio is **host-only** (phone / Cast / BT); guest
+browsers are control + browse only. Mode B (`listen_along`) adds queue-scoped
+browser stream via `…/library/stream/{trackId}` (ADR-0174).
 
 ## 7. Security and exposure model
 

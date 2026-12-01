@@ -64,21 +64,18 @@ class PartyApiClient @Inject constructor(
         seedStartIndex: Int = 0,
         seedPositionMs: Long = 0L,
         seedPlaying: Boolean = false,
+        listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
     ): PartyCreateResult {
         val base = baseUrl()
         require(base.isNotBlank()) { "server not configured" }
-        val body = JSONObject()
-            .put("displayName", displayName)
-            .apply {
-                if (seedTrackIds.isNotEmpty()) {
-                    put("seedTrackIds", org.json.JSONArray(seedTrackIds))
-                    put("seedStartIndex", seedStartIndex.coerceAtLeast(0))
-                    put("seedPositionMs", seedPositionMs.coerceAtLeast(0L))
-                    put("seedPlaying", seedPlaying)
-                }
-            }
-            .toString()
-            .toRequestBody(jsonMedia)
+        val body = PartyJson.createSessionBody(
+            displayName = displayName,
+            seedTrackIds = seedTrackIds,
+            seedStartIndex = seedStartIndex,
+            seedPositionMs = seedPositionMs,
+            seedPlaying = seedPlaying,
+            listeningMode = listeningMode,
+        ).toRequestBody(jsonMedia)
         val req = Request.Builder()
             .url("$base/rest/ext/party/sessions?${authQuery()}")
             .post(body)

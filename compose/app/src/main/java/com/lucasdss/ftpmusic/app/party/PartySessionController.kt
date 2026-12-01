@@ -18,6 +18,7 @@ data class PartyHostState(
     val joinCode: String? = null,
     val spaUrl: String? = null,
     val memberId: String? = null,
+    val listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
     val error: String? = null,
 )
 
@@ -41,14 +42,17 @@ class PartySessionController @Inject constructor(
 
     fun isPartyActive(): Boolean = fence.isActive()
 
-    suspend fun startParty(displayName: String = "Host"): PartyHostState = withContext(Dispatchers.IO) {
+    suspend fun startParty(
+        displayName: String = "Host",
+        listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    ): PartyHostState = withContext(Dispatchers.IO) {
         if (_state.value.active) {
             return@withContext _state.value
         }
         if (!startInFlight.compareAndSet(false, true)) {
             return@withContext _state.value.copy(starting = true)
         }
-        _state.value = PartyHostState(starting = true)
+        _state.value = PartyHostState(starting = true, listeningMode = listeningMode)
         try {
             if (!health.isAvailable()) {
                 health.probe()
@@ -75,6 +79,7 @@ class PartySessionController @Inject constructor(
                 seedStartIndex = snap.startIndex,
                 seedPositionMs = snap.positionMs,
                 seedPlaying = snap.playing,
+                listeningMode = listeningMode,
             )
             val deviceId = api.newDeviceId()
             try {
@@ -91,6 +96,7 @@ class PartySessionController @Inject constructor(
                 throw e
             }
             val relative = created.spaUrl.ifBlank { "/party/${created.session.joinCode}" }
+            val mode = created.session.listeningMode
             val next = PartyHostState(
                 active = true,
                 starting = false,
@@ -98,6 +104,7 @@ class PartySessionController @Inject constructor(
                 joinCode = created.session.joinCode,
                 spaUrl = PartyApiClient.absoluteSpaUrl(relative),
                 memberId = created.memberId,
+                listeningMode = mode,
             )
             _state.value = next
             next

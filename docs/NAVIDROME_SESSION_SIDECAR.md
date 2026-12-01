@@ -260,6 +260,7 @@ each call (transparent). Mutating bodies include `expectedRevision` unless noted
 | GET | `/rest/ext/party/sessions/{id}/library/search` | Member | Host-mediated `search3` proxy; redacted hits |
 | GET | `/rest/ext/party/sessions/{id}/library/album/{albumId}` | Member | Host-mediated album + tracks |
 | GET | `/rest/ext/party/sessions/{id}/library/song/{songId}` | Member | Host-mediated song meta (validate before queue add) |
+| GET | `/rest/ext/party/sessions/{id}/library/stream/{trackId}` | Member | Mode B (`listen_along`) only; queue-ACL ND stream proxy (Range) |
 | GET | `/party/{joinCode}` | Browser | SPA shell; join UX + control UI |
 | GET | `/party/assets/*` | Browser | Fingerprinted static JS/CSS |
 

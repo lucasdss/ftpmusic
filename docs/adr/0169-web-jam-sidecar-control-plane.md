@@ -40,8 +40,9 @@ is still draft; plugins do not serve guest SPAs (JSONForms is admin config only)
 4. **Library:** **Host-mediated session proxy**
    (`…/library/search` etc.). Guests need no ND account. Link secrecy + TTL +
    PIN + rate limits bound exposure.
-5. **Audio:** Host playback node only (phone / Cast / BT). Guests never Cast
-   senders; no guest local audio in v1.
+5. **Audio (Mode A / `host_speaker`):** Host playback node only (phone / Cast /
+   BT). Guests never Cast senders; no guest local audio in Mode A. Mode B
+   Listen Along (`listen_along`) is defined in ADR-0174.
 6. **Native UI during party:** Dual is a **playback projection**. Control SoT
    is sidecar CAS. Native queue mutation either blocked or forwarded through
    party APIs.

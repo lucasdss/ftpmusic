@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.party.PartyQrEncoder
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.spacingL
@@ -42,6 +43,7 @@ import com.lucasdss.ftpmusic.app.ui.spacingXL
 fun PartyInviteSheet(
     spaUrl: String,
     joinCode: String?,
+    listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -69,7 +71,13 @@ fun PartyInviteSheet(
             )
             Spacer(Modifier.height(spacingS()))
             Text(
-                stringResource(R.string.player_party_invite_hint),
+                stringResource(
+                    if (listeningMode == PartyListeningMode.ListenAlong) {
+                        R.string.player_party_invite_hint_listen_along
+                    } else {
+                        R.string.player_party_invite_hint
+                    },
+                ),
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = spacingM()),

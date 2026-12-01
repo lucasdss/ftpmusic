@@ -200,8 +200,10 @@ resume code stays orthogonal.
 
 **Spotify:** Accept invite; choose in-person vs remote (Premium).
 
-**FTP Music MVP:** **In-person controller only** (guest hears host speaker; no
-local synced audio). Remote multi-device A/V sync = later research.
+**FTP Music MVP:** **Mode A Host Speaker** (guest hears host speaker; SPA
+control-only). **Mode B Listen Along** (browser guests stream queue audio,
+soft-synced) — ADR-0174 / `specs/party-listen-along-spec.md`. Sample-accurate
+multi-room DSP remains out of scope.
 
 **How to implement:**
 
@@ -606,7 +608,7 @@ Coverage bar per android-feature-loop: ≥80% on new `party` packages.
 | Cloud session | None | Host mesh ± plugin KV |
 | Multi-user queue write | OOS; public playlist read | Guest→host→playlist / plugin |
 | BLE / Wi‑Fi invite | A2DP only; Cast discovery | QR + BLE; Wi‑Fi control |
-| Remote synced listen | No | Defer (hard) |
+| Remote synced listen | Mode B Listen Along (browser soft-sync, ADR-0174) | Soft deadband; not sample-accurate |
 | Group recommendations | Daily Mix personal | Defer |
 | Cast multi-guest | Single sender | Host-only Cast + guest cmds |
 

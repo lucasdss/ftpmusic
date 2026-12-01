@@ -142,7 +142,7 @@ as the SPA (`PartyHostCommander`); Dual/Exo update only through SSE apply:
 - Host permissions / kick UI in SPA
 - Drag-and-drop reorder
 - Seek scrubber UI (progress remains display-only)
-- Guest local audio / BLE / mesh
+- Guest local audio / BLE / mesh (Mode A); Mode B Listen Along is ADR-0174
 - SPA queue virtualization (defer until queues ≫50)
 
 ## Acceptance

@@ -16,6 +16,8 @@ import {
 } from './api'
 import { CoverArt } from './CoverArt'
 import { suggestedGuestDisplayName } from './guestDisplayName'
+import { ListenAlongPlayer, type ListenAlongStatus } from './listenAlongPlayer'
+import { isListenAlong } from './listenAlongSync'
 import { transportControlsEnabled } from './partyControlBusy'
 import { ProgressBar } from './ProgressBar'
 import {
@@ -58,6 +60,9 @@ export default function App() {
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | null>(null)
   const structRef = useRef(structuralKey(store.getState()))
+  const [listenStatus, setListenStatus] = useState<ListenAlongStatus>('locked')
+  const [localListenVolume, setLocalListenVolume] = useState(1)
+  const listenPlayerRef = useRef<ListenAlongPlayer | null>(null)
 
   // Structural subscribe: ignore pure positionMs projection ticks (ProgressBar owns those).
   useEffect(() => {
@@ -102,6 +107,31 @@ export default function App() {
   useEffect(() => {
     if (pinReq) setPinRequired(true)
   }, [pinReq])
+
+  const listenAlong = isListenAlong(state.session)
+  useEffect(() => {
+    if (!listenAlong || !joined) {
+      listenPlayerRef.current?.dispose()
+      listenPlayerRef.current = null
+      setListenStatus('locked')
+      return
+    }
+    const player = new ListenAlongPlayer(setListenStatus)
+    player.setLocalVolume(localListenVolume)
+    listenPlayerRef.current = player
+    const unbind = player.bind(store)
+    return () => {
+      unbind()
+      player.dispose()
+      if (listenPlayerRef.current === player) listenPlayerRef.current = null
+    }
+    // localListenVolume applied via separate effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listenAlong, joined, state.session?.id])
+
+  useEffect(() => {
+    listenPlayerRef.current?.setLocalVolume(localListenVolume)
+  }, [localListenVolume])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -276,6 +306,41 @@ export default function App() {
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
             <ProgressBar store={store} durationSec={track?.duration} />
+            {listenAlong && (
+              <div className="listen-along" data-testid="listen-along">
+                {listenStatus === 'locked' ? (
+                  <button
+                    type="button"
+                    className="listen-unlock"
+                    onClick={() => void listenPlayerRef.current?.unlock()}
+                  >
+                    Start listening
+                  </button>
+                ) : (
+                  <p className="listen-status" role="status">
+                    {listenStatus === 'host_offline'
+                      ? 'Host offline — listening paused'
+                      : listenStatus === 'catching_up'
+                        ? 'Catching up…'
+                        : 'Synced'}
+                  </p>
+                )}
+                <label className="volume compact">
+                  <span className="volume-label">
+                    Your volume {Math.round(localListenVolume * 100)}%
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={localListenVolume}
+                    onChange={(e) => setLocalListenVolume(Number(e.target.value))}
+                    aria-label="Local listen-along volume"
+                  />
+                </label>
+              </div>
+            )}
             {/* C5: volume lives in Now pane only (not sticky). Debounced without transportBusy. */}
             <VolumeControl
               volume={session.transport.volume ?? 1}

@@ -403,6 +403,32 @@ button.primary,
   font-weight: 600;
 }
 
+.listen-along {
+  display: grid;
+  gap: 10px;
+  width: min(360px, 100%);
+  margin: 8px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.listen-unlock {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 12px;
+  min-height: 48px;
+  font-weight: 600;
+}
+
+.listen-status {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 .volume {
   display: grid;
   gap: 6px;

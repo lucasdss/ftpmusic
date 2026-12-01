@@ -313,6 +313,48 @@ func TestPlayEntrySeatsTransport(t *testing.T) {
 	}
 }
 
+func TestNormalizeListeningModeDefault(t *testing.T) {
+	if NormalizeListeningMode("") != ListeningModeHostSpeaker {
+		t.Fatal("empty should default host_speaker")
+	}
+	if NormalizeListeningMode("nope") != ListeningModeHostSpeaker {
+		t.Fatal("unknown should default host_speaker")
+	}
+	if NormalizeListeningMode(ListeningModeListenAlong) != ListeningModeListenAlong {
+		t.Fatal("listen_along should stick")
+	}
+}
+
+func TestAuthorizeQueueStreamModeAndACL(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeHostSpeaker,
+		Queue:         []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:     Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: time.Now().UTC()},
+	}, "")
+	if err := svc.AuthorizeQueueStream(ctx, "s1", guest, "t1"); err != ErrStreamMode {
+		t.Fatalf("mode A: want ErrStreamMode, got %v", err)
+	}
+
+	seedSession(t, store, model.SessionDocument{
+		ID: "s2", JoinCode: "code654321", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Queue:         []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:     Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest.SessionID = "s2"
+	if err := svc.AuthorizeQueueStream(ctx, "s2", guest, "t1"); err != nil {
+		t.Fatalf("mode B queued: %v", err)
+	}
+	if err := svc.AuthorizeQueueStream(ctx, "s2", guest, "other"); err != ErrStreamTrackNotInQueue {
+		t.Fatalf("mode B non-queued: want ErrStreamTrackNotInQueue, got %v", err)
+	}
+}
+
 func TestApplyQueueSameEntryStampsHeartbeatPosition(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()
