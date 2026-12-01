@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -223,6 +224,94 @@ class PartyHostCommanderTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun pauseThenSkip_useDistinctClientTags() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val tags = mutableListOf<String?>()
+        every {
+            api.transportOp(any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            tags += arg<String?>(7)
+            val op = arg<String>(2)
+            val rev = arg<Long>(3)
+            when (op) {
+                "pause" -> PartyCasResult.Ok(
+                    session(rev + 1).copy(
+                        transport = PartyTransport("paused", "t1", "e1", 1_000L),
+                    ),
+                )
+                else -> PartyCasResult.Ok(
+                    session(rev + 1, entryId = "e2", trackId = "t2"),
+                )
+            }
+        }
+
+        commander.pause(1_000L)
+        awaitVerify { assertEquals(1, tags.size) }
+        commander.skip()
+        awaitVerify { assertEquals(2, tags.size) }
+
+        assertTrue(tags[0].orEmpty().isNotBlank())
+        assertTrue(tags[1].orEmpty().isNotBlank())
+        assertNotEquals(tags[0], tags[1])
+        assertFalse(tags.any { it == "android-host" })
+    }
+
+    @Test
+    fun skip_reusesSameClientTagAcrossConflictRetries() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val tags = mutableListOf<String?>()
+        every {
+            api.transportOp("s1", "token", "skip", 1, any(), any(), any(), any())
+        } answers {
+            tags += arg<String?>(7)
+            PartyCasResult.Conflict(session(2))
+        }
+        every {
+            api.transportOp("s1", "token", "skip", 2, any(), any(), any(), any())
+        } answers {
+            tags += arg<String?>(7)
+            PartyCasResult.Ok(session(3, entryId = "e2", trackId = "t2"))
+        }
+
+        commander.skip()
+        awaitVerify { assertEquals(2, tags.size) }
+        assertEquals(tags[0], tags[1])
+        assertTrue(tags[0].orEmpty().isNotBlank())
+        assertNotEquals("android-host", tags[0])
+    }
+
+    @Test
+    fun isIdempotentClientTagNoop_detectsUnchangedRevisionTransport() {
+        val before = session(4)
+        assertTrue(
+            PartyHostCommander.isIdempotentClientTagNoop(
+                before = before,
+                expectedRev = 4,
+                after = before,
+            ),
+        )
+        assertFalse(
+            PartyHostCommander.isIdempotentClientTagNoop(
+                before = before,
+                expectedRev = 4,
+                after = session(5).copy(
+                    transport = PartyTransport("paused", "t1", "e1", 0),
+                ),
+            ),
+        )
     }
 
     @Test

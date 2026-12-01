@@ -33,6 +33,8 @@ app.*.map.json
 
 # Local development configuration
 test_config.yaml
+.navidrome.key
+*.navidrome.key
 .worktrees/
 .gradle/
 compose/.gradle/

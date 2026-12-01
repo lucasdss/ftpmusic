@@ -36,6 +36,15 @@ feedback. SSE apply remains idempotent.
 `applySession`. Consistency relies on shared CAS SoT + idempotent transport.
 Optional next: [`party-host-apply-sse-mutex-followup.md`](party-host-apply-sse-mutex-followup.md).
 
+### C6c — Per-action `clientTag` (SPA parity)
+
+Host Android transport/queue CAS must send a **fresh UUID `clientTag` per user
+action** (reuse only across 409 retries of that same action). A fixed session-wide
+tag (e.g. `android-host`) is treated as idempotent success by the sidecar KV
+store: HTTP Ok, no revision bump, no SSE delta — host NP controls appear live
+(`cas ok`) while audio never changes. SPA already uses `crypto.randomUUID()` per
+op; Android must match.
+
 ### C7 — Zero-hiccup reorder
 
 Single-item move: Dual + `moveMediaItem` / Cast `Move`. Never `setMediaItems` /

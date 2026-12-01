@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.party
 import android.os.SystemClock
 import android.util.Log
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,9 @@ import kotlinx.coroutines.withContext
  * Host app → sidecar CAS bridge (Spotify-style). After CAS Ok the host applies
  * locally via [localTransportApplier] so NP controls are immediately audible
  * (C6b); SSE echo remains idempotent.
+ *
+ * Each transport/queue action uses a fresh [clientTag] (SPA parity). A fixed tag
+ * is treated as idempotent success by the sidecar and freezes host controls.
  */
 @Singleton
 class PartyHostCommander @Inject constructor(
@@ -115,6 +119,7 @@ class PartyHostCommander @Inject constructor(
 
     fun queueAdd(trackId: String, band: String = "CONTEXT") {
         if (!isPartyActive()) return
+        val tag = newClientTag()
         scope.launch {
             casQueue { rev, sid, token ->
                 api.queueOp(
@@ -124,7 +129,7 @@ class PartyHostCommander @Inject constructor(
                     expectedRevision = rev,
                     trackId = trackId,
                     band = band,
-                    clientTag = "android-host",
+                    clientTag = tag,
                 )
             }
         }
@@ -132,6 +137,7 @@ class PartyHostCommander @Inject constructor(
 
     fun queueRemove(entryId: String) {
         if (!isPartyActive()) return
+        val tag = newClientTag()
         scope.launch {
             casQueue { rev, sid, token ->
                 api.queueOp(
@@ -140,7 +146,7 @@ class PartyHostCommander @Inject constructor(
                     op = "remove",
                     expectedRevision = rev,
                     entryId = entryId,
-                    clientTag = "android-host",
+                    clientTag = tag,
                 )
             }
         }
@@ -150,6 +156,7 @@ class PartyHostCommander @Inject constructor(
         if (!isPartyActive() || entryIds.isEmpty()) return
         scope.launch {
             for (id in entryIds) {
+                val tag = newClientTag()
                 val ok = casQueue { rev, sid, token ->
                     api.queueOp(
                         sessionId = sid,
@@ -157,7 +164,7 @@ class PartyHostCommander @Inject constructor(
                         op = "remove",
                         expectedRevision = rev,
                         entryId = id,
-                        clientTag = "android-host",
+                        clientTag = tag,
                     )
                 }
                 if (!ok) break
@@ -167,6 +174,7 @@ class PartyHostCommander @Inject constructor(
 
     fun queueMove(entryId: String, toIndex: Int) {
         if (!isPartyActive()) return
+        val tag = newClientTag()
         scope.launch {
             casQueue { rev, sid, token ->
                 api.queueOp(
@@ -176,7 +184,7 @@ class PartyHostCommander @Inject constructor(
                     expectedRevision = rev,
                     entryId = entryId,
                     toIndex = toIndex,
-                    clientTag = "android-host",
+                    clientTag = tag,
                 )
             }
         }
@@ -193,7 +201,11 @@ class PartyHostCommander @Inject constructor(
             "ftpmusic-party",
             "cas enqueue op=$op",
         )
+        // One tag per user action; reuse across 409 retries inside casOnce.
+        val tag = newClientTag()
         scope.launch {
+            val before = mirror.sessionOrNull()
+            val expectedRev = mirror.revision()
             var applied: PartySessionDocument? = null
             val ok = casTransport { rev, sid, token ->
                 val result = api.transportOp(
@@ -204,7 +216,7 @@ class PartyHostCommander @Inject constructor(
                     positionMs = positionMs,
                     entryId = entryId,
                     volume = volume,
-                    clientTag = "android-host",
+                    clientTag = tag,
                 )
                 if (result is PartyCasResult.Ok) {
                     applied = result.session
@@ -219,6 +231,15 @@ class PartyHostCommander @Inject constructor(
                 return@launch
             }
             val session = applied ?: mirror.sessionOrNull() ?: return@launch
+            // Idempotent clientTag hit: Ok with unchanged revision/transport — do not
+            // pretend the local player should change.
+            if (before != null && isIdempotentClientTagNoop(before, expectedRev, session)) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-party",
+                    "cas noop-tag op=$op rev=${session.revision}",
+                )
+                return@launch
+            }
             // C6b: host-immediate apply (skip for volume — already local / SSE).
             val applier = localTransportApplier
             if (op != "setVolume" && applier != null) {
@@ -296,5 +317,22 @@ class PartyHostCommander @Inject constructor(
         private const val TAG = "PartyHostCommander"
         internal const val CAS_ATTEMPTS = 5
         private const val AUTO_ADVANCE_DEBOUNCE_MS = 300L
+
+        internal fun newClientTag(): String = UUID.randomUUID().toString()
+
+        internal fun isIdempotentClientTagNoop(
+            before: PartySessionDocument,
+            expectedRev: Long,
+            after: PartySessionDocument,
+        ): Boolean {
+            if (after.revision != expectedRev) return false
+            val a = before.transport
+            val b = after.transport
+            return a.state == b.state &&
+                a.entryId == b.entryId &&
+                a.trackId == b.trackId &&
+                a.positionMs == b.positionMs &&
+                a.volume == b.volume
+        }
     }
 }
