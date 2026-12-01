@@ -261,6 +261,8 @@ each call (transparent). Mutating bodies include `expectedRevision` unless noted
 | GET | `/rest/ext/party/sessions/{id}/library/album/{albumId}` | Member | Host-mediated album + tracks |
 | GET | `/rest/ext/party/sessions/{id}/library/song/{songId}` | Member | Host-mediated song meta (validate before queue add) |
 | GET | `/rest/ext/party/sessions/{id}/library/stream/{trackId}` | Member | Mode B (`listen_along`) only; queue-ACL ND stream proxy (Range) |
+| POST | `/rest/ext/party/sessions/{id}/suggestions` | Member | Mode B suggest track → SSE `suggestion` |
+| POST | `/rest/ext/party/sessions/{id}/suggestions/{suggestionId}/resolve` | Host | `play_now` / `play_next` / `add` / `decline` → SSE `suggestion_resolved` + delta |
 | GET | `/party/{joinCode}` | Browser | SPA shell; join UX + control UI |
 | GET | `/party/assets/*` | Browser | Fingerprinted static JS/CSS |
 

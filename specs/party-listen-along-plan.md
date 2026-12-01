@@ -37,9 +37,15 @@ ADR: [`docs/adr/0174-party-listen-along-mode.md`](../docs/adr/0174-party-listen-
 | 4 | Link streams whole library | Mode B + queue-only ACL + PIN/TTL/rate limits |
 | 5 | Host offline freewheels | Pause after grace when nodeOffline |
 
+## Follow-up: suggest-to-play + read-only SPA
+
+- Mode B: host-only queue/transport; SPA Suggest → SSE → App resolve UI
+- Queue-updated toast on SPA for Mode A + B
+
 ## Test plan
 
 - Go: default mode; Mode A 403; Mode B ACL allow/deny; auth revoke
-- SPA Vitest: deadband helpers; mode gating
-- Android unit: createSession JSON includes listeningMode
+- Go: Mode B guest queue 403; suggest/resolve paths
+- SPA Vitest: deadband helpers; mode gating; queue-change toast predicate
+- Android unit: createSession JSON includes listeningMode; suggestion parse
 - Manual: two browsers + host skip/pause/seek; Mode A no stream calls

@@ -49,6 +49,32 @@ class PartyHostCommander @Inject constructor(
     fun setVolume(volume: Float) =
         enqueueTransport("setVolume", volume = volume.coerceIn(0f, 1f))
 
+    /** Host resolves a Mode B suggestion (play_now / play_next / add / decline). */
+    fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
+        if (!isPartyActive()) return
+        scope.launch {
+            val ok = casOnce { rev, sid, token ->
+                api.resolveSuggestion(
+                    sessionId = sid,
+                    memberToken = token,
+                    suggestionId = suggestionId,
+                    action = action,
+                    expectedRevision = rev,
+                )
+            }
+            mirror.clearPendingSuggestion()
+            if (ok && action != PartySuggestionAction.Decline) {
+                val session = mirror.sessionOrNull() ?: return@launch
+                val applier = localTransportApplier
+                if (applier != null) {
+                    withContext(Dispatchers.Main) {
+                        applier.invoke(session)
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Natural Exo AUTO advance while party is live: CAS session forward so later
      * queue deltas cannot yank the player back to the finished entry.

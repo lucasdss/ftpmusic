@@ -325,6 +325,41 @@ func TestNormalizeListeningModeDefault(t *testing.T) {
 	}
 }
 
+func TestListenAlongGuestQueueForbidden(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Permissions:   Permissions{GuestsCanReorder: true, GuestsCanControlPlayback: true},
+		Queue:         []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:     Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	_, err := svc.ApplyQueue(ctx, "s1", guest, QueueOp{Op: "remove", EntryID: "e1", ExpectedRevision: 1})
+	if err != ErrForbidden {
+		t.Fatalf("want ErrForbidden, got %v", err)
+	}
+	_, err = svc.ApplyTransport(ctx, "s1", guest, TransportOp{Op: "pause", ExpectedRevision: 1})
+	if err != ErrForbidden {
+		t.Fatalf("transport want ErrForbidden, got %v", err)
+	}
+}
+
+func TestCreateSuggestionRequiresListenAlong(t *testing.T) {
+	svc, store := testService(t)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeHostSpeaker,
+		Transport:     Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	_, err := svc.CreateSuggestion(context.Background(), "s1", guest, CreateSuggestionRequest{TrackID: "t1"})
+	if err != ErrSuggestMode {
+		t.Fatalf("want ErrSuggestMode, got %v", err)
+	}
+}
+
 func TestAuthorizeQueueStreamModeAndACL(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()

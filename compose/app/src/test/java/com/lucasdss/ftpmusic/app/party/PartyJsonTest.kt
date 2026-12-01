@@ -75,4 +75,48 @@ class PartyJsonTest {
         assertEquals("s", s.id)
         assertEquals(3L, s.revision)
     }
+
+    @Test
+    fun parseSuggestion() {
+        val sug = PartyJson.parseSuggestion(
+            """
+            {
+              "id":"sg1",
+              "trackId":"t9",
+              "title":"Hello",
+              "artist":"World",
+              "suggestedByMemberId":"g1",
+              "suggestedByName":"Ada",
+              "status":"pending"
+            }
+            """.trimIndent(),
+        )
+        assertEquals("sg1", sug.id)
+        assertEquals("t9", sug.trackId)
+        assertEquals("Hello", sug.title)
+        assertEquals("Ada", sug.suggestedByName)
+        assertEquals("pending", sug.status)
+    }
+
+    @Test
+    fun parseResolveResponse() {
+        val session = PartyJson.parseResolveResponse(
+            """
+            {
+              "session": {
+                "id":"sid",
+                "joinCode":"c",
+                "revision":4,
+                "listeningMode":"listen_along",
+                "queue":[],
+                "transport":{"state":"playing"}
+              },
+              "resolution":{"suggestionId":"sg1","status":"accepted","action":"add"}
+            }
+            """.trimIndent(),
+        )!!
+        assertEquals("sid", session.id)
+        assertEquals(4L, session.revision)
+        assertEquals(PartyListeningMode.ListenAlong, session.listeningMode)
+    }
 }

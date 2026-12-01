@@ -87,4 +87,25 @@ internal object PartyJson {
         val session = o.optJSONObject("session") ?: return null
         return parseSession(session)
     }
+
+    fun parseSuggestion(raw: String): PartySuggestion = parseSuggestion(JSONObject(raw))
+
+    fun parseSuggestion(o: JSONObject): PartySuggestion =
+        PartySuggestion(
+            id = o.getString("id"),
+            trackId = o.optString("trackId"),
+            title = o.optString("title"),
+            artist = o.optString("artist"),
+            coverId = o.optString("coverId"),
+            duration = o.optInt("duration"),
+            suggestedByMemberId = o.optString("suggestedByMemberId"),
+            suggestedByName = o.optString("suggestedByName"),
+            status = o.optString("status", "pending"),
+        )
+
+    fun parseResolveResponse(raw: String): PartySessionDocument? {
+        val o = JSONObject(raw)
+        val session = o.optJSONObject("session") ?: return null
+        return parseSession(session)
+    }
 }

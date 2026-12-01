@@ -154,6 +154,10 @@ class PartyPlaybackNode @Inject constructor(
                 val session = PartyJson.sessionFromWelcomeOrDelta(data) ?: return
                 applySession(session)
             }
+            "suggestion" -> {
+                val sug = runCatching { PartyJson.parseSuggestion(data) }.getOrNull() ?: return
+                mirror.offerSuggestion(sug)
+            }
             "ended" -> {
                 Log.i(TAG, "party ended remotely")
                 withContext(Dispatchers.Main) {

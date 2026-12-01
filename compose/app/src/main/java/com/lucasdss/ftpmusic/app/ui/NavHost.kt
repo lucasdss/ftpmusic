@@ -150,6 +150,7 @@ fun FtpmusicNavHost() {
     val partyHostState by partyHostViewModel.partyState.collectAsStateWithLifecycle()
     val partyShowConfirm by partyHostViewModel.showConfirm.collectAsStateWithLifecycle()
     val partyShowInvite by partyHostViewModel.showInvite.collectAsStateWithLifecycle()
+    val partyPendingSuggestion by partyHostViewModel.pendingSuggestion.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
@@ -1493,6 +1494,14 @@ fun FtpmusicNavHost() {
                                     onDismiss = { partyHostViewModel.dismissInvite() },
                                 )
                             }
+                        }
+                        val pendingSuggestion = partyPendingSuggestion
+                        if (partyHostState.active && pendingSuggestion != null) {
+                            com.lucasdss.ftpmusic.app.ui.player.PartySuggestionSheet(
+                                suggestion = pendingSuggestion,
+                                onResolve = { action -> partyHostViewModel.resolveSuggestion(action) },
+                                onDismiss = { partyHostViewModel.dismissSuggestion() },
+                            )
                         }
 
                         if (showSaveTrackPlaylist) {

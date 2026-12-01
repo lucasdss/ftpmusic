@@ -227,6 +227,111 @@ func TestPlaybackNodeRequiresSubsonicAndHost(t *testing.T) {
 	_ = res.Body.Close()
 }
 
+func TestSuggestionsListenAlongFlow(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "getSong") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"t1","title":"Song","artist":"Art","album":"A","coverArt":"c1","duration":120}}}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	t.Cleanup(nd.Close)
+
+	dir := t.TempDir()
+	store, err := kv.Open(filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(nd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := sse.NewHub()
+	svc := party.NewService(store, hub, gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	api := New(config.Config{StaticDir: filepath.Join(dir, "static"), SSEHeartbeat: time.Second}, gw, svc, hub, slog.Default())
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "sessB", JoinCode: "deadbeef02", HostUser: "host", Revision: 1,
+		ListeningMode: model.ListeningModeListenAlong,
+		Permissions:   model.Permissions{GuestsCanControlPlayback: true, GuestsCanReorder: true, GuestsCanSkip: true},
+		Members: []model.Member{
+			{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest", DisplayName: "Ada", Role: model.RoleGuest, JoinedAt: now},
+		},
+		Queue:     []model.QueueEntry{{EntryID: "e0", TrackID: "t0", Title: "Old"}},
+		Transport: model.Transport{State: model.TransportPlaying, EntryID: "e0", TrackID: "t0", UpdatedAt: now},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+	hostTok, _ := auth.NewMemberToken()
+	guestTok, _ := auth.NewMemberToken()
+	_ = store.PutMember(ctx, kv.MemberRecord{SessionID: "sessB", MemberID: "host1", Username: "host", Role: model.RoleHost, TokenHash: auth.HashToken(hostTok)})
+	_ = store.PutMember(ctx, kv.MemberRecord{SessionID: "sessB", MemberID: "g1", Username: "guest", Role: model.RoleGuest, TokenHash: auth.HashToken(guestTok)})
+
+	// Mode A suggest forbidden
+	docA := doc
+	docA.ID = "sessA"
+	docA.JoinCode = "deadbeef0a"
+	docA.ListeningMode = model.ListeningModeHostSpeaker
+	_ = store.PutSession(ctx, docA, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"})
+	guestTokA, _ := auth.NewMemberToken()
+	_ = store.PutMember(ctx, kv.MemberRecord{SessionID: "sessA", MemberID: "g1", Username: "guest", Role: model.RoleGuest, TokenHash: auth.HashToken(guestTokA)})
+	reqA, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sessA/suggestions", strings.NewReader(`{"trackId":"t1"}`))
+	reqA.Header.Set("Authorization", "Bearer "+guestTokA)
+	reqA.Header.Set("Content-Type", "application/json")
+	resA, err := http.DefaultClient.Do(reqA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resA.Body.Close()
+	if resA.StatusCode != http.StatusForbidden {
+		t.Fatalf("mode A suggest: %d", resA.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sessB/suggestions", strings.NewReader(`{"trackId":"t1"}`))
+	req.Header.Set("Authorization", "Bearer "+guestTok)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("suggest: %d %s", res.StatusCode, b)
+	}
+	var sug model.Suggestion
+	if err := json.NewDecoder(res.Body).Decode(&sug); err != nil {
+		t.Fatal(err)
+	}
+	if sug.TrackID != "t1" || sug.Status != model.SuggestionPending {
+		t.Fatalf("%+v", sug)
+	}
+
+	body := `{"action":"decline","expectedRevision":1}`
+	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sessB/suggestions/"+sug.ID+"/resolve", strings.NewReader(body))
+	req2.Header.Set("Authorization", "Bearer "+hostTok)
+	req2.Header.Set("Content-Type", "application/json")
+	res2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res2.Body)
+		t.Fatalf("decline: %d %s", res2.StatusCode, b)
+	}
+}
+
 func TestLibraryStreamListenAlongACL(t *testing.T) {
 	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "stream") {

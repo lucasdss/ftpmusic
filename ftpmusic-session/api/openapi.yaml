@@ -325,6 +325,61 @@ paths:
         "502":
           description: Upstream stream failure
 
+  /rest/ext/party/sessions/{id}/suggestions:
+    post:
+      summary: Suggest a track (listen_along only)
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackId]
+              properties:
+                trackId: { type: string }
+      responses:
+        "201":
+          description: Pending suggestion created
+        "403":
+          description: Mode A or forbidden
+        "429":
+          description: Rate limited
+
+  /rest/ext/party/sessions/{id}/suggestions/{suggestionId}/resolve:
+    post:
+      summary: Host resolves a suggestion
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - in: path
+          name: suggestionId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, expectedRevision]
+              properties:
+                action:
+                  type: string
+                  enum: [play_now, play_next, add, decline]
+                expectedRevision: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Session after resolve
+        "403":
+          description: Not host or wrong mode
+        "404":
+          description: Suggestion missing/expired
+        "409":
+          description: CAS conflict
+
   /rest/ext/party/sessions/{id}/kick:
     post:
       summary: Kick a guest and revoke their memberToken

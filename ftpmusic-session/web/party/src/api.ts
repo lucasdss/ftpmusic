@@ -127,6 +127,33 @@ export function endSession(sessionId: string) {
   return api<void>(`/rest/ext/party/sessions/${sessionId}`, { method: 'DELETE' })
 }
 
+export interface Suggestion {
+  id: string
+  trackId: string
+  title?: string
+  artist?: string
+  coverId?: string
+  duration?: number
+  suggestedByMemberId: string
+  suggestedByName?: string
+  status: 'pending' | 'accepted' | 'declined'
+  createdAt: string
+}
+
+export interface SuggestionResolved {
+  suggestionId: string
+  status: 'accepted' | 'declined'
+  action: 'play_now' | 'play_next' | 'add' | 'decline'
+  trackId?: string
+}
+
+export function suggestTrack(sessionId: string, trackId: string) {
+  return api<Suggestion>(`/rest/ext/party/sessions/${sessionId}/suggestions`, {
+    method: 'POST',
+    body: JSON.stringify({ trackId }),
+  })
+}
+
 export function searchLibrary(sessionId: string, q: string) {
   return api<LibrarySearchResult>(
     `/rest/ext/party/sessions/${sessionId}/library/search?q=${encodeURIComponent(q)}`,

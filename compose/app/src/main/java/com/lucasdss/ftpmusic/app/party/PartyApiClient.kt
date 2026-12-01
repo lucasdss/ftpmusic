@@ -240,6 +240,50 @@ class PartyApiClient @Inject constructor(
         }
     }
 
+    fun resolveSuggestion(
+        sessionId: String,
+        memberToken: String,
+        suggestionId: String,
+        action: PartySuggestionAction,
+        expectedRevision: Long,
+    ): PartyCasResult {
+        val body = JSONObject()
+            .put("action", action.wire)
+            .put("expectedRevision", expectedRevision)
+            .toString()
+            .toRequestBody(jsonMedia)
+        val base = baseUrl()
+        if (base.isBlank()) return PartyCasResult.Err("server not configured")
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId/suggestions/$suggestionId/resolve")
+            .header("Authorization", "Bearer $memberToken")
+            .post(body)
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                when {
+                    resp.code == 409 -> {
+                        val session = runCatching {
+                            PartyJson.parseSession(JSONObject(raw))
+                        }.getOrNull()
+                            ?: runCatching { PartyJson.parseResolveResponse(raw) }.getOrNull()
+                        if (session != null) PartyCasResult.Conflict(session)
+                        else PartyCasResult.Err("conflict: $raw")
+                    }
+                    resp.isSuccessful -> {
+                        val session = runCatching { PartyJson.parseResolveResponse(raw) }.getOrNull()
+                        if (session != null) PartyCasResult.Ok(session)
+                        else PartyCasResult.Err("bad response")
+                    }
+                    else -> PartyCasResult.Err("HTTP ${resp.code}: $raw")
+                }
+            }
+        } catch (e: Exception) {
+            PartyCasResult.Err(e.message ?: "network error")
+        }
+    }
+
     fun eventsUrl(sessionId: String): String =
         "${baseUrl()}/rest/ext/party/sessions/$sessionId/events?role=playbackNode"
 

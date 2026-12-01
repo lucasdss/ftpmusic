@@ -3,6 +3,9 @@ package com.lucasdss.ftpmusic.app.party
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Latest party session snapshot for host CAS (revision + entryId map).
@@ -12,6 +15,8 @@ import javax.inject.Singleton
 class PartySessionMirror @Inject constructor() {
     private val creds = AtomicReference<Creds?>(null)
     private val snapshot = AtomicReference<PartySessionDocument?>(null)
+    private val _pendingSuggestion = MutableStateFlow<PartySuggestion?>(null)
+    val pendingSuggestion: StateFlow<PartySuggestion?> = _pendingSuggestion.asStateFlow()
 
     data class Creds(val sessionId: String, val memberToken: String)
 
@@ -22,10 +27,20 @@ class PartySessionMirror @Inject constructor() {
     fun clear() {
         creds.set(null)
         snapshot.set(null)
+        _pendingSuggestion.value = null
     }
 
     fun updateSession(session: PartySessionDocument) {
         snapshot.set(session)
+    }
+
+    fun offerSuggestion(suggestion: PartySuggestion) {
+        if (suggestion.status != "pending") return
+        _pendingSuggestion.value = suggestion
+    }
+
+    fun clearPendingSuggestion() {
+        _pendingSuggestion.value = null
     }
 
     fun credsOrNull(): Creds? = creds.get()

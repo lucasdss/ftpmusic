@@ -20,12 +20,17 @@ import kotlinx.coroutines.launch
 class PartyHostViewModel @Inject constructor(
     private val controller: PartySessionController,
     private val health: PartyHealthProbe,
+    private val mirror: PartySessionMirror,
+    private val commander: PartyHostCommander,
 ) : ViewModel() {
     val partyAvailable: StateFlow<Boolean> = health.available
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), health.isAvailable())
 
     val partyState: StateFlow<PartyHostState> = controller.state
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PartyHostState())
+
+    val pendingSuggestion: StateFlow<PartySuggestion?> = mirror.pendingSuggestion
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _showConfirm = MutableStateFlow(false)
     val showConfirm: StateFlow<Boolean> = _showConfirm.asStateFlow()
@@ -117,5 +122,14 @@ class PartyHostViewModel @Inject constructor(
             context.getString(R.string.player_party_link_copied),
             android.widget.Toast.LENGTH_SHORT,
         ).show()
+    }
+
+    fun resolveSuggestion(action: PartySuggestionAction) {
+        val sug = mirror.pendingSuggestion.value ?: return
+        commander.resolveSuggestion(sug.id, action)
+    }
+
+    fun dismissSuggestion() {
+        mirror.clearPendingSuggestion()
     }
 }

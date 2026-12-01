@@ -30,6 +30,10 @@ var (
 	ErrStreamMode = errors.New("stream requires listen_along mode")
 	// ErrStreamTrackNotInQueue is returned when trackId is not in the live queue.
 	ErrStreamTrackNotInQueue = errors.New("track not in queue")
+	// ErrSuggestMode is returned when suggestions are used outside listen_along.
+	ErrSuggestMode = errors.New("suggestions require listen_along mode")
+	// ErrSuggestionNotFound is returned when resolve targets an unknown/expired id.
+	ErrSuggestionNotFound = errors.New("suggestion not found")
 )
 
 // Service owns party session lifecycle and mutations.
@@ -45,6 +49,9 @@ type Service struct {
 	rate         rateLimiter
 	projMu       sync.Mutex
 	lastProjAt   map[string]time.Time // sessionID -> last SSE projection
+	suggestMu    sync.Mutex
+	suggestions  map[string]*Suggestion // suggestionID -> pending/recent
+	memberPending map[string]string     // sessionID|memberID -> suggestionID
 }
 
 type rateLimiter struct {
@@ -69,8 +76,10 @@ func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *aut
 		NodeLeaseTTL: nodeLeaseTTL,
 		PublicBase:   strings.TrimRight(publicBase, "/"),
 		SearchRate:   searchRate,
-		rate:         rateLimiter{buckets: make(map[string]*minuteBucket)},
-		lastProjAt:   make(map[string]time.Time),
+		rate:          rateLimiter{buckets: make(map[string]*minuteBucket)},
+		lastProjAt:    make(map[string]time.Time),
+		suggestions:   make(map[string]*Suggestion),
+		memberPending: make(map[string]string),
 	}
 }
 
@@ -291,6 +300,9 @@ func (s *Service) MemberFromToken(ctx context.Context, token string) (kv.MemberR
 
 // ApplyQueue mutates the queue under CAS.
 func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.MemberRecord, op QueueOp) (SessionDocument, error) {
+	if err := s.requireHostForListenAlongMutations(ctx, sessionID, member); err != nil {
+		return SessionDocument{}, err
+	}
 	if op.Op == "add" {
 		creds, err := s.Store.GetHostCreds(ctx, sessionID)
 		if err != nil {
@@ -415,6 +427,9 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 
 // ApplyTransport mutates transport intent under CAS.
 func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member kv.MemberRecord, op TransportOp) (SessionDocument, error) {
+	if err := s.requireHostForListenAlongMutations(ctx, sessionID, member); err != nil {
+		return SessionDocument{}, err
+	}
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		if member.Role != RoleHost {
 			switch op.Op {
@@ -679,6 +694,7 @@ func (s *Service) EndSession(ctx context.Context, sessionID string, member kv.Me
 	if err := s.Store.DeleteSession(ctx, sessionID); err != nil {
 		return err
 	}
+	s.clearSessionSuggestions(sessionID)
 	s.Hub.BroadcastEnded(sessionID, "host_ended")
 	return nil
 }

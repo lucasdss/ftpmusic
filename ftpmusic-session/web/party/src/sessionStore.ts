@@ -1,7 +1,9 @@
+import type { SuggestionResolved } from './api'
 import type { SessionDocument, TransportState } from './types'
 import { eventsUrl, getSession } from './api'
 
 export type SessionListener = (state: SessionState) => void
+export type SuggestionResolvedListener = (ev: SuggestionResolved) => void
 
 export interface SessionState {
   session: SessionDocument | null
@@ -50,6 +52,7 @@ export class SessionStore {
     connected: false,
   }
   private listeners = new Set<SessionListener>()
+  private suggestionResolvedListeners = new Set<SuggestionResolvedListener>()
   private source: EventSource | null = null
   private version = 0
 
@@ -57,6 +60,11 @@ export class SessionStore {
     this.listeners.add(fn)
     fn(this.state)
     return () => this.listeners.delete(fn)
+  }
+
+  onSuggestionResolved(fn: SuggestionResolvedListener): () => void {
+    this.suggestionResolvedListeners.add(fn)
+    return () => this.suggestionResolvedListeners.delete(fn)
   }
 
   /** Subscribe with selector — only notifies when selected value changes (Object.is). */
@@ -188,6 +196,11 @@ export class SessionStore {
     es.addEventListener('projection', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as ProjectionPayload
       this.applyProjection(data)
+    })
+
+    es.addEventListener('suggestion_resolved', (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as SuggestionResolved
+      for (const fn of this.suggestionResolvedListeners) fn(data)
     })
 
     es.addEventListener('heartbeat', () => {

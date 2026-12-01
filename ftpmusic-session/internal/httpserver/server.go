@@ -64,6 +64,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/song/{songId}", s.handleLibrarySong)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/cover/{coverId}", s.handleLibraryCover)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/stream/{trackId}", s.handleLibraryStream)
+	s.mux.HandleFunc("POST /rest/ext/party/sessions/{id}/suggestions", s.handleCreateSuggestion)
+	s.mux.HandleFunc("POST /rest/ext/party/sessions/{id}/suggestions/{suggestionId}/resolve", s.handleResolveSuggestion)
 
 	s.mux.HandleFunc("GET /party/{joinCode}", s.handleSPA)
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
@@ -501,6 +503,77 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(res.Body)
+}
+
+func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var req party.CreateSuggestionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	sug, err := s.svc.CreateSuggestion(r.Context(), id, member, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, party.ErrSuggestMode), errors.Is(err, party.ErrForbidden):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case err.Error() == "rate limited":
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+		case err.Error() == "trackId required":
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, sug)
+}
+
+func (s *Server) handleResolveSuggestion(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	suggestionID := r.PathValue("suggestionId")
+	var req party.ResolveSuggestionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	doc, ev, err := s.svc.ResolveSuggestion(r.Context(), id, member, suggestionID, req)
+	if err != nil {
+		var conflict *party.ConflictError
+		if errors.As(err, &conflict) {
+			writeJSON(w, http.StatusConflict, conflict.Session)
+			return
+		}
+		switch {
+		case errors.Is(err, party.ErrForbidden), errors.Is(err, party.ErrSuggestMode):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case errors.Is(err, party.ErrSuggestionNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		default:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session":    doc,
+		"resolution": ev,
+	})
 }
 
 func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {

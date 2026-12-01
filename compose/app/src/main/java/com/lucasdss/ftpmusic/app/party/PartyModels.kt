@@ -55,6 +55,26 @@ data class PartyCreateResult(
     val eventsUrl: String,
 )
 
+/** Mode B guest track suggestion awaiting host resolve. */
+data class PartySuggestion(
+    val id: String,
+    val trackId: String,
+    val title: String = "",
+    val artist: String = "",
+    val coverId: String = "",
+    val duration: Int = 0,
+    val suggestedByMemberId: String = "",
+    val suggestedByName: String = "",
+    val status: String = "pending",
+)
+
+enum class PartySuggestionAction(val wire: String) {
+    PlayNow("play_now"),
+    PlayNext("play_next"),
+    Add("add"),
+    Decline("decline"),
+}
+
 /** Intent derived from a session snapshot for Dual/player apply. */
 data class PartyPlaybackIntent(
     val trackIds: List<String>,

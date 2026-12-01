@@ -12,6 +12,7 @@ import {
   resolve,
   searchLibrary,
   setStoredMemberId,
+  suggestTrack,
   transportOp,
 } from './api'
 import { CoverArt } from './CoverArt'
@@ -20,6 +21,7 @@ import { ListenAlongPlayer, type ListenAlongStatus } from './listenAlongPlayer'
 import { isListenAlong } from './listenAlongSync'
 import { transportControlsEnabled } from './partyControlBusy'
 import { ProgressBar } from './ProgressBar'
+import { queueIdentityKey, shouldToastQueueChange } from './queueChangeToast'
 import {
   canControl,
   canReorder,
@@ -62,7 +64,10 @@ export default function App() {
   const structRef = useRef(structuralKey(store.getState()))
   const [listenStatus, setListenStatus] = useState<ListenAlongStatus>('locked')
   const [localListenVolume, setLocalListenVolume] = useState(1)
+  const [listenMuted, setListenMuted] = useState(false)
+  const listenVolumeBeforeMute = useRef(1)
   const listenPlayerRef = useRef<ListenAlongPlayer | null>(null)
+  const queueKeyRef = useRef<string | null>(null)
 
   // Structural subscribe: ignore pure positionMs projection ticks (ProgressBar owns those).
   useEffect(() => {
@@ -130,8 +135,8 @@ export default function App() {
   }, [listenAlong, joined, state.session?.id])
 
   useEffect(() => {
-    listenPlayerRef.current?.setLocalVolume(localListenVolume)
-  }, [localListenVolume])
+    listenPlayerRef.current?.setLocalVolume(listenMuted ? 0 : localListenVolume)
+  }, [localListenVolume, listenMuted])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -144,6 +149,26 @@ export default function App() {
       if (toastTimer.current) window.clearTimeout(toastTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    return store.onSuggestionResolved((ev) => {
+      if (ev.status === 'accepted') showToast('Suggestion accepted')
+      else showToast('Suggestion declined')
+    })
+  }, [showToast])
+
+  useEffect(() => {
+    return store.subscribe((next) => {
+      if (!next.session) {
+        queueKeyRef.current = null
+        return
+      }
+      const key = queueIdentityKey(next.session.queue)
+      const { toast, nextPrev } = shouldToastQueueChange(queueKeyRef.current, key)
+      queueKeyRef.current = nextPrev
+      if (toast) showToast('Queue updated')
+    })
+  }, [showToast])
 
   const onJoin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -325,47 +350,71 @@ export default function App() {
                         : 'Synced'}
                   </p>
                 )}
-                <label className="volume compact">
-                  <span className="volume-label">
-                    Your volume {Math.round(localListenVolume * 100)}%
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={localListenVolume}
-                    onChange={(e) => setLocalListenVolume(Number(e.target.value))}
-                    aria-label="Local listen-along volume"
-                  />
-                </label>
+                <div className="listen-volume-row">
+                  <button
+                    type="button"
+                    className="listen-mute"
+                    onClick={() => {
+                      if (listenMuted) {
+                        setListenMuted(false)
+                        setLocalListenVolume(listenVolumeBeforeMute.current || 1)
+                      } else {
+                        listenVolumeBeforeMute.current = localListenVolume || 1
+                        setListenMuted(true)
+                      }
+                    }}
+                    aria-pressed={listenMuted}
+                  >
+                    {listenMuted ? 'Unmute' : 'Mute'}
+                  </button>
+                  <label className="volume compact">
+                    <span className="volume-label">
+                      Your volume {Math.round((listenMuted ? 0 : localListenVolume) * 100)}%
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={listenMuted ? 0 : localListenVolume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        setLocalListenVolume(v)
+                        if (v > 0 && listenMuted) setListenMuted(false)
+                      }}
+                      aria-label="Local listen-along volume"
+                    />
+                  </label>
+                </div>
               </div>
             )}
-            {/* C5: volume lives in Now pane only (not sticky). Debounced without transportBusy. */}
-            <VolumeControl
-              volume={session.transport.volume ?? 1}
-              disabled={!canPlay}
-              onChange={(volume) =>
-                void transportOp(session.id, {
-                  op: 'setVolume',
-                  volume,
-                  expectedRevision: session.revision,
-                  clientTag: clientTag(),
-                })
-                  .then((next) => {
-                    if (next && 'id' in next) store.applySession(next as never)
+            {/* C5: host speaker volume — Mode A only. */}
+            {!listenAlong && (
+              <VolumeControl
+                volume={session.transport.volume ?? 1}
+                disabled={!canPlay}
+                onChange={(volume) =>
+                  void transportOp(session.id, {
+                    op: 'setVolume',
+                    volume,
+                    expectedRevision: session.revision,
+                    clientTag: clientTag(),
                   })
-                  .catch((err: Error & { status?: number; session?: typeof session }) => {
-                    if (err.status === 409 && err.session) {
-                      store.applySession(err.session)
-                      showToast('Updated — try again')
-                    } else {
-                      showToast(err.message || 'Volume failed')
-                    }
-                  })
-              }
-            />
-            {isDesktop && (
+                    .then((next) => {
+                      if (next && 'id' in next) store.applySession(next as never)
+                    })
+                    .catch((err: Error & { status?: number; session?: typeof session }) => {
+                      if (err.status === 409 && err.session) {
+                        store.applySession(err.session)
+                        showToast('Updated — try again')
+                      } else {
+                        showToast(err.message || 'Volume failed')
+                      }
+                    })
+                }
+              />
+            )}
+            {isDesktop && !listenAlong && (
               <TransportBar
                 playing={session.transport.state === 'playing'}
                 canPlay={canPlay}
@@ -435,7 +484,7 @@ export default function App() {
                       q.entryId === session.transport.entryId &&
                       session.transport.state === 'playing'
                     }
-                    canReorder={canReorder(session, isHostUser)}
+                    canReorder={!listenAlong && canReorder(session, isHostUser)}
                     busy={queueBusy}
                     isLast={i === session.queue.length - 1}
                     onMove={(toIndex) =>
@@ -476,6 +525,7 @@ export default function App() {
           <SearchPane
             sessionId={session.id}
             busy={queueBusy}
+            suggestOnly={listenAlong}
             onAdd={async (trackId, band) => {
               const ok = await withMutation(
                 () =>
@@ -491,11 +541,24 @@ export default function App() {
               )
               return !!ok
             }}
+            onSuggest={async (trackId) => {
+              setQueueBusy(true)
+              try {
+                await suggestTrack(session.id, trackId)
+                showToast('Suggested to host')
+                return true
+              } catch (err) {
+                showToast((err as Error).message || 'Suggest failed')
+                return false
+              } finally {
+                setQueueBusy(false)
+              }
+            }}
           />
         )}
       </main>
 
-      {!isDesktop && session && (
+      {!isDesktop && session && !listenAlong && (
         <div className="sticky-transport">
           <TransportBar
             playing={session.transport.state === 'playing'}
@@ -742,11 +805,15 @@ const QueueRow = memo(function QueueRow({
 const SearchPane = memo(function SearchPane({
   sessionId,
   onAdd,
+  onSuggest,
   busy,
+  suggestOnly = false,
 }: {
   sessionId: string
   busy: boolean
+  suggestOnly?: boolean
   onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
+  onSuggest?: (trackId: string) => Promise<boolean>
 }) {
   const [q, setQ] = useState('')
   const [result, setResult] = useState<LibrarySearchResult | null>(null)
@@ -787,8 +854,17 @@ const SearchPane = memo(function SearchPane({
         />
       </label>
       <p className="action-legend muted">
-        <strong>Queue</strong> appends at the end · <strong>Play next</strong> inserts after the current song
-        (neither interrupts what’s playing).
+        {suggestOnly ? (
+          <>
+            <strong>Suggest</strong> sends a play request to the host — they choose Play now, Play next,
+            Add, or Decline.
+          </>
+        ) : (
+          <>
+            <strong>Queue</strong> appends at the end · <strong>Play next</strong> inserts after the
+            current song (neither interrupts what’s playing).
+          </>
+        )}
       </p>
       {loading && <p className="muted">Searching…</p>}
       {err && <p className="error">{err}</p>}
@@ -815,7 +891,15 @@ const SearchPane = memo(function SearchPane({
           </div>
           <ul className="list">
             {album.tracks.map((s) => (
-              <SongRow key={s.id} sessionId={sessionId} song={s} busy={busy} onAdd={onAdd} />
+              <SongRow
+                key={s.id}
+                sessionId={sessionId}
+                song={s}
+                busy={busy}
+                suggestOnly={suggestOnly}
+                onAdd={onAdd}
+                onSuggest={onSuggest}
+              />
             ))}
           </ul>
         </div>
@@ -842,7 +926,15 @@ const SearchPane = memo(function SearchPane({
                 <h3>Songs</h3>
                 <ul className="list">
                   {result.songs.map((s) => (
-                    <SongRow key={s.id} sessionId={sessionId} song={s} busy={busy} onAdd={onAdd} />
+                    <SongRow
+                      key={s.id}
+                      sessionId={sessionId}
+                      song={s}
+                      busy={busy}
+                      suggestOnly={suggestOnly}
+                      onAdd={onAdd}
+                      onSuggest={onSuggest}
+                    />
                   ))}
                 </ul>
               </>
@@ -930,14 +1022,18 @@ function SongRow({
   sessionId,
   song,
   busy,
+  suggestOnly = false,
   onAdd,
+  onSuggest,
 }: {
   sessionId: string
   song: LibrarySong
   busy: boolean
+  suggestOnly?: boolean
   onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
+  onSuggest?: (trackId: string) => Promise<boolean>
 }) {
-  const [feedback, setFeedback] = useState<'queue' | 'next' | null>(null)
+  const [feedback, setFeedback] = useState<'queue' | 'next' | 'suggest' | null>(null)
   const feedbackTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -946,7 +1042,7 @@ function SongRow({
     }
   }, [])
 
-  const flash = (kind: 'queue' | 'next') => {
+  const flash = (kind: 'queue' | 'next' | 'suggest') => {
     setFeedback(kind)
     if (feedbackTimer.current) window.clearTimeout(feedbackTimer.current)
     feedbackTimer.current = window.setTimeout(() => setFeedback(null), 1000)
@@ -968,31 +1064,49 @@ function SongRow({
         <div className="a">{song.artist}</div>
       </div>
       <div className="row-actions labeled">
-        <button
-          aria-label={`Queue ${song.title} at end`}
-          title="Append to the end of the party queue — does not interrupt the current song"
-          disabled={busy || feedback !== null}
-          onClick={() => {
-            void onAdd(song.id, 'CONTEXT').then((ok) => {
-              if (ok) flash('queue')
-            })
-          }}
-        >
-          {feedback === 'queue' ? 'Queued' : 'Queue'}
-        </button>
-        <button
-          className="accent-action"
-          aria-label={`Play ${song.title} next`}
-          title="Insert after the current song — plays next without stopping now"
-          disabled={busy || feedback !== null}
-          onClick={() => {
-            void onAdd(song.id, 'PRIORITY').then((ok) => {
-              if (ok) flash('next')
-            })
-          }}
-        >
-          {feedback === 'next' ? 'Next' : 'Play next'}
-        </button>
+        {suggestOnly ? (
+          <button
+            className="accent-action"
+            aria-label={`Suggest ${song.title}`}
+            title="Suggest this track to the host"
+            disabled={busy || feedback !== null || !onSuggest}
+            onClick={() => {
+              void onSuggest?.(song.id).then((ok) => {
+                if (ok) flash('suggest')
+              })
+            }}
+          >
+            {feedback === 'suggest' ? 'Sent' : 'Suggest'}
+          </button>
+        ) : (
+          <>
+            <button
+              aria-label={`Queue ${song.title} at end`}
+              title="Append to the end of the party queue — does not interrupt the current song"
+              disabled={busy || feedback !== null}
+              onClick={() => {
+                void onAdd(song.id, 'CONTEXT').then((ok) => {
+                  if (ok) flash('queue')
+                })
+              }}
+            >
+              {feedback === 'queue' ? 'Queued' : 'Queue'}
+            </button>
+            <button
+              className="accent-action"
+              aria-label={`Play ${song.title} next`}
+              title="Insert after the current song — plays next without stopping now"
+              disabled={busy || feedback !== null}
+              onClick={() => {
+                void onAdd(song.id, 'PRIORITY').then((ok) => {
+                  if (ok) flash('next')
+                })
+              }}
+            >
+              {feedback === 'next' ? 'Next' : 'Play next'}
+            </button>
+          </>
+        )}
       </div>
     </li>
   )

@@ -193,6 +193,59 @@ type KickRequest struct {
 	ExpectedRevision int64  `json:"expectedRevision"`
 }
 
+// SuggestionStatus is the lifecycle of a Mode B track suggestion.
+type SuggestionStatus string
+
+const (
+	SuggestionPending  SuggestionStatus = "pending"
+	SuggestionAccepted SuggestionStatus = "accepted"
+	SuggestionDeclined SuggestionStatus = "declined"
+)
+
+// SuggestionAction is the host resolve choice.
+type SuggestionAction string
+
+const (
+	SuggestionPlayNow  SuggestionAction = "play_now"
+	SuggestionPlayNext SuggestionAction = "play_next"
+	SuggestionAdd      SuggestionAction = "add"
+	SuggestionDecline  SuggestionAction = "decline"
+)
+
+// Suggestion is a Mode B guest track suggestion awaiting host resolve.
+type Suggestion struct {
+	ID                  string           `json:"id"`
+	SessionID           string           `json:"sessionId,omitempty"`
+	TrackID             string           `json:"trackId"`
+	Title               string           `json:"title,omitempty"`
+	Artist              string           `json:"artist,omitempty"`
+	CoverID             string           `json:"coverId,omitempty"`
+	Duration            int              `json:"duration,omitempty"`
+	SuggestedByMemberID string           `json:"suggestedByMemberId"`
+	SuggestedByName     string           `json:"suggestedByName,omitempty"`
+	Status              SuggestionStatus `json:"status"`
+	CreatedAt           time.Time        `json:"createdAt"`
+}
+
+// CreateSuggestionRequest is POST …/suggestions.
+type CreateSuggestionRequest struct {
+	TrackID string `json:"trackId"`
+}
+
+// ResolveSuggestionRequest is POST …/suggestions/{id}/resolve.
+type ResolveSuggestionRequest struct {
+	Action           SuggestionAction `json:"action"`
+	ExpectedRevision int64            `json:"expectedRevision"`
+}
+
+// SuggestionResolvedEvent is SSE suggestion_resolved payload.
+type SuggestionResolvedEvent struct {
+	SuggestionID string           `json:"suggestionId"`
+	Status       SuggestionStatus `json:"status"`
+	Action       SuggestionAction `json:"action"`
+	TrackID      string           `json:"trackId,omitempty"`
+}
+
 // CreateSessionResponse is returned on party create.
 type CreateSessionResponse struct {
 	Session     SessionDocument `json:"session"`

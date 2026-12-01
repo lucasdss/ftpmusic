@@ -29,6 +29,11 @@ library to anonymous streaming.
    host heartbeats.
 4. **Autoplay:** Explicit Start listening gesture required in the SPA.
 5. **Guests never Cast senders** (ADR-0010 / ADR-0169) still holds.
+6. **Mode B SPA is listen/suggest-only.** Guests cannot mutate queue or
+   transport; search may only **Suggest**. The Android host App is the sole
+   writer for guest-originated queue intent via suggestion resolve
+   (`play_now` / `play_next` / `add` / `decline`). Only `RoleHost` may
+   `ApplyQueue` / `ApplyTransport` when `listeningMode=listen_along`.
 
 ## Consequences
 
@@ -37,6 +42,8 @@ library to anonymous streaming.
 - SPA gains an HTMLAudio player path only when `listeningMode=listen_along`.
 - Ops/docs must distinguish Shared speaker vs Listen along in host UX copy.
 - Mid-session mode switching and full-library guest stream remain out of scope.
+- Suggestion spam is bounded by per-member rate limits and one pending
+  suggestion per member.
 
 ## Amendments to ADR-0169
 

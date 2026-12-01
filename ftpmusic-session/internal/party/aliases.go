@@ -35,7 +35,13 @@ type (
 	LibraryAlbumDetail     = model.LibraryAlbumDetail
 	Change                 = model.Change
 	DeltaEvent             = model.DeltaEvent
-	ProjectionEvent        = model.ProjectionEvent
+	ProjectionEvent           = model.ProjectionEvent
+	Suggestion                = model.Suggestion
+	SuggestionStatus          = model.SuggestionStatus
+	SuggestionAction          = model.SuggestionAction
+	CreateSuggestionRequest   = model.CreateSuggestionRequest
+	ResolveSuggestionRequest  = model.ResolveSuggestionRequest
+	SuggestionResolvedEvent   = model.SuggestionResolvedEvent
 )
 
 const (
@@ -52,6 +58,15 @@ const (
 
 	ListeningModeHostSpeaker = model.ListeningModeHostSpeaker
 	ListeningModeListenAlong = model.ListeningModeListenAlong
+
+	SuggestionPending  = model.SuggestionPending
+	SuggestionAccepted = model.SuggestionAccepted
+	SuggestionDeclined = model.SuggestionDeclined
+
+	SuggestionPlayNow  = model.SuggestionPlayNow
+	SuggestionPlayNext = model.SuggestionPlayNext
+	SuggestionAdd      = model.SuggestionAdd
+	SuggestionDecline  = model.SuggestionDecline
 )
 
 // NormalizeListeningMode re-exports model.NormalizeListeningMode.

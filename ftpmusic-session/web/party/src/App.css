@@ -429,6 +429,19 @@ button.primary,
   text-align: center;
 }
 
+.listen-volume-row {
+  display: grid;
+  gap: 8px;
+}
+
+.listen-mute {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: 12px;
+  min-height: 44px;
+}
+
 .volume {
   display: grid;
   gap: 6px;

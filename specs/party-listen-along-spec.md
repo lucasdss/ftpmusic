@@ -41,6 +41,15 @@ aggressive sync loops.
    `audio.play()`.
 8. **Guest volume** is local-only; host `transport.volume` remains host-device
    gain.
+9. **Mode B SPA control fence.** Browser surface is listen/suggest-only:
+   local mute/unmute + volume; queue read-only; no transport controls.
+   Search may **Suggest** a track; only RoleHost (Android App) mutates
+   queue/transport.
+10. **Suggestions.** `POST …/suggestions` (Mode B members) → SSE `suggestion`.
+    Host App resolves with `play_now` | `play_next` | `add` | `decline`.
+    SPA gets SSE `suggestion_resolved` (Accepted/Declined toast).
+11. **Queue-updated toast (Mode A + B).** When queue identity changes after
+    join, SPA shows “Queue updated”.
 
 ### Session create
 
@@ -72,6 +81,18 @@ Accept-Ranges / Range supported
 6. When `document.hidden`, skip deadband seeks except entry/state changes;
    keep playback if the browser allows.
 
+### Suggestions
+
+```text
+SPA: POST /rest/ext/party/sessions/{id}/suggestions { trackId }
+  → Mode B only; validate getSong; pending suggestion; SSE suggestion
+
+Host App: POST …/suggestions/{suggestionId}/resolve
+  { action: play_now|play_next|add|decline, expectedRevision }
+  → host only; accept mutates queue (+ playEntry for play_now)
+  → SSE suggestion_resolved + delta
+```
+
 ### Non-goals
 
 - Native Android guest Listen Along client
@@ -89,3 +110,6 @@ Accept-Ranges / Range supported
 - [x] SPA Start listening unlock; deadband seek; entry change reseat
 - [x] Host heartbeat intervals unchanged
 - [x] Android Start Party offers both modes and sends `listeningMode`
+- [x] Mode B: guest queue/transport 403; SPA suggest-only UI
+- [x] Host resolve Play now / Play next / Add / Decline
+- [x] SPA Accepted/Declined + Queue updated toasts
