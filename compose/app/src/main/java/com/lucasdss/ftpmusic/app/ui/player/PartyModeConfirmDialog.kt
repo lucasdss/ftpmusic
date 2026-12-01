@@ -1,32 +1,25 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +64,6 @@ object PartyModeConfirmSelection {
         listOf(PartyListeningMode.ListenAlong, PartyListeningMode.HostSpeaker)
 
     fun canStart(partyStarting: Boolean): Boolean = !partyStarting
-
-    fun indexOf(mode: PartyListeningMode): Int =
-        modesInDisplayOrder().indexOf(mode).coerceAtLeast(0)
 }
 
 private val GreyscaleFilter: ColorFilter =
@@ -123,34 +113,52 @@ fun PartyModeConfirmDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(spacingM()))
+                // Equal-width action buttons aligned under the mode cards.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacingM()),
+                ) {
+                    Button(
+                        onClick = onCancel,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DestructiveRed.copy(alpha = 0.22f),
+                            contentColor = DestructiveRed.copy(alpha = 0.95f),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("party_mode_confirm_cancel"),
+                    ) {
+                        Text(
+                            stringResource(R.string.player_party_confirm_cancel),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Button(
+                        onClick = { if (canStart) onStart(selected) },
+                        enabled = canStart,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StatusOk,
+                            contentColor = Foreground,
+                            disabledContainerColor = StatusOk.copy(alpha = 0.4f),
+                            disabledContentColor = Foreground.copy(alpha = 0.6f),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("party_mode_confirm_start"),
+                    ) {
+                        Text(
+                            stringResource(R.string.player_party_confirm_start),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         },
-        confirmButton = {
-            Button(
-                onClick = { if (canStart) onStart(selected) },
-                enabled = canStart,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StatusOk,
-                    contentColor = Foreground,
-                    disabledContainerColor = StatusOk.copy(alpha = 0.4f),
-                    disabledContentColor = Foreground.copy(alpha = 0.6f),
-                ),
-                modifier = Modifier.testTag("party_mode_confirm_start"),
-            ) {
-                Text(stringResource(R.string.player_party_confirm_start))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.testTag("party_mode_confirm_cancel"),
-            ) {
-                Text(
-                    stringResource(R.string.player_party_confirm_cancel),
-                    color = DestructiveRed.copy(alpha = 0.85f),
-                )
-            }
-        },
+        // Actions live in text Column for equal-width alignment with mode cards.
+        confirmButton = {},
     )
 }
 
@@ -160,46 +168,16 @@ private fun PartyModePickerRow(
     onSelect: (PartyListeningMode) -> Unit,
 ) {
     val modes = PartyModeConfirmSelection.modesInDisplayOrder()
-    val selectedIndex = PartyModeConfirmSelection.indexOf(selected)
-    val fraction by animateFloatAsState(
-        targetValue = if (modes.size <= 1) 0f else selectedIndex.toFloat() / (modes.size - 1),
-        animationSpec = tween(durationMillis = 220),
-        label = "partyModeHighlight",
-    )
-
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacingM()),
-        ) {
-            modes.forEach { mode ->
-                PartyModeCard(
-                    mode = mode,
-                    selected = mode == selected,
-                    onClick = { onSelect(mode) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Spacer(Modifier.height(spacingS()))
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .height(18.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Surface2)
-                .testTag("party_mode_slider_track"),
-        ) {
-            val thumbSize = 14.dp
-            val travel = (maxWidth - thumbSize).coerceAtLeast(0.dp)
-            Box(
-                Modifier
-                    .offset(x = travel * fraction)
-                    .size(thumbSize)
-                    .align(Alignment.CenterStart)
-                    .clip(CircleShape)
-                    .background(BrandTeal)
-                    .testTag("party_mode_slider_thumb"),
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(spacingM()),
+    ) {
+        modes.forEach { mode ->
+            PartyModeCard(
+                mode = mode,
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -231,7 +209,8 @@ private fun PartyModeCard(
     ) {
         Box(
             Modifier
-                .size(104.dp)
+                .fillMaxWidth()
+                .height(104.dp)
                 .graphicsLayer {
                     scaleX = if (selected) 1.03f else 1f
                     scaleY = if (selected) 1.03f else 1f
@@ -246,7 +225,9 @@ private fun PartyModeCard(
                 contentDescription = stringResource(labelRes(mode)),
                 contentScale = ContentScale.Crop,
                 colorFilter = if (selected) null else GreyscaleFilter,
-                modifier = Modifier.size(104.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp),
             )
         }
         Spacer(Modifier.height(spacingXS()))
@@ -256,7 +237,7 @@ private fun PartyModeCard(
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(120.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

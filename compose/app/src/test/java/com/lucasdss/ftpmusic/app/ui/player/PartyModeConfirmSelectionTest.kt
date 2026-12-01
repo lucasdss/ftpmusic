@@ -22,12 +22,6 @@ class PartyModeConfirmSelectionTest {
     }
 
     @Test
-    fun `indexOf maps modes for slider fraction`() {
-        assertEquals(0, PartyModeConfirmSelection.indexOf(PartyListeningMode.ListenAlong))
-        assertEquals(1, PartyModeConfirmSelection.indexOf(PartyListeningMode.HostSpeaker))
-    }
-
-    @Test
     fun `canStart false while partyStarting`() {
         assertFalse(PartyModeConfirmSelection.canStart(partyStarting = true))
         assertTrue(PartyModeConfirmSelection.canStart(partyStarting = false))
