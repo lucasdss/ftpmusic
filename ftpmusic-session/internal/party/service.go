@@ -381,7 +381,7 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 			return cur, changes, nil
 		case "move":
 			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
-				return cur, nil, fmt.Errorf("toIndex required")
+				return cur, nil, ErrForbidden
 			}
 			if op.ToIndex == nil {
 				return cur, nil, fmt.Errorf("toIndex required")

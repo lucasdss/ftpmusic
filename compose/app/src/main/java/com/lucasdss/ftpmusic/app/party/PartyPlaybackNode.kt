@@ -68,14 +68,19 @@ class PartyPlaybackNode @Inject constructor(
     /**
      * Host-immediate transport apply after CAS (Main thread). Updates
      * [lastSession] so the SSE echo is a no-op when identical.
+     *
+     * Drops stale revisions: a late CAS Ok for N+1 must not overwrite an SSE
+     * apply that already advanced to N+2 (wrong Dual seat / SoT rewind).
      */
     fun applyHostCasSession(session: PartySessionDocument) {
         val prev = lastSession
-        if (prev != null &&
-            prev.revision == session.revision &&
-            !PartyQueueApplier.transportChanged(prev, session) &&
-            !PartyQueueApplier.volumeChanged(prev, session)
-        ) {
+        if (!PartyApplyPolicy.shouldApplyHostCasSession(prev, session)) {
+            if (prev != null && session.revision < prev.revision) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    TAG,
+                    "drop stale host CAS rev=${session.revision} have=${prev.revision}",
+                )
+            }
             return
         }
         lastSession = session

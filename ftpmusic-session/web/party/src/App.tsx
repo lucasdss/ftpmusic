@@ -473,17 +473,20 @@ export default function App() {
               </p>
             ) : (
               <ul className="list">
-                {session.queue.map((q, i) => (
+                {session.queue.map((q, i) => {
+                  const now = currentTrack(session)
+                  const active =
+                    now != null
+                      ? q.entryId === now.entryId
+                      : q.entryId === session.transport.entryId
+                  return (
                   <QueueRow
                     key={q.entryId}
                     sessionId={session.id}
                     entry={q}
                     index={i}
-                    active={q.entryId === session.transport.entryId}
-                    playing={
-                      q.entryId === session.transport.entryId &&
-                      session.transport.state === 'playing'
-                    }
+                    active={active}
+                    playing={active && session.transport.state === 'playing'}
                     canReorder={!listenAlong && canReorder(session, isHostUser)}
                     busy={queueBusy}
                     isLast={i === session.queue.length - 1}
@@ -515,7 +518,8 @@ export default function App() {
                       )
                     }
                   />
-                ))}
+                  )
+                })}
               </ul>
             )}
           </section>

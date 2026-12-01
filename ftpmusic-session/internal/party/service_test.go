@@ -2,6 +2,8 @@ package party
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -422,5 +424,85 @@ func TestApplyQueueSameEntryStampsHeartbeatPosition(t *testing.T) {
 	}
 	if next.Transport.PositionMs != 12_345 {
 		t.Fatalf("expected stamped heartbeat position, got %d", next.Transport.PositionMs)
+	}
+}
+
+func TestGuestMoveWithoutReorderACLForbidden(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Permissions: Permissions{GuestsCanReorder: false},
+		Queue: []QueueEntry{
+			{EntryID: "e1", TrackID: "t1"},
+			{EntryID: "e2", TrackID: "t2"},
+		},
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	to := 0
+	_, err := svc.ApplyQueue(ctx, "s1", guest, QueueOp{
+		Op: "move", EntryID: "e2", ToIndex: &to, ExpectedRevision: 1,
+	})
+	if err != ErrForbidden {
+		t.Fatalf("want ErrForbidden, got %v", err)
+	}
+}
+
+func TestResolvePlayNowKeepsPendingWhenCASFails(t *testing.T) {
+	// F1 contract: failed resolve (before Accepted finalize) must leave suggestion pending
+	// so the host can retry. Covers ApplyQueue conflict; playEntry-fail path shares the
+	// same no-finalize return.
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"t9","title":"Song","artist":"A","coverArt":"c1","duration":10}}}`))
+	}))
+	t.Cleanup(nd.Close)
+
+	store, err := kv.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(nd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, sse.NewHub(), gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Permissions:   Permissions{GuestsCanReorder: true, GuestsCanControlPlayback: true},
+		Queue:         []QueueEntry{{EntryID: "e1", TrackID: "t1"}},
+		Transport:     Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: now},
+		CreatedAt:     now, LastActivityAt: now, ExpiresAt: now.Add(time.Hour),
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	sugID := "sug-f1"
+	svc.suggestMu.Lock()
+	svc.suggestions[sugID] = &Suggestion{
+		ID: sugID, SessionID: "s1", TrackID: "t9", Title: "Song",
+		SuggestedByMemberID: "g1", Status: SuggestionPending, CreatedAt: now,
+	}
+	svc.memberPending["s1|g1"] = sugID
+	svc.suggestMu.Unlock()
+
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	_, _, err = svc.ResolveSuggestion(ctx, "s1", host, sugID, ResolveSuggestionRequest{
+		Action: SuggestionPlayNow, ExpectedRevision: 99,
+	})
+	if err == nil {
+		t.Fatal("expected conflict/error")
+	}
+	svc.suggestMu.Lock()
+	_, still := svc.suggestions[sugID]
+	svc.suggestMu.Unlock()
+	if !still {
+		t.Fatal("suggestion must remain pending when resolve fails before finalize")
 	}
 }

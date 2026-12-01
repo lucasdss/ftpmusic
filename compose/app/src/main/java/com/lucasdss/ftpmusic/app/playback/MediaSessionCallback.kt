@@ -243,36 +243,59 @@ class MediaSessionCallback(
             return true
         }
         // ADR-0060: attribute headset/System UI Previous/Next SEEKs in Share dumps.
+        // Party: all transport media keys go through CAS (incl. play/pause).
         if (event != null && event.action == KeyEvent.ACTION_DOWN) {
+            val commander = partyHostCommander
+            if (commander != null && commander.isPartyActive()) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        noteMediaButtonTransport("MEDIA_NEXT", session)
+                        commander.skip()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        noteMediaButtonTransport("MEDIA_PREV", session)
+                        commander.previous()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        commander.play()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        commander.pause(session.player.currentPosition.coerceAtLeast(0L))
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        val playing = commander.sessionIsPlaying() ?: session.player.isPlaying
+                        if (playing) {
+                            commander.pause(session.player.currentPosition.coerceAtLeast(0L))
+                        } else {
+                            commander.play()
+                        }
+                        return true
+                    }
+                }
+            }
             val action = when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MEDIA_PREV"
                 KeyEvent.KEYCODE_MEDIA_NEXT -> "MEDIA_NEXT"
                 else -> null
             }
             if (action != null) {
-                val fromIdx = session.player.currentMediaItemIndex
-                PlayerHolder.lastTransportAction = action
-                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
-                    "ftpmusic-playback",
-                    "transport action=$action fromIdx=$fromIdx via=media_button",
-                )
-                // Party: route through CAS so Exo does not desync from session SoT.
-                val commander = partyHostCommander
-                if (commander != null && commander.isPartyActive()) {
-                    when (event.keyCode) {
-                        KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                            commander.skip()
-                            return true
-                        }
-                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                            commander.previous()
-                            return true
-                        }
-                    }
-                }
+                noteMediaButtonTransport(action, session)
             }
         }
         return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+
+    private fun noteMediaButtonTransport(action: String, session: MediaSession) {
+        val fromIdx = session.player.currentMediaItemIndex
+        PlayerHolder.lastTransportAction = action
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-playback",
+            "transport action=$action fromIdx=$fromIdx via=media_button",
+        )
     }
 
     @Suppress("DEPRECATION")

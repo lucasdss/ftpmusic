@@ -174,10 +174,10 @@ func (s *Service) ResolveSuggestion(ctx context.Context, sessionID string, membe
 				ClientTag:        "suggest-play-" + pending.ID,
 			})
 			if err != nil {
-				ev.Status = SuggestionAccepted
-				s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
-				s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
-				return next, ev, err
+				// Queue add may already be committed (clientTag suggest-{id} is
+				// idempotent on retry). Do NOT finalize Accepted — leave pending
+				// so the host can retry playEntry without 404 / ghost Accepted.
+				return next, SuggestionResolvedEvent{}, err
 			}
 			next = played
 		}

@@ -21,6 +21,7 @@ export class ListenAlongPlayer {
   private timer: number | null = null
   private unsub: (() => void) | null = null
   private loadedTrackId = ''
+  private loadedEntryId = ''
   private latencyOffsetMs = 0
   private latencyCalibrated = false
   private offlineSince: number | null = null
@@ -155,16 +156,19 @@ export class ListenAlongPlayer {
 
     const entry = activeQueueEntry(session)
     const trackId = entry?.trackId || session!.transport.trackId || ''
+    const entryId = entry?.entryId || session!.transport.entryId || ''
     if (!trackId) {
       this.audio.pause()
       return
     }
 
-    const entryChanged = trackId !== this.loadedTrackId
+    // Key on entryId so same-track next queue seat still reseats/reloads.
+    const entryChanged =
+      entryId !== this.loadedEntryId || trackId !== this.loadedTrackId
     if (entryChanged) {
       this.latencyCalibrated = false
       this.latencyOffsetMs = 0
-      this.loadTrack(session!.id, trackId, this.projectedMs())
+      this.loadTrack(session!.id, trackId, entryId, this.projectedMs())
     }
 
     const playing = session!.transport.state === 'playing' && nodeOnline
@@ -186,7 +190,7 @@ export class ListenAlongPlayer {
     this.prefetchNext(session!)
   }
 
-  private loadTrack(sessionId: string, trackId: string, seatMs: number) {
+  private loadTrack(sessionId: string, trackId: string, entryId: string, seatMs: number) {
     const url = streamUrl(sessionId, trackId)
     if (this.prefetch && this.prefetch.dataset.trackId === trackId) {
       this.audio.pause()
@@ -197,6 +201,7 @@ export class ListenAlongPlayer {
     }
     this.audio.dataset.trackId = trackId
     this.loadedTrackId = trackId
+    this.loadedEntryId = entryId
     const applySeat = () => {
       try {
         this.audio.currentTime = Math.max(0, seatMs / 1000)

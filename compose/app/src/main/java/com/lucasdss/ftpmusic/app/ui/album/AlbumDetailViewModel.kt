@@ -260,6 +260,7 @@ class AlbumDetailViewModel @Inject constructor(
                     album = album,
                     tracks = tracks,
                     isLoading = false,
+                    error = null,
                     showAddDesired = tracks.isEmpty(),
                     isDesired = desiredMeta,
                 )

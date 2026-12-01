@@ -225,6 +225,59 @@ class PartyHostCommanderTest {
         }
     }
 
+    @Test
+    fun resolveSuggestion_restoresPendingOnCasFailure() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val suggestion = PartySuggestion(
+            id = "sug-1",
+            trackId = "t9",
+            title = "Suggested",
+            suggestedByMemberId = "g1",
+            status = "pending",
+        )
+        mirror.offerSuggestion(suggestion)
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-1", PartySuggestionAction.PlayNow, 1)
+        } returns PartyCasResult.Err("transport failed")
+
+        commander.resolveSuggestion("sug-1", PartySuggestionAction.PlayNow)
+        awaitVerify {
+            assertEquals(1, mirror.pendingSuggestions.value.size)
+            assertEquals("sug-1", mirror.pendingSuggestions.value.first().id)
+        }
+    }
+
+    @Test
+    fun resolveSuggestion_removesPendingOnSuccess() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-2",
+                trackId = "t9",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-2", PartySuggestionAction.Add, 1)
+        } returns PartyCasResult.Ok(session(2))
+
+        commander.resolveSuggestion("sug-2", PartySuggestionAction.Add)
+        awaitVerify {
+            assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-2" })
+        }
+    }
+
     private fun awaitVerify(timeoutMs: Long = 2_000L, block: () -> Unit) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         var last: Throwable? = null

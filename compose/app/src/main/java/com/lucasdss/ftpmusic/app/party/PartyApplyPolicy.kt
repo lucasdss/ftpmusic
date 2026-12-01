@@ -90,4 +90,23 @@ object PartyApplyPolicy {
         } else {
             intentStartIndex
         }
+
+    /**
+     * Host-immediate CAS apply: drop stale revs (N+1 after SSE N+2) and no-op
+     * identical transport/volume at the same revision.
+     */
+    fun shouldApplyHostCasSession(
+        prev: PartySessionDocument?,
+        session: PartySessionDocument,
+    ): Boolean {
+        if (prev != null && session.revision < prev.revision) return false
+        if (prev != null &&
+            prev.revision == session.revision &&
+            !PartyQueueApplier.transportChanged(prev, session) &&
+            !PartyQueueApplier.volumeChanged(prev, session)
+        ) {
+            return false
+        }
+        return true
+    }
 }

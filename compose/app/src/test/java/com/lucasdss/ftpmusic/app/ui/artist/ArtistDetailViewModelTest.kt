@@ -1454,11 +1454,37 @@ class ArtistDetailViewModelTest {
     fun `downloadTrack enqueues when not promoted`() = runTest(testDispatcher) {
         seedTracksForQueue()
         coEvery { cacheService.promoteToDownload("t1") } returns false
+        // Poll sees nothing yet so queued stays true for this assertion window.
+        coEvery { trackDao.getTracksByIds(match { it == listOf("t1") }) } returns emptyList()
+
+        viewModel.downloadTrack(Track(id = "t1", title = "T1"))
+        // Only run the enqueue job — do not drain the 60s poll loop.
+        testDispatcher.scheduler.advanceTimeBy(1)
+        testDispatcher.scheduler.runCurrent()
+
+        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        assertTrue(viewModel.isQueued("t1"))
+    }
+
+    @Test
+    fun `downloadTrack queued clears once Room shows downloaded`() = runTest(testDispatcher) {
+        // B2: sticky queued badge must clear when cache/download lands.
+        seedTracksForQueue()
+        coEvery { cacheService.promoteToDownload("t1") } returns false
+        coEvery { trackDao.getTracksByIds(match { it == listOf("t1") }) } returns listOf(
+            TrackEntity(
+                id = "t1",
+                title = "T1",
+                isDownloaded = true,
+                cachedFilePath = "/cache/t1",
+            ),
+        )
 
         viewModel.downloadTrack(Track(id = "t1", title = "T1"))
         advanceUntilIdle()
 
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        assertTrue(viewModel.isDownloaded("t1"))
+        assertFalse(viewModel.isQueued("t1"))
     }
 
     @Test

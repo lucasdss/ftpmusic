@@ -48,6 +48,11 @@ class PartyHostViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { health.probe() }
         }
+        viewModelScope.launch {
+            mirror.pendingSuggestions.collect { list ->
+                if (list.isEmpty()) _showSuggestionInbox.value = false
+            }
+        }
     }
 
     /** User tapped Start Party — ask confirm unless already live (re-open invite). */
@@ -151,10 +156,7 @@ class PartyHostViewModel @Inject constructor(
     }
 
     fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
-        mirror.removeSuggestion(suggestionId)
+        // Keep inbox item until CAS succeeds; commander restores on failure.
         commander.resolveSuggestion(suggestionId, action)
-        if (mirror.pendingSuggestions.value.isEmpty()) {
-            _showSuggestionInbox.value = false
-        }
     }
 }

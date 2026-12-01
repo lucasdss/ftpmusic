@@ -787,11 +787,30 @@ class ArtistDetailViewModel @Inject constructor(
         try {
             if (cacheService.promoteToDownload(track.id)) {
                 if (!_downloadedTrackIds.contains(track.id)) _downloadedTrackIds.add(track.id)
+                _queuedTrackIds.remove(track.id)
                 return
             }
             val streamUrl = buildStreamUrl(track.id)
             downloadManager.enqueue(track.id, streamUrl, priority = 1)
             if (track.id !in _queuedTrackIds) _queuedTrackIds.add(track.id)
+            // Poll Room until download lands so badge does not stick on "queued".
+            viewModelScope.launch {
+                repeat(60) {
+                    kotlinx.coroutines.delay(1_000)
+                    val entity = runCatching { trackDao.getTracksByIds(listOf(track.id)).firstOrNull() }
+                        .getOrNull() ?: return@repeat
+                    if (entity.isDownloaded || entity.cachedFilePath != null) {
+                        if (entity.isDownloaded && track.id !in _downloadedTrackIds) {
+                            _downloadedTrackIds.add(track.id)
+                        }
+                        if (entity.cachedFilePath != null && track.id !in _cachedTrackIds) {
+                            _cachedTrackIds.add(track.id)
+                        }
+                        _queuedTrackIds.remove(track.id)
+                        return@launch
+                    }
+                }
+            }
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-artist", "downloadTrack enqueue failed: ${e.message}")
         }
@@ -811,7 +830,10 @@ class ArtistDetailViewModel @Inject constructor(
 
     fun isCached(trackId: String): Boolean = _cachedTrackIds.contains(trackId)
 
-    fun isQueued(trackId: String): Boolean = _queuedTrackIds.contains(trackId)
+    fun isQueued(trackId: String): Boolean =
+        trackId in _queuedTrackIds &&
+            trackId !in _downloadedTrackIds &&
+            trackId !in _cachedTrackIds
 
     private val _downloadedTrackIds = androidx.compose.runtime.mutableStateListOf<String>()
     private val _cachedTrackIds = androidx.compose.runtime.mutableStateListOf<String>()
@@ -858,6 +880,9 @@ class ArtistDetailViewModel @Inject constructor(
                 _cachedTrackIds.removeAll { it in idSet }
                 downloaded.forEach { id -> if (id !in _downloadedTrackIds) _downloadedTrackIds.add(id) }
                 cached.forEach { id -> if (id !in _cachedTrackIds) _cachedTrackIds.add(id) }
+                // Clear sticky "queued" once Room shows downloaded/cached.
+                val done = (downloaded + cached).toSet()
+                _queuedTrackIds.removeAll { it in done }
             } catch (_: Exception) {}
         }
     }

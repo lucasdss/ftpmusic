@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  activeQueueEntry,
   isListenAlong,
   nextQueueTrackId,
   shouldCorrectDrift,
@@ -63,5 +64,22 @@ describe('listenAlongSync', () => {
     })
     expect(nextQueueTrackId(s)).toBe('t2')
     expect(nextQueueTrackId(session({ queue: [{ entryId: 'e1', trackId: 't1', queuedBy: 'h' }] }))).toBeUndefined()
+  })
+
+  it('activeQueueEntry keys on entryId even when trackId repeats (E2)', () => {
+    const s = session({
+      listeningMode: 'listen_along',
+      queue: [
+        { entryId: 'e1', trackId: 't1', queuedBy: 'h' },
+        { entryId: 'e2', trackId: 't1', queuedBy: 'h' },
+      ],
+      transport: {
+        state: 'playing',
+        entryId: 'e2',
+        trackId: 't1',
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    expect(activeQueueEntry(s)?.entryId).toBe('e2')
   })
 })

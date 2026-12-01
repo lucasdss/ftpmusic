@@ -126,9 +126,10 @@ fun AlbumDetailScreen(
         return
     }
 
-    // Soft failure: keep painted content. Hard empty: show error + Desired/Retry (ADR-0173).
+    // Soft failure: keep painted content. Hard empty + error: Retry (ADR-0173).
+    // Desired CTA is for empty catalog without a hard load failure — do not hide Retry.
     val hasAlbumContent = state.album != null || state.tracks.isNotEmpty()
-    if (state.error != null && !hasAlbumContent && !state.showAddDesired) {
+    if (state.error != null && !hasAlbumContent) {
         Box(Modifier.fillMaxSize().background(Background)) {
             DetailBackButton(onBack = onBack)
             Column(

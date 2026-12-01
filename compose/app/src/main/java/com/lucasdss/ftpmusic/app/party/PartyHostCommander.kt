@@ -53,6 +53,7 @@ class PartyHostCommander @Inject constructor(
     fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
         if (!isPartyActive()) return
         scope.launch {
+            val pending = mirror.pendingSuggestions.value.firstOrNull { it.id == suggestionId }
             val ok = casOnce { rev, sid, token ->
                 api.resolveSuggestion(
                     sessionId = sid,
@@ -62,15 +63,20 @@ class PartyHostCommander @Inject constructor(
                     expectedRevision = rev,
                 )
             }
-            mirror.removeSuggestion(suggestionId)
-            if (ok && action != PartySuggestionAction.Decline) {
-                val session = mirror.sessionOrNull() ?: return@launch
-                val applier = localTransportApplier
-                if (applier != null) {
-                    withContext(Dispatchers.Main) {
-                        applier.invoke(session)
+            if (ok) {
+                mirror.removeSuggestion(suggestionId)
+                if (action != PartySuggestionAction.Decline) {
+                    val session = mirror.sessionOrNull() ?: return@launch
+                    val applier = localTransportApplier
+                    if (applier != null) {
+                        withContext(Dispatchers.Main) {
+                            applier.invoke(session)
+                        }
                     }
                 }
+            } else if (pending != null) {
+                // Restore inbox item so a failed/exhausted CAS is not lost.
+                mirror.offerSuggestion(pending)
             }
         }
     }

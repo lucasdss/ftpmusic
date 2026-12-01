@@ -219,24 +219,6 @@ class PlaylistDetailViewModel @Inject constructor(
 
             val serverOwner = pl["owner"] as? String
             val serverPublic = (pl["public"] as? Boolean) ?: false
-            val playlistMeta = cached?.copy(
-                name = pl["name"] as? String ?: cached.name,
-                owner = serverOwner ?: cached.owner,
-                isPublic = serverPublic,
-                trackCount = (pl["songCount"] as? Number)?.toInt() ?: cached.trackCount,
-                coverArt = pl["coverArt"] as? String ?: cached.coverArt,
-                isConflicted = false,
-                conflictMessage = null,
-                lastSyncedAt = System.currentTimeMillis(),
-            ) ?: PlaylistEntity(
-                id = pl["id"] as? String ?: playlistId,
-                name = pl["name"] as? String ?: "Playlist",
-                owner = serverOwner,
-                isPublic = serverPublic,
-                trackCount = (pl["songCount"] as? Number)?.toInt() ?: 0,
-                coverArt = pl["coverArt"] as? String,
-                lastSyncedAt = System.currentTimeMillis(),
-            )
 
             val tracks = entries?.mapNotNull { e ->
                 val m = e as? Map<*, *> ?: return@mapNotNull null
@@ -259,6 +241,31 @@ class PlaylistDetailViewModel @Inject constructor(
             } catch (_: Exception) {
                 0
             }
+            // ADR-0175: pending set_public (or any outbound) must keep optimistic
+            // local isPublic — server meta can lag until flush completes.
+            val resolvedPublic = if (pendingAfter > 0 && cached != null) {
+                cached.isPublic
+            } else {
+                serverPublic
+            }
+            val playlistMeta = cached?.copy(
+                name = pl["name"] as? String ?: cached.name,
+                owner = serverOwner ?: cached.owner,
+                isPublic = resolvedPublic,
+                trackCount = (pl["songCount"] as? Number)?.toInt() ?: cached.trackCount,
+                coverArt = pl["coverArt"] as? String ?: cached.coverArt,
+                isConflicted = false,
+                conflictMessage = null,
+                lastSyncedAt = System.currentTimeMillis(),
+            ) ?: PlaylistEntity(
+                id = pl["id"] as? String ?: playlistId,
+                name = pl["name"] as? String ?: "Playlist",
+                owner = serverOwner,
+                isPublic = serverPublic,
+                trackCount = (pl["songCount"] as? Number)?.toInt() ?: 0,
+                coverArt = pl["coverArt"] as? String,
+                lastSyncedAt = System.currentTimeMillis(),
+            )
             val localCount = try {
                 playlistDao.getEntries(playlistId).size
             } catch (_: Exception) {

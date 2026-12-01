@@ -1169,6 +1169,51 @@ class PlaylistDetailViewModelTest {
     }
 
     @Test
+    fun `refreshFromServer keeps local isPublic while pending outbound`() = runTest {
+        // G1: optimistic set_public must not be clobbered by a lagging server public=false.
+        val cached = PlaylistEntity(
+            id = "pl-1",
+            name = "Mine",
+            trackCount = 1,
+            isPublic = true,
+            owner = "user",
+        )
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { playlistDao.getEntries("pl-1") } returns listOf(
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0),
+        )
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 1
+        coEvery { playlistDao.upsertAll(any()) } returns Unit
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Mine",
+                    "public" to false,
+                    "owner" to "user",
+                    "songCount" to 1,
+                    "entry" to listOf(
+                        mapOf<String, Any?>("id" to "t1", "title" to "A", "duration" to 1),
+                    ),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify {
+            playlistDao.upsertAll(
+                match { list ->
+                    list.size == 1 && list[0].id == "pl-1" && list[0].isPublic
+                },
+            )
+        }
+        assertTrue(viewModel.state.value.playlist?.isPublic == true)
+    }
+
+    @Test
     fun `setPlaylistVisibility delegates to repository and updates state`() = runTest {
         // Seed username via load path credentials already stubbed; mirror owner blank so gate stays true.
         setupTracks(emptyList(), canEditVisibility = true, isPublic = false, owner = null)
