@@ -48,6 +48,8 @@ data class PlaylistDetailState(
     /** Track list reactions (ADR-0104). */
     val likedTrackIds: Set<String> = emptySet(),
     val dislikedTrackIds: Set<String> = emptySet(),
+    /** ADR-0175: owner (or unset owner) may toggle public/private. */
+    val canEditVisibility: Boolean = false,
 )
 
 @HiltViewModel
@@ -92,6 +94,9 @@ class PlaylistDetailViewModel @Inject constructor(
                 .collect { ids -> watchTrackReactions(ids) }
         }
     }
+
+    private fun visibilityGate(playlist: PlaylistEntity?): Boolean =
+        PlaylistDetailChrome.showVisibilityAction(playlist?.owner, username)
 
     private fun watchTrackReactions(trackIds: List<String>) {
         trackReactionWatchJob?.cancel()
@@ -161,6 +166,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         playlist = cached,
                         isConflicted = cached.isConflicted,
                         conflictMessage = cached.conflictMessage,
+                        canEditVisibility = visibilityGate(cached),
                     )
                 }
                 // Load tracks from database
@@ -211,8 +217,12 @@ class PlaylistDetailViewModel @Inject constructor(
             val pl = sr["playlist"] as? Map<*, *> ?: return
             val entries = pl["entry"] as? List<*>
 
+            val serverOwner = pl["owner"] as? String
+            val serverPublic = (pl["public"] as? Boolean) ?: false
             val playlistMeta = cached?.copy(
                 name = pl["name"] as? String ?: cached.name,
+                owner = serverOwner ?: cached.owner,
+                isPublic = serverPublic,
                 trackCount = (pl["songCount"] as? Number)?.toInt() ?: cached.trackCount,
                 coverArt = pl["coverArt"] as? String ?: cached.coverArt,
                 isConflicted = false,
@@ -221,8 +231,8 @@ class PlaylistDetailViewModel @Inject constructor(
             ) ?: PlaylistEntity(
                 id = pl["id"] as? String ?: playlistId,
                 name = pl["name"] as? String ?: "Playlist",
-                owner = pl["owner"] as? String,
-                isPublic = (pl["public"] as? Boolean) ?: false,
+                owner = serverOwner,
+                isPublic = serverPublic,
                 trackCount = (pl["songCount"] as? Number)?.toInt() ?: 0,
                 coverArt = pl["coverArt"] as? String,
                 lastSyncedAt = System.currentTimeMillis(),
@@ -279,6 +289,7 @@ class PlaylistDetailViewModel @Inject constructor(
             }
 
             // Update UI with fresh server data, clearing any conflict state
+            val gate = visibilityGate(playlistMeta)
             _state.value = if (skipEntryWipe) {
                 _state.value.copy(
                     playlist = playlistMeta,
@@ -286,6 +297,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     error = null,
                     isConflicted = false,
                     conflictMessage = null,
+                    canEditVisibility = gate,
                 )
             } else {
                 _state.value.copy(
@@ -295,6 +307,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     error = null,
                     isConflicted = false,
                     conflictMessage = null,
+                    canEditVisibility = gate,
                 )
             }
         } catch (_: Exception) {
@@ -383,6 +396,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     name = pl?.get("name") as? String ?: cachedMeta?.name ?: "Playlist",
                     comment = pl?.get("comment") as? String ?: cachedMeta?.comment,
                     owner = pl?.get("owner") as? String ?: cachedMeta?.owner,
+                    isPublic = (pl?.get("public") as? Boolean) ?: cachedMeta?.isPublic ?: false,
                     trackCount = tracks.size,
                     coverArt = pl?.get("coverArt") as? String ?: cachedMeta?.coverArt,
                     updatedAt = System.currentTimeMillis(),
@@ -395,6 +409,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     tracks = tracks.distinctBy { it.id },
                     isSyncing = false,
                     error = null,
+                    canEditVisibility = visibilityGate(updatedMeta),
                 )
                 refreshCacheStatus(tracks.map { it.id })
             } catch (e: Exception) {
@@ -884,7 +899,10 @@ class PlaylistDetailViewModel @Inject constructor(
                 // Local-first: update DB immediately
                 val updated = playlist.copy(name = newName, updatedAt = System.currentTimeMillis())
                 playlistDao.upsertAll(listOf(updated))
-                _state.value = _state.value.copy(playlist = updated)
+                _state.value = _state.value.copy(
+                    playlist = updated,
+                    canEditVisibility = visibilityGate(updated),
+                )
                 // Enqueue background sync
                 pendingChangeDao.insert(
                     PendingPlaylistChangeEntity(
@@ -901,6 +919,31 @@ class PlaylistDetailViewModel @Inject constructor(
                     "renamePlaylist failed",
                     e,
                 )
+            }
+        }
+    }
+
+    /** ADR-0175: owner toggle public/private via local-first pending sync. */
+    fun setPlaylistVisibility(isPublic: Boolean) {
+        val playlist = _state.value.playlist ?: return
+        if (!_state.value.canEditVisibility) return
+        if (playlist.isPublic == isPublic) return
+        viewModelScope.launch {
+            try {
+                val updated = playlistRepository.setPlaylistVisibility(playlist.id, isPublic)
+                    ?: return@launch
+                _state.value = _state.value.copy(
+                    playlist = updated,
+                    canEditVisibility = visibilityGate(updated),
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic-playlist", "setPlaylistVisibility failed: ${e.message}")
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                    "ftpmusic-playlist",
+                    "setPlaylistVisibility failed",
+                    e,
+                )
+                _toast.value = "Could not update visibility"
             }
         }
     }

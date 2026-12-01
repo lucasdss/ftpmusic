@@ -441,7 +441,10 @@ class PlaylistRepository @Inject constructor(
         return if (synced && serverId != null) serverId else null
     }
 
-    /** Mark playlist public/private on server and mirror [PlaylistEntity.isPublic]. */
+    /**
+     * Online-direct publish used by Share Queue (ADR-0076). Prefer
+     * [setPlaylistVisibility] for owner UI toggles (ADR-0175).
+     */
     suspend fun setPlaylistPublic(playlistId: String, isPublic: Boolean): Boolean {
         return try {
             val params = authParams()
@@ -459,6 +462,25 @@ class PlaylistRepository @Inject constructor(
             Log.w("ftpmusic-playlist", "setPlaylistPublic failed: ${e.message}")
             false
         }
+    }
+
+    /**
+     * Local-first visibility toggle (ADR-0175): Room → pending `set_public` → flush.
+     * @return updated entity, or null if playlist missing.
+     */
+    suspend fun setPlaylistVisibility(playlistId: String, isPublic: Boolean): PlaylistEntity? {
+        val current = playlistDao.getById(playlistId) ?: return null
+        val updated = current.copy(isPublic = isPublic, updatedAt = System.currentTimeMillis())
+        playlistDao.upsertAll(listOf(updated))
+        pendingChangeDao.insert(
+            PendingPlaylistChangeEntity(
+                playlistId = playlistId,
+                changeType = "set_public",
+                payload = "public=$isPublic",
+            ),
+        )
+        syncWorker.flushNow()
+        return updated
     }
 
     /**

@@ -136,6 +136,8 @@ class PlaylistDetailViewModelTest {
             name = "Stale Name",
             trackCount = 0,
             coverArt = "stale-cover",
+            isPublic = false,
+            owner = "old",
         )
         coEvery { playlistDao.getById("pl-1") } returns cached
         val playlistMap = mapOf<String, Any?>(
@@ -143,6 +145,8 @@ class PlaylistDetailViewModelTest {
             "name" to "Fresh Name",
             "songCount" to 42,
             "coverArt" to "fresh-cover",
+            "public" to true,
+            "owner" to "user",
             "entry" to emptyList<Map<String, Any?>>(),
         )
         coEvery { api.getPlaylist(any(), id = "pl-1") } returns
@@ -155,6 +159,9 @@ class PlaylistDetailViewModelTest {
         assertEquals("Fresh Name", state.playlist?.name)
         assertEquals(42, state.playlist?.trackCount)
         assertEquals("fresh-cover", state.playlist?.coverArt)
+        assertTrue(state.playlist?.isPublic == true)
+        assertEquals("user", state.playlist?.owner)
+        assertTrue(state.canEditVisibility)
     }
 
     @Test
@@ -1161,13 +1168,49 @@ class PlaylistDetailViewModelTest {
         assertEquals(listOf("t1", "t2", "t3"), viewModel.state.value.tracks.map { it.id })
     }
 
-    private fun setupTracks(tracks: List<Track>) {
+    @Test
+    fun `setPlaylistVisibility delegates to repository and updates state`() = runTest {
+        // Seed username via load path credentials already stubbed; mirror owner blank so gate stays true.
+        setupTracks(emptyList(), canEditVisibility = true, isPublic = false, owner = null)
+        val updated = PlaylistEntity(id = "pl-1", name = "Test Playlist", isPublic = true, owner = null)
+        coEvery { playlistRepository.setPlaylistVisibility("pl-1", true) } returns updated
+
+        viewModel.setPlaylistVisibility(true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.playlist?.isPublic == true)
+        assertTrue(viewModel.state.value.canEditVisibility)
+        coVerify { playlistRepository.setPlaylistVisibility("pl-1", true) }
+    }
+
+    @Test
+    fun `setPlaylistVisibility no-ops when cannot edit`() = runTest {
+        setupTracks(emptyList(), canEditVisibility = false, isPublic = false, owner = "other")
+
+        viewModel.setPlaylistVisibility(true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistRepository.setPlaylistVisibility(any(), any()) }
+    }
+
+    private fun setupTracks(
+        tracks: List<Track>,
+        canEditVisibility: Boolean = true,
+        isPublic: Boolean = false,
+        owner: String? = "user",
+    ) {
         val field = PlaylistDetailViewModel::class.java.getDeclaredField("_state")
         field.isAccessible = true
         val stateFlow = field.get(viewModel) as kotlinx.coroutines.flow.MutableStateFlow<PlaylistDetailState>
         stateFlow.value = PlaylistDetailState(
-            playlist = PlaylistEntity(id = "pl-1", name = "Test Playlist"),
+            playlist = PlaylistEntity(
+                id = "pl-1",
+                name = "Test Playlist",
+                isPublic = isPublic,
+                owner = owner,
+            ),
             tracks = tracks,
+            canEditVisibility = canEditVisibility,
         )
     }
 }

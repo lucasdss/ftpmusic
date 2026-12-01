@@ -151,6 +151,24 @@ class PlaylistSyncWorker(
                         }
                     }
 
+                    "set_public" -> {
+                        val flag = extractPayload(change.payload).lowercase()
+                        val publicFlag = when (flag) {
+                            "true", "1", "yes" -> "true"
+                            else -> "false"
+                        }
+                        val response = api.updatePlaylist(
+                            params,
+                            playlistId = playlistId,
+                            publicFlag = publicFlag,
+                        )
+                        if (!authHelper.checkResponseStatus(response)) {
+                            Log.w(TAG, "set_public failed status for $playlistId")
+                            anyNetworkFailure = true
+                            continue
+                        }
+                    }
+
                     "create" -> {
                         val name = extractPayload(change.payload)
                         val response = api.createPlaylist(params, name = name)
@@ -195,6 +213,9 @@ class PlaylistSyncWorker(
                                     PlaylistEntity(
                                         id = serverId,
                                         name = pl["name"] as? String ?: name,
+                                        comment = prior?.comment,
+                                        owner = prior?.owner,
+                                        isPublic = prior?.isPublic ?: false,
                                         trackCount = entryCount.coerceAtLeast(
                                             (pl["songCount"] as? Number)?.toInt() ?: 0,
                                         ),

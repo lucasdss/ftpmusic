@@ -209,7 +209,10 @@ fun PlaylistDetailScreen(
                         )
                         if (state.playlist != null) {
                             Text(
-                                "${state.playlist?.trackCount ?: state.tracks.size} tracks",
+                                PlaylistDetailChrome.detailSubtitle(
+                                    trackCount = state.playlist?.trackCount ?: state.tracks.size,
+                                    isPublic = state.playlist?.isPublic == true,
+                                ),
                                 fontSize = textLabelM(),
                                 color = coverScheme.onBgSecondary,
                             )
@@ -225,6 +228,30 @@ fun PlaylistDetailScreen(
                                 },
                                 leadingIcon = { Icon(Icons.Default.Edit, null) },
                             )
+                            if (state.canEditVisibility) {
+                                val isPublic = state.playlist?.isPublic == true
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isPublic) {
+                                                stringResource(R.string.playlist_make_private)
+                                            } else {
+                                                stringResource(R.string.playlist_make_public)
+                                            },
+                                        )
+                                    },
+                                    onClick = {
+                                        showPlaylistMenu = false
+                                        viewModel.setPlaylistVisibility(!isPublic)
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isPublic) Icons.Default.Lock else Icons.Default.Public,
+                                            null,
+                                        )
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Copy") },
                                 onClick = {
@@ -907,6 +934,13 @@ fun PlaylistDetailScreen(
                 showPlaylistSheet = false
                 showRenameDialog = true
             },
+            canEditVisibility = state.canEditVisibility,
+            isPublic = state.playlist?.isPublic == true,
+            onToggleVisibility = {
+                val next = !(state.playlist?.isPublic == true)
+                viewModel.setPlaylistVisibility(next)
+                showPlaylistSheet = false
+            },
             onCopy = {
                 viewModel.copyPlaylist()
                 showPlaylistSheet = false
@@ -1046,6 +1080,9 @@ private fun PlaylistActionSheet(
     onSyncFromServer: () -> Unit,
     onSyncToServer: () -> Unit,
     onRename: () -> Unit,
+    canEditVisibility: Boolean = false,
+    isPublic: Boolean = false,
+    onToggleVisibility: () -> Unit = {},
     onCopy: () -> Unit,
     onDelete: () -> Unit,
     onRemoveLocal: () -> Unit,
@@ -1119,6 +1156,15 @@ private fun PlaylistActionSheet(
                 modifier = Modifier.padding(horizontal = spacingL()),
             )
             PlaylistSheetAction("Rename", "Change playlist name", Icons.Default.Edit, Color(0xFFCCCCCC), onRename)
+            if (canEditVisibility) {
+                PlaylistSheetAction(
+                    PlaylistDetailChrome.visibilityActionLabel(isPublic),
+                    PlaylistDetailChrome.visibilityActionSubtitle(isPublic),
+                    if (isPublic) Icons.Default.Lock else Icons.Default.Public,
+                    Color(0xFFCCCCCC),
+                    onToggleVisibility,
+                )
+            }
             PlaylistSheetAction("Copy", "Duplicate this playlist", Icons.Default.ContentCopy, Color(0xFFCCCCCC), onCopy)
             PlaylistSheetAction(
                 "Remove Locally",

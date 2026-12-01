@@ -602,4 +602,31 @@ class PlaylistRepositoryTest {
         repo.onPlaylistDeleted("pl-x")
         coVerify { pendingEntryDao.deleteByPlaylistId("pl-x") }
     }
+
+    @Test
+    fun `setPlaylistVisibility updates Room and enqueues set_public`() = runTest {
+        val current = PlaylistEntity(id = "pl-1", name = "Mine", isPublic = false)
+        coEvery { playlistDao.getById("pl-1") } returns current
+
+        val updated = repo.setPlaylistVisibility("pl-1", true)
+
+        assertNotNull(updated)
+        assertTrue(updated!!.isPublic)
+        coVerify {
+            playlistDao.upsertAll(match { it.size == 1 && it[0].id == "pl-1" && it[0].isPublic })
+        }
+        coVerify {
+            pendingChangeDao.insert(
+                match { it.changeType == "set_public" && it.playlistId == "pl-1" && it.payload == "public=true" },
+            )
+        }
+        coVerify { syncWorker.flushNow() }
+    }
+
+    @Test
+    fun `setPlaylistVisibility returns null when playlist missing`() = runTest {
+        coEvery { playlistDao.getById("missing") } returns null
+        assertNull(repo.setPlaylistVisibility("missing", true))
+        coVerify(exactly = 0) { pendingChangeDao.insert(any()) }
+    }
 }

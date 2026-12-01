@@ -384,4 +384,58 @@ class PlaylistSyncWorkerTest {
         coVerify(exactly = 0) { pendingDao.remapPlaylistId(any(), any()) }
         coVerify { playlistDao.upsertAll(match { it.any { e -> e.isConflicted } }) }
     }
+
+    @Test
+    fun `set_public change calls updatePlaylist with publicFlag`() = runTest {
+        val change = PendingPlaylistChangeEntity(
+            id = 70,
+            playlistId = "pl-pub",
+            changeType = "set_public",
+            payload = "public=true",
+        )
+        coEvery { pendingDao.getPending() } returns listOf(change)
+
+        worker.flushNow()
+        advanceUntilIdle()
+
+        coVerify { api.updatePlaylist(any(), playlistId = "pl-pub", publicFlag = "true") }
+        coVerify { pendingDao.markFlushed(70) }
+    }
+
+    @Test
+    fun `create remap preserves prior isPublic owner and comment`() = runTest {
+        val change =
+            PendingPlaylistChangeEntity(id = 71, playlistId = "new-71", changeType = "create", payload = "name=Vis")
+        coEvery { pendingDao.getPending() } returns listOf(change)
+        coEvery { api.createPlaylist(any(), name = "Vis") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf("id" to "srv-71", "name" to "Vis", "songCount" to 0),
+            ),
+        )
+        coEvery { playlistDao.getById("new-71") } returns PlaylistEntity(
+            id = "new-71",
+            name = "Vis",
+            comment = "note",
+            owner = "user",
+            isPublic = true,
+            fixedCoverKind = "local",
+            fixedCoverValue = "covers/x.png",
+        )
+        coEvery { playlistDao.getById("srv-71") } returns null
+        coEvery { playlistDao.getEntries("srv-71") } returns emptyList()
+        val upserted = slot<List<PlaylistEntity>>()
+        coEvery { playlistDao.upsertAll(capture(upserted)) } just Runs
+
+        worker.flushNow()
+        advanceUntilIdle()
+
+        val remapped = upserted.captured.single { it.id == "srv-71" || it.name == "Vis" }
+        assertEquals("srv-71", remapped.id)
+        assertTrue(remapped.isPublic)
+        assertEquals("user", remapped.owner)
+        assertEquals("note", remapped.comment)
+        assertEquals("local", remapped.fixedCoverKind)
+        coVerify { pendingDao.remapPlaylistId("new-71", "srv-71") }
+    }
 }

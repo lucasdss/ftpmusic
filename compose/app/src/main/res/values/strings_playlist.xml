@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_make_public">Make public</string>
+    <string name="playlist_make_private">Make private</string>
+    <string name="playlist_make_public_subtitle">Visible to others on this server</string>
+    <string name="playlist_make_private_subtitle">Only you and shared links can see it</string>
+    <string name="playlist_public_badge">Public</string>
+</resources>
