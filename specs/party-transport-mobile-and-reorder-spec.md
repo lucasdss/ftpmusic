@@ -50,6 +50,13 @@ op; Android must match.
 Single-item move: Dual + `moveMediaItem` / Cast `Move`. Never `setMediaItems` /
 ClearAndPlay for a pure reorder. Tests fail if reorder invokes `setMediaItems`.
 
+Diff on party **entryId** sequences (UUIDs unique by construction), not Dual
+`mediaId`/trackId lists (duplicates kill `singleMove`). Apply must be
+**preserve-in-place**: Dual/`moveMediaItem`/Cast Move on existing MediaItems —
+do not `setContextWithSource` rebuild before Move (restamps int `queueEntryId`,
+breaks Cast). `shouldSkipQueueRebuild` must not skip when entry order changed
+even if trackId lists match. Full fallback logs `reason=`.
+
 ### C8 — Heartbeat projection
 
 Heartbeat may update `playbackNode.lastSeen` and same-entry `positionMs` only.
@@ -71,8 +78,10 @@ outcome (`cas op=… result=ok|conflict|err|no-creds`).
 - [ ] Heartbeat does not revert pause/skip in KV
 - [ ] SPA Now has one volume; sticky has none; app volume updates SPA
 - [ ] No horizontal page scroll on narrow phones
-- [ ] Reorder: no `setMediaItems`; no audible REMOVE yank
-- [ ] Unit/Vitest coverage for each transport/queue action
+- [x] Reorder: no `setMediaItems`; no audible REMOVE yank (unit: unique +
+  duplicate trackId entryId move; preserve Dual int ids; dual_desync Full)
+- [x] Unit coverage for party queue Move/Incremental/Full reason + live CAS
+  reorder smoke (`scripts/party_reorder_integration.py`)
 
 ## Deferred
 

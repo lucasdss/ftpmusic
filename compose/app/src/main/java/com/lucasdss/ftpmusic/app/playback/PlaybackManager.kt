@@ -1192,6 +1192,9 @@ class PlaybackManager @Inject constructor(
         startIndex: Int,
         positionMs: Long,
         playWhenReady: Boolean,
+        prevEntryIds: List<String>? = null,
+        nextEntryIds: List<String>? = null,
+        prevTrackIds: List<String>? = null,
     ): Boolean {
         ensurePlayer()
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "applyPartyQueue")
@@ -1204,9 +1207,6 @@ class PlaybackManager @Inject constructor(
         val items = buildMediaItems(alignedTracks, alignedUrls).map { it.ensureEntryId() }
         val si = startIndex.coerceIn(0, items.lastIndex)
         val newIds = alignedTracks.map { it.id }
-        val oldIds = dualQueue.getMerged().map { it.mediaId }
-        val insertAt = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleInsertIndex(oldIds, newIds)
-        val move = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleMove(oldIds, newIds)
         val player = PlayerHolder.player
         val seatTrackId = alignedTracks.getOrNull(si)?.id
         val pos = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.seatPositionMs(
@@ -1216,9 +1216,22 @@ class PlaybackManager @Inject constructor(
             sessionPositionMs = positionMs,
         )
 
+        // Drop PRIORITY/LATE before diff so party CONTEXT order is comparable.
+        val hadUserQueue = dualQueue.userQueueSize > 0
+        if (hadUserQueue) dualQueue.clearPriority()
+        val oldItems = dualQueue.getMerged()
+        val oldIds = oldItems.map { it.mediaId }
+        val insertAt = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleInsertIndex(oldIds, newIds)
+        // Prefer party entryId move (unique UUIDs) when SSE provides prev/next.
+        val entryMove = if (prevEntryIds != null && nextEntryIds != null) {
+            com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleMove(prevEntryIds, nextEntryIds)
+        } else {
+            null
+        }
+        val trackMove = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleMove(oldIds, newIds)
+
         if (insertAt != null && oldIds.isNotEmpty()) {
             val inserted = items[insertAt]
-            dualQueue.clearPriority()
             dualQueue.setContextWithSource(items, "Web Jam", si)
             val mergedAfter = dualQueue.getMerged()
             val idsMatch = mergedAfter.map { it.mediaId } == newIds
@@ -1249,42 +1262,57 @@ class PlaybackManager @Inject constructor(
             // Diff lied or Dual rebuild drifted — fall through to full replace.
         }
 
-        // C7: single-item reorder — moveMediaItem / Cast Move, never setMediaItems.
+        // C7: preserve-in-place single-item reorder — never setMediaItems / Dual restamp.
+        val move = entryMove ?: trackMove
         if (move != null && oldIds.isNotEmpty()) {
             val (from, to) = move
-            dualQueue.clearPriority()
-            dualQueue.setContextWithSource(items, "Web Jam", si)
-            val mergedAfter = dualQueue.getMerged()
-            if (mergedAfter.map { it.mediaId } == newIds) {
-                PlayerHolder.lastTransportAction = "PARTY_QUEUE"
-                if (PlayerHolder.isCasting) {
-                    val movedItem = mergedAfter[to]
-                    val beforeEntryId = mergedAfter.getOrNull(to + 1)?.queueEntryId()?.takeIf { it > 0 }
-                    emitCastOrCommit {
-                        CastQueueAction.Move(movedItem.queueEntryId(), beforeEntryId)
-                    }
-                    if (!playWhenReady) player?.pause()
-                    else if (playWhenReady && player?.isPlaying == false) player.play()
-                } else {
-                    player?.moveMediaItem(from, to)
-                    if (playWhenReady) {
-                        if (player?.isPlaying == false) player.play()
+            val dualMatchesPrev = prevTrackIds == null || oldIds == prevTrackIds
+            val reorderedIds = oldIds.toMutableList().also { list ->
+                val movedId = list.removeAt(from)
+                list.add(to, movedId)
+            }
+            if (dualMatchesPrev && reorderedIds == newIds && from in oldItems.indices) {
+                val preMoveIntId = oldItems[from].queueEntryId()
+                if (dualQueue.move(from, to)) {
+                    val mergedAfter = dualQueue.getMerged()
+                    PlayerHolder.lastTransportAction = "PARTY_QUEUE"
+                    if (PlayerHolder.isCasting) {
+                        val beforeEntryId = mergedAfter.getOrNull(to + 1)?.queueEntryId()?.takeIf { it > 0 }
+                        emitCastOrCommit {
+                            CastQueueAction.Move(preMoveIntId, beforeEntryId)
+                        }
+                        if (!playWhenReady) player?.pause()
+                        else if (playWhenReady && player?.isPlaying == false) player.play()
                     } else {
-                        player?.pause()
+                        player?.moveMediaItem(from, to)
+                        if (playWhenReady) {
+                            if (player?.isPlaying == false) player.play()
+                        } else {
+                            player?.pause()
+                        }
                     }
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        "ftpmusic-playback",
+                        "queueEdit action=applyPartyQueueMove from=$from to=$to " +
+                            "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
+                    )
+                    enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
+                    return true
                 }
-                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
-                    "ftpmusic-playback",
-                    "queueEdit action=applyPartyQueueMove from=$from to=$to " +
-                        "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
-                )
-                enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
-                return true
             }
         }
 
+        val fullReason = when {
+            oldIds.isEmpty() -> "seed"
+            newIds.size < oldIds.size -> "remove"
+            entryMove == null && trackMove == null &&
+                oldIds.toSet().size != oldIds.size -> "dupes"
+            entryMove == null && trackMove == null && oldIds.size == newIds.size -> "multi"
+            prevTrackIds != null && oldIds != prevTrackIds -> "dual_desync"
+            hadUserQueue -> "priority_leak"
+            else -> "idsMismatch"
+        }
         PlayerHolder.lastTransportAction = "PARTY_QUEUE"
-        dualQueue.clearPriority()
         dualQueue.setContextWithSource(items, "Web Jam", si)
         val merged = dualQueue.getMerged()
         if (PlayerHolder.isCasting) {
@@ -1299,7 +1327,7 @@ class PlaybackManager @Inject constructor(
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playback",
             "queueEdit action=applyPartyQueueFull size=${merged.size} idx=$si pos=$pos " +
-                "sessionPos=$positionMs casting=${PlayerHolder.isCasting}",
+                "sessionPos=$positionMs casting=${PlayerHolder.isCasting} reason=$fullReason",
         )
         enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
         return true

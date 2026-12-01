@@ -4,14 +4,24 @@ package com.lucasdss.ftpmusic.app.party
  * Pure welcome/delta apply decisions — skip Dual rebuild when seed already matches.
  */
 object PartyApplyPolicy {
+    /**
+     * Skip Dual rebuild when SSE echoes a queue Dual already mirrors.
+     *
+     * Entry-order changes must **never** skip: duplicate trackIds can keep the
+     * same trackId list while party entryIds reorder (C7).
+     */
     fun shouldSkipQueueRebuild(
         queueChanged: Boolean,
         dualTrackIds: List<String>,
         sessionTrackIds: List<String>,
-    ): Boolean =
-        queueChanged &&
-            sessionTrackIds.isNotEmpty() &&
-            dualTrackIds == sessionTrackIds
+        prevEntryIds: List<String>? = null,
+        sessionEntryIds: List<String> = emptyList(),
+    ): Boolean {
+        if (!queueChanged || sessionTrackIds.isEmpty()) return false
+        // Entry reorder (incl. duplicate songs) always needs applyPartyQueue.
+        if (prevEntryIds != null && prevEntryIds != sessionEntryIds) return false
+        return dualTrackIds == sessionTrackIds
+    }
 
     /**
      * When queue rebuild was skipped because Dual already matches, only nudge

@@ -209,9 +209,11 @@ class PartyPlaybackNode @Inject constructor(
                     queueChanged = queueChanged,
                     dualTrackIds = dualIds,
                     sessionTrackIds = seated.trackIds,
+                    prevEntryIds = prev?.queue?.map { it.entryId },
+                    sessionEntryIds = session.queue.map { it.entryId },
                 )
                 if (queueChanged && !skipQueueRebuild) {
-                    applyQueue(seated, session)
+                    applyQueue(seated, session, prev)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
                 val player = PlayerHolder.player
@@ -244,7 +246,11 @@ class PartyPlaybackNode @Inject constructor(
         }
     }
 
-    private fun applyQueue(intent: PartyPlaybackIntent, session: PartySessionDocument) {
+    private fun applyQueue(
+        intent: PartyPlaybackIntent,
+        session: PartySessionDocument,
+        prev: PartySessionDocument?,
+    ) {
         if (intent.trackIds.isEmpty()) {
             playbackManager.clearPartyPlayback()
             return
@@ -270,6 +276,9 @@ class PartyPlaybackNode @Inject constructor(
             startIndex = intent.startIndex,
             positionMs = intent.positionMs,
             playWhenReady = intent.playing,
+            prevEntryIds = prev?.queue?.map { it.entryId },
+            nextEntryIds = session.queue.map { it.entryId },
+            prevTrackIds = prev?.queue?.map { it.trackId },
         )
     }
 

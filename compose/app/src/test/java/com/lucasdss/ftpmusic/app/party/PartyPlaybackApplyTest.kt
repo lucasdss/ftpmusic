@@ -16,6 +16,7 @@ import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.playback.QueueManager
 import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
+import com.lucasdss.ftpmusic.app.playback.queueEntryId
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -273,5 +274,144 @@ class PartyPlaybackApplyTest {
         verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
         // [a,b,c] → [a,c,b] is moveMediaItem(1, 2) (b forward) / equivalent to c back
         verify(exactly = 1) { mockPlayer.moveMediaItem(1, 2) }
+    }
+
+    @Test
+    fun applyPartyQueue_duplicateTrackIds_entryIdMove_usesMoveMediaItemNotSetMediaItems() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("A"), track("A"), track("B")),
+                listOf(url("A"), url("A"), url("B")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+                prevEntryIds = null,
+                nextEntryIds = listOf("e1", "e2", "e3"),
+                prevTrackIds = null,
+            )
+        }
+        assertEquals(listOf("A", "A", "B"), m.currentQueueMediaIdList())
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("A").setUri(url("A")).build()
+        every { mockPlayer.currentPosition } returns 40_000L
+        every { mockPlayer.isPlaying } returns true
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("A").setUri(url("A")).build()
+        every { mockPlayer.currentPosition } returns 40_000L
+        every { mockPlayer.isPlaying } returns true
+
+        // Swap first two duplicate A entries: e1,e2,e3 → e2,e1,e3
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("A"), track("A"), track("B")),
+                listOf(url("A"), url("A"), url("B")),
+                startIndex = 0,
+                positionMs = 40_000L,
+                playWhenReady = true,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e2", "e1", "e3"),
+                prevTrackIds = listOf("A", "A", "B"),
+            )
+        }
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 1) { mockPlayer.moveMediaItem(0, 1) }
+        assertEquals(listOf("A", "A", "B"), m.currentQueueMediaIdList())
+    }
+
+    @Test
+    fun applyPartyQueue_entryIdMove_preservesDualIntQueueEntryIds() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val dual = DualQueueManager()
+        val m = PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+            dual,
+            OptimisticQueueDelegate(dual),
+            storage = null,
+            partyFence = fence,
+        )
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = false,
+                nextEntryIds = listOf("e1", "e2", "e3"),
+            )
+        }
+        val intsBefore = dual.getMerged().map { it.queueEntryId() }
+        assertEquals(3, intsBefore.distinct().size)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 10_000L
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 10_000L
+
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("c"), track("b")),
+                listOf(url("a"), url("c"), url("b")),
+                startIndex = 0,
+                positionMs = 10_000L,
+                playWhenReady = false,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e1", "e3", "e2"),
+                prevTrackIds = listOf("a", "b", "c"),
+            )
+        }
+        val intsAfter = dual.getMerged().map { it.queueEntryId() }
+        // Permutation of the same int stamps — no restamp.
+        assertEquals(intsBefore.toSet(), intsAfter.toSet())
+        assertEquals(listOf(intsBefore[0], intsBefore[2], intsBefore[1]), intsAfter)
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 1) { mockPlayer.moveMediaItem(1, 2) }
+    }
+
+    @Test
+    fun applyPartyQueue_dualDesync_fallsBackToFull() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = false,
+            )
+        }
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 1_000L
+        // Claim prev was x,y,z but Dual is a,b,c → desync Full.
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("c"), track("b")),
+                listOf(url("a"), url("c"), url("b")),
+                startIndex = 0,
+                positionMs = 1_000L,
+                playWhenReady = false,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e1", "e3", "e2"),
+                prevTrackIds = listOf("x", "y", "z"),
+            )
+        }
+        verify(atLeast = 1) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 0) { mockPlayer.moveMediaItem(any(), any()) }
     }
 }

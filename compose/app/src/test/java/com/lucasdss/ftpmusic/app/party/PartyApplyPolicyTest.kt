@@ -39,6 +39,33 @@ class PartyApplyPolicyTest {
     }
 
     @Test
+    fun noSkip_whenEntryOrderChangedEvenIfTrackIdsMatch() {
+        // Duplicate songs: trackId list identical, entryIds reordered — must apply.
+        assertFalse(
+            PartyApplyPolicy.shouldSkipQueueRebuild(
+                queueChanged = true,
+                dualTrackIds = listOf("A", "A"),
+                sessionTrackIds = listOf("A", "A"),
+                prevEntryIds = listOf("e1", "e2"),
+                sessionEntryIds = listOf("e2", "e1"),
+            ),
+        )
+    }
+
+    @Test
+    fun skip_whenEchoSameEntryOrderAndDualMatches() {
+        assertTrue(
+            PartyApplyPolicy.shouldSkipQueueRebuild(
+                queueChanged = true,
+                dualTrackIds = listOf("a", "b"),
+                sessionTrackIds = listOf("a", "b"),
+                prevEntryIds = listOf("e1", "e2"),
+                sessionEntryIds = listOf("e1", "e2"),
+            ),
+        )
+    }
+
+    @Test
     fun transportAfterSkip_ignoresSmallSeekSameIndex() {
         assertFalse(
             PartyApplyPolicy.shouldApplyTransportAfterSkip(

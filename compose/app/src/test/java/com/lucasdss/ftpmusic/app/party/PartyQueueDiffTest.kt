@@ -52,6 +52,20 @@ class PartyQueueDiffTest {
     }
 
     @Test
+    fun singleMove_nullOnDuplicateIds() {
+        assertNull(PartyQueueDiff.singleMove(listOf("A", "A"), listOf("A", "A")))
+        assertNull(PartyQueueDiff.singleMove(listOf("A", "B", "A"), listOf("A", "A", "B")))
+    }
+
+    @Test
+    fun singleMove_worksOnDistinctEntryIdsWithSameTrackPayload() {
+        assertEquals(
+            0 to 1,
+            PartyQueueDiff.singleMove(listOf("e1", "e2"), listOf("e2", "e1")),
+        )
+    }
+
+    @Test
     fun seatPosition_prefersLiveWhenSameTrack() {
         assertEquals(
             90_000L,
