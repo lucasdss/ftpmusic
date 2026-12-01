@@ -59,7 +59,6 @@ import com.lucasdss.ftpmusic.app.di.MetadataEntryPoint
 import com.lucasdss.ftpmusic.app.di.SubsonicCredentials
 import com.lucasdss.ftpmusic.app.di.WaveformDbEntryPoint
 import com.lucasdss.ftpmusic.app.party.PartyHostViewModel
-import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
@@ -1424,66 +1423,12 @@ fun FtpmusicNavHost() {
                         )
 
                         if (partyShowConfirm) {
-                            AlertDialog(
-                                onDismissRequest = { partyHostViewModel.dismissConfirm() },
-                                title = {
-                                    Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_title))
+                            com.lucasdss.ftpmusic.app.ui.player.PartyModeConfirmDialog(
+                                partyStarting = partyHostState.starting,
+                                onStart = { mode ->
+                                    partyHostViewModel.confirmStartParty(appContext, mode)
                                 },
-                                text = {
-                                    Column {
-                                        Text(
-                                            androidx.compose.ui.res.stringResource(
-                                                com.lucasdss.ftpmusic.app.R.string.player_party_confirm_body,
-                                            ),
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            androidx.compose.ui.res.stringResource(
-                                                com.lucasdss.ftpmusic.app.R.string.player_party_mode_host_speaker_hint,
-                                            ),
-                                            fontSize = 12.sp,
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                partyHostViewModel.confirmStartParty(
-                                                    appContext,
-                                                    PartyListeningMode.HostSpeaker,
-                                                )
-                                            },
-                                        ) {
-                                            Text(
-                                                androidx.compose.ui.res.stringResource(
-                                                    com.lucasdss.ftpmusic.app.R.string.player_party_mode_host_speaker,
-                                                ),
-                                            )
-                                        }
-                                        Text(
-                                            androidx.compose.ui.res.stringResource(
-                                                com.lucasdss.ftpmusic.app.R.string.player_party_mode_listen_along_hint,
-                                            ),
-                                            fontSize = 12.sp,
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                partyHostViewModel.confirmStartParty(
-                                                    appContext,
-                                                    PartyListeningMode.ListenAlong,
-                                                )
-                                            },
-                                        ) {
-                                            Text(
-                                                androidx.compose.ui.res.stringResource(
-                                                    com.lucasdss.ftpmusic.app.R.string.player_party_mode_listen_along,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { partyHostViewModel.dismissConfirm() }) {
-                                        Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_cancel))
-                                    }
-                                },
+                                onCancel = { partyHostViewModel.dismissConfirm() },
                             )
                         }
                         if (partyShowEndConfirm) {
