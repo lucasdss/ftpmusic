@@ -43,6 +43,12 @@ import type {
   QueueEntry,
   Tab,
 } from './types'
+import {
+  isSearchDepthState,
+  pushSearchDepth,
+  replaceSearchResults,
+  shouldHandleSearchPopstate,
+} from './searchHistory'
 import { DESKTOP_MQ, paneVisible, useMediaQuery } from './useMediaQuery'
 import './App.css'
 
@@ -291,7 +297,9 @@ export default function App() {
   const showSearch = paneVisible('search', tab, isDesktop)
 
   return (
-    <div className={`shell live ${isDesktop ? 'desktop' : 'mobile'}`}>
+    <div
+      className={`shell live ${isDesktop ? 'desktop' : 'mobile'}${listenAlong ? ' mode-b' : ' mode-a'}`}
+    >
       <header className="top">
         <div>
           <strong>Party</strong>
@@ -529,11 +537,12 @@ export default function App() {
           </section>
         )}
 
-        {showSearch && session && (
+        {session && (
           <SearchPane
             sessionId={session.id}
             busy={queueBusy}
             suggestOnly={listenAlong}
+            active={showSearch}
             onAdd={async (trackId, band) => {
               const ok = await withMutation(
                 () =>
@@ -612,49 +621,56 @@ export default function App() {
         )}
       </main>
 
-      {!isDesktop && session && !listenAlong && (
-        <div className="sticky-transport">
-          <TransportBar
-            playing={session.transport.state === 'playing'}
-            canPlay={canPlay}
-            canNav={canNav}
-            onPrev={() =>
-              withMutation(
-                () =>
-                  transportOp(session.id, {
-                    op: 'previous',
-                    expectedRevision: session.revision,
-                    clientTag: clientTag(),
-                  }),
-                'transport',
-                'Previous',
-              )
-            }
-            onToggle={() =>
-              withMutation(
-                () =>
-                  transportOp(session.id, {
-                    op: session.transport.state === 'playing' ? 'pause' : 'play',
-                    expectedRevision: session.revision,
-                    clientTag: clientTag(),
-                  }),
-                'transport',
-              )
-            }
-            onNext={() =>
-              withMutation(
-                () =>
-                  transportOp(session.id, {
-                    op: 'skip',
-                    expectedRevision: session.revision,
-                    clientTag: clientTag(),
-                  }),
-                'transport',
-                'Skipped',
-              )
-            }
-          />
-        </div>
+      {!isDesktop && session && (
+        <MiniPlayer
+          sessionId={session.id}
+          title={track?.title || 'Nothing playing'}
+          artist={track?.artist || (listenAlong ? 'Open Now to listen' : 'Add songs from Search')}
+          coverId={track?.coverId}
+          durationSec={track?.duration}
+          store={store}
+          listenAlong={listenAlong}
+          listenStatus={listenStatus}
+          playing={session.transport.state === 'playing'}
+          canPlay={canPlay}
+          canNav={canNav}
+          onFocusNow={() => setTab('now')}
+          onPrev={() =>
+            withMutation(
+              () =>
+                transportOp(session.id, {
+                  op: 'previous',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              'transport',
+              'Previous',
+            )
+          }
+          onToggle={() =>
+            withMutation(
+              () =>
+                transportOp(session.id, {
+                  op: session.transport.state === 'playing' ? 'pause' : 'play',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              'transport',
+            )
+          }
+          onNext={() =>
+            withMutation(
+              () =>
+                transportOp(session.id, {
+                  op: 'skip',
+                  expectedRevision: session.revision,
+                  clientTag: clientTag(),
+                }),
+              'transport',
+              'Skipped',
+            )
+          }
+        />
       )}
 
       {!isDesktop && (
@@ -712,6 +728,95 @@ const TransportBar = memo(function TransportBar({
       <button aria-label="Next track" title="Next track" disabled={!canNav} onClick={onNext}>
         ⏭
       </button>
+    </div>
+  )
+})
+
+function listenStatusLabel(status: ListenAlongStatus): string {
+  if (status === 'locked') return 'Start listening'
+  if (status === 'host_offline') return 'Host offline'
+  if (status === 'catching_up') return 'Catching up…'
+  return 'Listening'
+}
+
+const MiniPlayer = memo(function MiniPlayer({
+  sessionId,
+  title,
+  artist,
+  coverId,
+  durationSec,
+  store,
+  listenAlong,
+  listenStatus,
+  playing,
+  canPlay,
+  canNav,
+  onFocusNow,
+  onPrev,
+  onToggle,
+  onNext,
+}: {
+  sessionId: string
+  title: string
+  artist: string
+  coverId?: string
+  durationSec?: number
+  store: SessionStore
+  listenAlong: boolean
+  listenStatus: ListenAlongStatus
+  playing: boolean
+  canPlay: boolean
+  canNav: boolean
+  onFocusNow: () => void
+  onPrev: () => void
+  onToggle: () => void
+  onNext: () => void
+}) {
+  const status = listenStatusLabel(listenStatus)
+  return (
+    <div
+      className={`mini-player${listenAlong ? ' listen-along' : ''}`}
+      data-testid="mini-player"
+    >
+      <ProgressBar store={store} durationSec={durationSec} compact />
+      <div className="mini-player-row">
+        <button
+          type="button"
+          className="mini-identity"
+          onClick={onFocusNow}
+          aria-label={listenAlong ? `${title}. ${status}. Open Now` : `${title}. Open Now`}
+        >
+          <span className="mini-art" aria-hidden>
+            <CoverArt
+              sessionId={sessionId}
+              coverId={coverId}
+              title={title}
+              size={56}
+              className="mini-art-img"
+            />
+          </span>
+          <span className="mini-meta">
+            <span className="mini-title">{title}</span>
+            <span className="mini-artist">
+              {listenAlong ? `${artist} · ${status}` : artist}
+            </span>
+          </span>
+        </button>
+        {listenAlong ? (
+          <span className="mini-listen-cue" aria-hidden>
+            {listenStatus === 'locked' ? '→' : '♪'}
+          </span>
+        ) : (
+          <TransportBar
+            playing={playing}
+            canPlay={canPlay}
+            canNav={canNav}
+            onPrev={onPrev}
+            onToggle={onToggle}
+            onNext={onNext}
+          />
+        )}
+      </div>
     </div>
   )
 })
@@ -869,10 +974,13 @@ const SearchPane = memo(function SearchPane({
   onAddAlbum,
   busy,
   suggestOnly = false,
+  active = true,
 }: {
   sessionId: string
   busy: boolean
   suggestOnly?: boolean
+  /** When false, pane stays mounted (state preserved) but is visually/ARIA hidden. */
+  active?: boolean
   onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
   onSuggest?: (trackId: string) => Promise<boolean>
   onSuggestAlbum?: (albumId: string) => Promise<boolean>
@@ -888,6 +996,15 @@ const SearchPane = memo(function SearchPane({
     null,
   )
   const albumFeedbackTimer = useRef<number | null>(null)
+  const viewRef = useRef(view)
+  const artistCacheRef = useRef(artistCache)
+
+  useEffect(() => {
+    viewRef.current = view
+  }, [view])
+  useEffect(() => {
+    artistCacheRef.current = artistCache
+  }, [artistCache])
 
   useEffect(() => {
     return () => {
@@ -895,11 +1012,39 @@ const SearchPane = memo(function SearchPane({
     }
   }, [])
 
+  const goBackFromDepth = useCallback(() => {
+    const current = viewRef.current
+    if (current.kind === 'album') {
+      if (current.back === 'artist' && artistCacheRef.current) {
+        setView({ kind: 'artist', detail: artistCacheRef.current })
+      } else {
+        setView({ kind: 'results' })
+        replaceSearchResults()
+      }
+      return
+    }
+    if (current.kind === 'artist') {
+      setView({ kind: 'results' })
+      replaceSearchResults()
+    }
+  }, [])
+
+  useEffect(() => {
+    const onPop = (ev: PopStateEvent) => {
+      const kind = viewRef.current.kind
+      if (!shouldHandleSearchPopstate(ev.state, kind)) return
+      goBackFromDepth()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [goBackFromDepth])
+
   useEffect(() => {
     if (!q.trim()) {
       setResult(null)
       setView({ kind: 'results' })
       setArtistCache(null)
+      replaceSearchResults()
       return
     }
     const t = window.setTimeout(async () => {
@@ -910,6 +1055,7 @@ const SearchPane = memo(function SearchPane({
         setResult(res)
         setView({ kind: 'results' })
         setArtistCache(null)
+        replaceSearchResults()
       } catch (e) {
         setErr((e as Error).message)
       } finally {
@@ -925,6 +1071,7 @@ const SearchPane = memo(function SearchPane({
     try {
       const detail = await getAlbum(sessionId, albumId)
       setView({ kind: 'album', detail, back })
+      pushSearchDepth('album')
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -939,6 +1086,7 @@ const SearchPane = memo(function SearchPane({
       const detail = await getArtist(sessionId, artistId)
       setArtistCache(detail)
       setView({ kind: 'artist', detail })
+      pushSearchDepth('artist')
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -953,21 +1101,21 @@ const SearchPane = memo(function SearchPane({
   }
 
   const goBack = () => {
-    if (view.kind === 'album') {
-      if (view.back === 'artist' && artistCache) {
-        setView({ kind: 'artist', detail: artistCache })
-      } else {
-        setView({ kind: 'results' })
-      }
+    if (view.kind !== 'album' && view.kind !== 'artist') return
+    // Prefer History so system Back and ← Back stay in sync; fall back if no depth marker.
+    if (typeof history !== 'undefined' && isSearchDepthState(history.state)) {
+      history.back()
       return
     }
-    if (view.kind === 'artist') {
-      setView({ kind: 'results' })
-    }
+    goBackFromDepth()
   }
 
   return (
-    <section className="search-pane">
+    <section
+      className={`search-pane${active ? '' : ' pane-hidden'}`}
+      hidden={!active}
+      aria-hidden={!active}
+    >
       <label className="search-box">
         <span aria-hidden>🔍</span>
         <input

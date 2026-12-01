@@ -6,9 +6,12 @@ import { formatMs, type SessionStore } from './sessionStore'
 export const ProgressBar = memo(function ProgressBar({
   store,
   durationSec,
+  compact = false,
 }: {
   store: SessionStore
   durationSec?: number
+  /** Thin display-only line (mini player); hides time labels. */
+  compact?: boolean
 }) {
   const [positionMs, setPositionMs] = useState(
     () => store.getState().session?.transport.positionMs ?? 0,
@@ -73,14 +76,16 @@ export const ProgressBar = memo(function ProgressBar({
     positionMs && durationSec ? Math.min(100, (positionMs / (durationSec * 1000)) * 100) : 0
 
   return (
-    <div className="progress">
+    <div className={`progress${compact ? ' compact' : ''}`} aria-hidden={compact || undefined}>
       <div className="bar">
         <div className="fill" style={{ width: `${pct}%` }} />
       </div>
-      <div className="times">
-        <span>{formatMs(positionMs)}</span>
-        <span>{formatMs((durationSec || 0) * 1000)}</span>
-      </div>
+      {!compact && (
+        <div className="times">
+          <span>{formatMs(positionMs)}</span>
+          <span>{formatMs((durationSec || 0) * 1000)}</span>
+        </div>
+      )}
     </div>
   )
 })
