@@ -33,10 +33,12 @@ type (
 	LibraryAlbum           = model.LibraryAlbum
 	LibrarySong            = model.LibrarySong
 	LibraryAlbumDetail     = model.LibraryAlbumDetail
+	LibraryArtistDetail    = model.LibraryArtistDetail
 	Change                 = model.Change
 	DeltaEvent             = model.DeltaEvent
 	ProjectionEvent           = model.ProjectionEvent
 	Suggestion                = model.Suggestion
+	SuggestionKind            = model.SuggestionKind
 	SuggestionStatus          = model.SuggestionStatus
 	SuggestionAction          = model.SuggestionAction
 	CreateSuggestionRequest   = model.CreateSuggestionRequest
@@ -62,6 +64,9 @@ const (
 	SuggestionPending  = model.SuggestionPending
 	SuggestionAccepted = model.SuggestionAccepted
 	SuggestionDeclined = model.SuggestionDeclined
+
+	SuggestionKindTrack = model.SuggestionKindTrack
+	SuggestionKindAlbum = model.SuggestionKindAlbum
 
 	SuggestionPlayNow  = model.SuggestionPlayNow
 	SuggestionPlayNext = model.SuggestionPlayNext

@@ -110,6 +110,13 @@ private fun SuggestionCard(
             fontSize = 16.sp,
             modifier = Modifier.testTag("party_suggestion_title"),
         )
+        if (suggestion.isAlbum && suggestion.trackCount > 0) {
+            Text(
+                stringResource(R.string.player_party_suggestion_album_meta, suggestion.trackCount),
+                fontSize = 13.sp,
+                modifier = Modifier.testTag("party_suggestion_album_meta"),
+            )
+        }
         if (suggestion.artist.isNotBlank()) {
             Text(suggestion.artist, fontSize = 14.sp)
         }

@@ -724,7 +724,16 @@ func (s *Service) SearchLibrary(ctx context.Context, sessionID string, member kv
 }
 
 // GetAlbum returns a redacted album + tracks via host creds.
-func (s *Service) GetAlbum(ctx context.Context, sessionID string, albumID string) (LibraryAlbumDetail, error) {
+func (s *Service) GetAlbum(ctx context.Context, sessionID string, member kv.MemberRecord, albumID string) (LibraryAlbumDetail, error) {
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return LibraryAlbumDetail{}, fmt.Errorf("rate limited")
+	}
+	return s.getAlbumUnlocked(ctx, sessionID, albumID)
+}
+
+// getAlbumUnlocked loads album detail without consuming the search rate bucket
+// (used by album suggestion create/resolve after allowSearch already ran).
+func (s *Service) getAlbumUnlocked(ctx context.Context, sessionID string, albumID string) (LibraryAlbumDetail, error) {
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
 		return LibraryAlbumDetail{}, err
@@ -743,6 +752,29 @@ func (s *Service) GetAlbum(ctx context.Context, sessionID string, albumID string
 	return detail, nil
 }
 
+// GetArtist returns a redacted artist + albums via host creds.
+func (s *Service) GetArtist(ctx context.Context, sessionID string, member kv.MemberRecord, artistID string) (LibraryArtistDetail, error) {
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return LibraryArtistDetail{}, fmt.Errorf("rate limited")
+	}
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return LibraryArtistDetail{}, err
+	}
+	body, status, err := s.GW.DoJSON("getArtist", auth.HostCredsValues(creds), url.Values{"id": {artistID}})
+	if err != nil {
+		return LibraryArtistDetail{}, err
+	}
+	if status >= 400 {
+		return LibraryArtistDetail{}, fmt.Errorf("not found")
+	}
+	detail, ok := parseArtist(body)
+	if !ok {
+		return LibraryArtistDetail{}, fmt.Errorf("not found")
+	}
+	return detail, nil
+}
+
 // GetSong returns redacted song meta.
 func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) (LibrarySong, error) {
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
@@ -752,14 +784,11 @@ func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) 
 	return s.fetchSong(ctx, creds, songID)
 }
 
-// GetCover proxies getCoverArt with host creds (rate-limited like search).
+// GetCover proxies getCoverArt with host creds (not on the search rate bucket).
 func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.MemberRecord, coverID string, size int) (proxy.CoverResult, error) {
-	_ = ctx
+	_ = member
 	if coverID == "" {
 		return proxy.CoverResult{}, fmt.Errorf("coverId required")
-	}
-	if !s.allowSearch(sessionID, member.MemberID) {
-		return proxy.CoverResult{}, fmt.Errorf("rate limited")
 	}
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
@@ -778,9 +807,6 @@ func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.Memb
 func (s *Service) AuthorizeQueueStream(ctx context.Context, sessionID string, member kv.MemberRecord, trackID string) error {
 	if trackID == "" {
 		return fmt.Errorf("trackId required")
-	}
-	if !s.allowSearch(sessionID, member.MemberID) {
-		return fmt.Errorf("rate limited")
 	}
 	doc, _, err := s.Store.GetSession(ctx, sessionID)
 	if err != nil {
@@ -981,6 +1007,46 @@ func parseSearch3(body []byte) LibrarySearchResult {
 		})
 	}
 	return out
+}
+
+func parseArtist(body []byte) (LibraryArtistDetail, bool) {
+	var env struct {
+		SubsonicResponse struct {
+			Artist struct {
+				ID      string `json:"id"`
+				Name    string `json:"name"`
+				CoverID string `json:"coverArt"`
+				Album   []struct {
+					ID      string `json:"id"`
+					Name    string `json:"name"`
+					Artist  string `json:"artist"`
+					CoverID string `json:"coverArt"`
+				} `json:"album"`
+			} `json:"artist"`
+			Status string `json:"status"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return LibraryArtistDetail{}, false
+	}
+	if !strings.EqualFold(env.SubsonicResponse.Status, "ok") || env.SubsonicResponse.Artist.ID == "" {
+		return LibraryArtistDetail{}, false
+	}
+	a := env.SubsonicResponse.Artist
+	detail := LibraryArtistDetail{
+		Artist: LibraryArtist{ID: a.ID, Name: a.Name, CoverID: a.CoverID},
+		Albums: []LibraryAlbum{},
+	}
+	for _, al := range a.Album {
+		artistName := al.Artist
+		if artistName == "" {
+			artistName = a.Name
+		}
+		detail.Albums = append(detail.Albums, LibraryAlbum{
+			ID: al.ID, Name: al.Name, Artist: artistName, CoverID: al.CoverID,
+		})
+	}
+	return detail, true
 }
 
 func parseAlbum(body []byte) (LibraryAlbumDetail, bool) {

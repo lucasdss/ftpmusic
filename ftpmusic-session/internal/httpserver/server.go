@@ -60,6 +60,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rest/ext/party/resolve", s.handleResolve)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/search", s.handleLibrarySearch)
+	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/artist/{artistId}", s.handleLibraryArtist)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/album/{albumId}", s.handleLibraryAlbum)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/song/{songId}", s.handleLibrarySong)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/cover/{coverId}", s.handleLibraryCover)
@@ -436,6 +437,29 @@ func (s *Server) handleLibrarySearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *Server) handleLibraryArtist(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	artistID := r.PathValue("artistId")
+	detail, err := s.svc.GetArtist(r.Context(), id, member, artistID)
+	if err != nil {
+		if err.Error() == "rate limited" {
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
 func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 	member, ok := s.requireMember(w, r)
 	if !ok {
@@ -447,8 +471,12 @@ func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	albumID := r.PathValue("albumId")
-	detail, err := s.svc.GetAlbum(r.Context(), id, albumID)
+	detail, err := s.svc.GetAlbum(r.Context(), id, member, albumID)
 	if err != nil {
+		if err.Error() == "rate limited" {
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -527,7 +555,8 @@ func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case err.Error() == "rate limited":
 			http.Error(w, "rate limited", http.StatusTooManyRequests)
-		case err.Error() == "trackId required":
+		case err.Error() == "trackId or albumId required",
+			err.Error() == "trackId required":
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -592,8 +621,6 @@ func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, party.ErrStreamMode), errors.Is(err, party.ErrStreamTrackNotInQueue), errors.Is(err, party.ErrForbidden):
 			http.Error(w, err.Error(), http.StatusForbidden)
-		case err.Error() == "rate limited":
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
 		case err.Error() == "trackId required":
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:

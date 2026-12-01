@@ -55,7 +55,7 @@ data class PartyCreateResult(
     val eventsUrl: String,
 )
 
-/** Mode B guest track suggestion awaiting host resolve. */
+/** Mode B guest track/album suggestion awaiting host resolve. */
 data class PartySuggestion(
     val id: String,
     val trackId: String,
@@ -66,7 +66,14 @@ data class PartySuggestion(
     val suggestedByMemberId: String = "",
     val suggestedByName: String = "",
     val status: String = "pending",
-)
+    /** "track" (default) or "album". */
+    val kind: String = "track",
+    val albumId: String = "",
+    val trackCount: Int = 0,
+) {
+    val isAlbum: Boolean
+        get() = kind.equals("album", ignoreCase = true) || albumId.isNotBlank()
+}
 
 enum class PartySuggestionAction(val wire: String) {
     PlayNow("play_now"),

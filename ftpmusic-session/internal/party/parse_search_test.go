@@ -39,3 +39,33 @@ func TestParseSearch3MissingArtistCover(t *testing.T) {
 		t.Fatalf("expected empty coverId, got %+v", out.Artists)
 	}
 }
+
+func TestParseArtistMapsAlbums(t *testing.T) {
+	body := []byte(`{
+		"subsonic-response": {
+			"status": "ok",
+			"artist": {
+				"id": "ar-1",
+				"name": "Ada",
+				"coverArt": "ar-1",
+				"album": [
+					{"id":"al-1","name":"Debut","artist":"Ada","coverArt":"al-1"},
+					{"id":"al-2","name":"Encore","coverArt":"al-2"}
+				]
+			}
+		}
+	}`)
+	detail, ok := parseArtist(body)
+	if !ok {
+		t.Fatal("parseArtist failed")
+	}
+	if detail.Artist.ID != "ar-1" || detail.Artist.CoverID != "ar-1" {
+		t.Fatalf("artist: %+v", detail.Artist)
+	}
+	if len(detail.Albums) != 2 {
+		t.Fatalf("albums: %+v", detail.Albums)
+	}
+	if detail.Albums[1].Artist != "Ada" {
+		t.Fatalf("fallback artist name: %+v", detail.Albums[1])
+	}
+}

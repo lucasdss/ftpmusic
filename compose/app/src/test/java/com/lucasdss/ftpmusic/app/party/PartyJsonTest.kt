@@ -96,6 +96,32 @@ class PartyJsonTest {
         assertEquals("Hello", sug.title)
         assertEquals("Ada", sug.suggestedByName)
         assertEquals("pending", sug.status)
+        assertEquals("track", sug.kind)
+        assertEquals(false, sug.isAlbum)
+    }
+
+    @Test
+    fun parseAlbumSuggestion() {
+        val sug = PartyJson.parseSuggestion(
+            """
+            {
+              "id":"sg2",
+              "kind":"album",
+              "trackId":"t1",
+              "albumId":"al1",
+              "trackCount":12,
+              "title":"Debut",
+              "artist":"Ada",
+              "suggestedByMemberId":"g1",
+              "suggestedByName":"Ada",
+              "status":"pending"
+            }
+            """.trimIndent(),
+        )
+        assertEquals("album", sug.kind)
+        assertEquals("al1", sug.albumId)
+        assertEquals(12, sug.trackCount)
+        assertTrue(sug.isAlbum)
     }
 
     @Test

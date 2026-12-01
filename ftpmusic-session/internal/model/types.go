@@ -212,11 +212,22 @@ const (
 	SuggestionDecline  SuggestionAction = "decline"
 )
 
-// Suggestion is a Mode B guest track suggestion awaiting host resolve.
+// SuggestionKind distinguishes track vs album suggestions.
+type SuggestionKind string
+
+const (
+	SuggestionKindTrack SuggestionKind = "track"
+	SuggestionKindAlbum SuggestionKind = "album"
+)
+
+// Suggestion is a Mode B guest track/album suggestion awaiting host resolve.
 type Suggestion struct {
 	ID                  string           `json:"id"`
 	SessionID           string           `json:"sessionId,omitempty"`
+	Kind                SuggestionKind   `json:"kind,omitempty"`
 	TrackID             string           `json:"trackId"`
+	AlbumID             string           `json:"albumId,omitempty"`
+	TrackCount          int              `json:"trackCount,omitempty"`
 	Title               string           `json:"title,omitempty"`
 	Artist              string           `json:"artist,omitempty"`
 	CoverID             string           `json:"coverId,omitempty"`
@@ -227,9 +238,10 @@ type Suggestion struct {
 	CreatedAt           time.Time        `json:"createdAt"`
 }
 
-// CreateSuggestionRequest is POST …/suggestions.
+// CreateSuggestionRequest is POST …/suggestions (trackId XOR albumId).
 type CreateSuggestionRequest struct {
-	TrackID string `json:"trackId"`
+	TrackID string `json:"trackId,omitempty"`
+	AlbumID string `json:"albumId,omitempty"`
 }
 
 // ResolveSuggestionRequest is POST …/suggestions/{id}/resolve.
@@ -323,6 +335,12 @@ type LibrarySong struct {
 type LibraryAlbumDetail struct {
 	LibraryAlbum
 	Tracks []LibrarySong `json:"tracks"`
+}
+
+// LibraryArtistDetail is getArtist redaction (artist + albums).
+type LibraryArtistDetail struct {
+	Artist LibraryArtist  `json:"artist"`
+	Albums []LibraryAlbum `json:"albums"`
 }
 
 // Change is a typed delta payload for SSE.

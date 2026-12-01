@@ -1,6 +1,7 @@
 import type {
   JoinResponse,
   LibraryAlbumDetail,
+  LibraryArtistDetail,
   LibrarySearchResult,
   ResolveResponse,
   SessionDocument,
@@ -129,7 +130,10 @@ export function endSession(sessionId: string) {
 
 export interface Suggestion {
   id: string
+  kind?: 'track' | 'album'
   trackId: string
+  albumId?: string
+  trackCount?: number
   title?: string
   artist?: string
   coverId?: string
@@ -154,9 +158,22 @@ export function suggestTrack(sessionId: string, trackId: string) {
   })
 }
 
+export function suggestAlbum(sessionId: string, albumId: string) {
+  return api<Suggestion>(`/rest/ext/party/sessions/${sessionId}/suggestions`, {
+    method: 'POST',
+    body: JSON.stringify({ albumId }),
+  })
+}
+
 export function searchLibrary(sessionId: string, q: string) {
   return api<LibrarySearchResult>(
     `/rest/ext/party/sessions/${sessionId}/library/search?q=${encodeURIComponent(q)}`,
+  )
+}
+
+export function getArtist(sessionId: string, artistId: string) {
+  return api<LibraryArtistDetail>(
+    `/rest/ext/party/sessions/${sessionId}/library/artist/${encodeURIComponent(artistId)}`,
   )
 }
 

@@ -109,4 +109,9 @@ export interface LibraryAlbumDetail extends LibraryAlbum {
   tracks: LibrarySong[]
 }
 
+export interface LibraryArtistDetail {
+  artist: LibraryArtist
+  albums: LibraryAlbum[]
+}
+
 export type Tab = 'now' | 'queue' | 'search'

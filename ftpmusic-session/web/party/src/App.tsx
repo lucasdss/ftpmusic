@@ -4,6 +4,7 @@ import {
   clientTag,
   endSession,
   getAlbum,
+  getArtist,
   getJoinCodeFromPath,
   getSession,
   getStoredMemberId,
@@ -12,6 +13,7 @@ import {
   resolve,
   searchLibrary,
   setStoredMemberId,
+  suggestAlbum,
   suggestTrack,
   transportOp,
 } from './api'
@@ -33,7 +35,9 @@ import {
 } from './sessionStore'
 import type {
   LibraryAlbum,
+  LibraryAlbumDetail,
   LibraryArtist,
+  LibraryArtistDetail,
   LibrarySearchResult,
   LibrarySong,
   QueueEntry,
@@ -558,6 +562,52 @@ export default function App() {
                 setQueueBusy(false)
               }
             }}
+            onSuggestAlbum={async (albumId) => {
+              setQueueBusy(true)
+              try {
+                await suggestAlbum(session.id, albumId)
+                showToast('Album suggested to host')
+                return true
+              } catch (err) {
+                showToast((err as Error).message || 'Suggest failed')
+                return false
+              } finally {
+                setQueueBusy(false)
+              }
+            }}
+            onAddAlbum={async (trackIds, band) => {
+              if (!trackIds.length) return false
+              setQueueBusy(true)
+              try {
+                for (const trackId of trackIds) {
+                  const sess = store.getState().session
+                  if (!sess) throw new Error('No session')
+                  const next = await queueOp(sess.id, {
+                    op: 'add',
+                    trackId,
+                    band,
+                    expectedRevision: sess.revision,
+                    clientTag: clientTag(),
+                  })
+                  if (next && 'id' in (next as object)) {
+                    store.applySession(next as never)
+                  }
+                }
+                showToast(band === 'PRIORITY' ? 'Album playing next' : 'Album queued')
+                return true
+              } catch (err) {
+                const e = err as Error & { status?: number; session?: typeof session }
+                if (e.status === 409 && e.session) {
+                  store.applySession(e.session)
+                  showToast('Updated — try again')
+                } else {
+                  showToast(e.message || 'Album queue failed')
+                }
+                return false
+              } finally {
+                setQueueBusy(false)
+              }
+            }}
           />
         )}
       </main>
@@ -806,10 +856,17 @@ const QueueRow = memo(function QueueRow({
   )
 })
 
+type SearchView =
+  | { kind: 'results' }
+  | { kind: 'artist'; detail: LibraryArtistDetail }
+  | { kind: 'album'; detail: LibraryAlbumDetail; back: 'results' | 'artist' }
+
 const SearchPane = memo(function SearchPane({
   sessionId,
   onAdd,
   onSuggest,
+  onSuggestAlbum,
+  onAddAlbum,
   busy,
   suggestOnly = false,
 }: {
@@ -818,16 +875,31 @@ const SearchPane = memo(function SearchPane({
   suggestOnly?: boolean
   onAdd: (trackId: string, band?: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
   onSuggest?: (trackId: string) => Promise<boolean>
+  onSuggestAlbum?: (albumId: string) => Promise<boolean>
+  onAddAlbum?: (trackIds: string[], band: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
 }) {
   const [q, setQ] = useState('')
   const [result, setResult] = useState<LibrarySearchResult | null>(null)
-  const [album, setAlbum] = useState<{ album: LibraryAlbum; tracks: LibrarySong[] } | null>(null)
+  const [view, setView] = useState<SearchView>({ kind: 'results' })
+  const [artistCache, setArtistCache] = useState<LibraryArtistDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
+  const [albumActionFeedback, setAlbumActionFeedback] = useState<'suggest' | 'queue' | 'next' | null>(
+    null,
+  )
+  const albumFeedbackTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (albumFeedbackTimer.current) window.clearTimeout(albumFeedbackTimer.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!q.trim()) {
       setResult(null)
+      setView({ kind: 'results' })
+      setArtistCache(null)
       return
     }
     const t = window.setTimeout(async () => {
@@ -836,7 +908,8 @@ const SearchPane = memo(function SearchPane({
       try {
         const res = await searchLibrary(sessionId, q.trim())
         setResult(res)
-        setAlbum(null)
+        setView({ kind: 'results' })
+        setArtistCache(null)
       } catch (e) {
         setErr((e as Error).message)
       } finally {
@@ -845,6 +918,53 @@ const SearchPane = memo(function SearchPane({
     }, 300)
     return () => window.clearTimeout(t)
   }, [q, sessionId])
+
+  const openAlbum = async (albumId: string, back: 'results' | 'artist') => {
+    setLoading(true)
+    setErr('')
+    try {
+      const detail = await getAlbum(sessionId, albumId)
+      setView({ kind: 'album', detail, back })
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openArtist = async (artistId: string) => {
+    setLoading(true)
+    setErr('')
+    try {
+      const detail = await getArtist(sessionId, artistId)
+      setArtistCache(detail)
+      setView({ kind: 'artist', detail })
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const flashAlbum = (kind: 'suggest' | 'queue' | 'next') => {
+    setAlbumActionFeedback(kind)
+    if (albumFeedbackTimer.current) window.clearTimeout(albumFeedbackTimer.current)
+    albumFeedbackTimer.current = window.setTimeout(() => setAlbumActionFeedback(null), 1000)
+  }
+
+  const goBack = () => {
+    if (view.kind === 'album') {
+      if (view.back === 'artist' && artistCache) {
+        setView({ kind: 'artist', detail: artistCache })
+      } else {
+        setView({ kind: 'results' })
+      }
+      return
+    }
+    if (view.kind === 'artist') {
+      setView({ kind: 'results' })
+    }
+  }
 
   return (
     <section className="search-pane">
@@ -861,7 +981,7 @@ const SearchPane = memo(function SearchPane({
         {suggestOnly ? (
           <>
             <strong>Suggest</strong> sends a play request to the host — they choose Play now, Play next,
-            Add, or Decline.
+            Add, or Decline. Suggest album sends the whole album.
           </>
         ) : (
           <>
@@ -870,31 +990,72 @@ const SearchPane = memo(function SearchPane({
           </>
         )}
       </p>
-      {loading && <p className="muted">Searching…</p>}
+      {loading && <p className="muted">{view.kind === 'results' ? 'Searching…' : 'Loading…'}</p>}
       {err && <p className="error">{err}</p>}
 
-      {album ? (
+      {view.kind === 'album' ? (
         <div>
-          <button className="link" onClick={() => setAlbum(null)}>
+          <button className="link" onClick={goBack}>
             ← Back
           </button>
           <div className="album-head">
             <div className="list-thumb lg" aria-hidden>
               <CoverArt
                 sessionId={sessionId}
-                coverId={album.album.coverId}
-                title={album.album.name}
+                coverId={view.detail.coverId}
+                title={view.detail.name}
                 size={96}
                 className="list-thumb-art"
               />
             </div>
             <h3>
-              {album.album.name}
-              <span className="a"> · {album.album.artist}</span>
+              {view.detail.name}
+              <span className="a"> · {view.detail.artist}</span>
             </h3>
           </div>
+          <div className="row-actions labeled album-actions">
+            {suggestOnly ? (
+              <button
+                className="accent-action"
+                disabled={busy || albumActionFeedback !== null || !onSuggestAlbum}
+                onClick={() => {
+                  void onSuggestAlbum?.(view.detail.id).then((ok) => {
+                    if (ok) flashAlbum('suggest')
+                  })
+                }}
+              >
+                {albumActionFeedback === 'suggest' ? 'Sent' : 'Suggest album'}
+              </button>
+            ) : (
+              <>
+                <button
+                  disabled={busy || albumActionFeedback !== null || !onAddAlbum}
+                  onClick={() => {
+                    const ids = view.detail.tracks.map((t) => t.id)
+                    void onAddAlbum?.(ids, 'CONTEXT').then((ok) => {
+                      if (ok) flashAlbum('queue')
+                    })
+                  }}
+                >
+                  {albumActionFeedback === 'queue' ? 'Queued' : 'Queue album'}
+                </button>
+                <button
+                  className="accent-action"
+                  disabled={busy || albumActionFeedback !== null || !onAddAlbum}
+                  onClick={() => {
+                    const ids = view.detail.tracks.map((t) => t.id)
+                    void onAddAlbum?.(ids, 'PRIORITY').then((ok) => {
+                      if (ok) flashAlbum('next')
+                    })
+                  }}
+                >
+                  {albumActionFeedback === 'next' ? 'Next' : 'Play next album'}
+                </button>
+              </>
+            )}
+          </div>
           <ul className="list">
-            {album.tracks.map((s) => (
+            {view.detail.tracks.map((s) => (
               <SongRow
                 key={s.id}
                 sessionId={sessionId}
@@ -906,6 +1067,44 @@ const SearchPane = memo(function SearchPane({
               />
             ))}
           </ul>
+        </div>
+      ) : view.kind === 'artist' ? (
+        <div>
+          <button className="link" onClick={goBack}>
+            ← Back
+          </button>
+          <div className="album-head">
+            <div className="list-thumb lg artist" aria-hidden>
+              <CoverArt
+                sessionId={sessionId}
+                coverId={view.detail.artist.coverId}
+                title={view.detail.artist.name}
+                size={96}
+                className="list-thumb-art"
+                round
+              />
+            </div>
+            <h3>{view.detail.artist.name}</h3>
+          </div>
+          <h3>Albums</h3>
+          {view.detail.albums.length === 0 ? (
+            <p className="empty">No albums</p>
+          ) : (
+            <ul className="list">
+              {view.detail.albums.map((a) => (
+                <AlbumRow
+                  key={a.id}
+                  sessionId={sessionId}
+                  album={a}
+                  busy={busy}
+                  suggestOnly={suggestOnly}
+                  onOpen={() => void openAlbum(a.id, 'artist')}
+                  onSuggestAlbum={onSuggestAlbum}
+                  onAddAlbum={onAddAlbum}
+                />
+              ))}
+            </ul>
+          )}
         </div>
       ) : (
         result && (
@@ -919,7 +1118,7 @@ const SearchPane = memo(function SearchPane({
                       key={a.id}
                       sessionId={sessionId}
                       artist={a}
-                      onPick={() => setQ(a.name)}
+                      onPick={() => void openArtist(a.id)}
                     />
                   ))}
                 </ul>
@@ -948,34 +1147,16 @@ const SearchPane = memo(function SearchPane({
                 <h3>Albums</h3>
                 <ul className="list">
                   {result.albums.map((a) => (
-                    <li key={a.id}>
-                      <button
-                        className="row-btn"
-                        onClick={async () => {
-                          try {
-                            const detail = await getAlbum(sessionId, a.id)
-                            setAlbum({ album: detail, tracks: detail.tracks })
-                          } catch (e) {
-                            setErr((e as Error).message)
-                          }
-                        }}
-                      >
-                        <div className="list-thumb" aria-hidden>
-                          <CoverArt
-                            sessionId={sessionId}
-                            coverId={a.coverId}
-                            title={a.name}
-                            size={56}
-                            className="list-thumb-art"
-                          />
-                        </div>
-                        <div className="meta">
-                          <div className="t">{a.name}</div>
-                          <div className="a">{a.artist}</div>
-                        </div>
-                        <span>›</span>
-                      </button>
-                    </li>
+                    <AlbumRow
+                      key={a.id}
+                      sessionId={sessionId}
+                      album={a}
+                      busy={busy}
+                      suggestOnly={suggestOnly}
+                      onOpen={() => void openAlbum(a.id, 'results')}
+                      onSuggestAlbum={onSuggestAlbum}
+                      onAddAlbum={onAddAlbum}
+                    />
                   ))}
                 </ul>
               </>
@@ -1001,7 +1182,7 @@ function ArtistRow({
 }) {
   return (
     <li>
-      <button className="row-btn" onClick={onPick} title={`Search ${artist.name}`}>
+      <button className="row-btn" onClick={onPick} title={`Open ${artist.name} albums`}>
         <div className="list-thumb artist" aria-hidden>
           <CoverArt
             sessionId={sessionId}
@@ -1018,6 +1199,106 @@ function ArtistRow({
         </div>
         <span>›</span>
       </button>
+    </li>
+  )
+}
+
+function AlbumRow({
+  sessionId,
+  album,
+  busy,
+  suggestOnly,
+  onOpen,
+  onSuggestAlbum,
+  onAddAlbum,
+}: {
+  sessionId: string
+  album: LibraryAlbum
+  busy: boolean
+  suggestOnly: boolean
+  onOpen: () => void
+  onSuggestAlbum?: (albumId: string) => Promise<boolean>
+  onAddAlbum?: (trackIds: string[], band: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
+}) {
+  const [feedback, setFeedback] = useState<'suggest' | 'queue' | 'next' | null>(null)
+  const timer = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (timer.current) window.clearTimeout(timer.current)
+    }
+  }, [])
+  const flash = (kind: 'suggest' | 'queue' | 'next') => {
+    setFeedback(kind)
+    if (timer.current) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setFeedback(null), 1000)
+  }
+
+  const queueWholeAlbum = async (band: 'CONTEXT' | 'PRIORITY') => {
+    if (!onAddAlbum) return
+    try {
+      const detail = await getAlbum(sessionId, album.id)
+      const ok = await onAddAlbum(
+        detail.tracks.map((t) => t.id),
+        band,
+      )
+      if (ok) flash(band === 'PRIORITY' ? 'next' : 'queue')
+    } catch {
+      /* parent/toasts handle errors for onAddAlbum; getAlbum errors fall through */
+    }
+  }
+
+  return (
+    <li>
+      <button className="row-btn" onClick={onOpen} title={`Open ${album.name}`}>
+        <div className="list-thumb" aria-hidden>
+          <CoverArt
+            sessionId={sessionId}
+            coverId={album.coverId}
+            title={album.name}
+            size={56}
+            className="list-thumb-art"
+          />
+        </div>
+        <div className="meta">
+          <div className="t">{album.name}</div>
+          <div className="a">{album.artist}</div>
+        </div>
+        <span>›</span>
+      </button>
+      <div className="row-actions labeled">
+        {suggestOnly ? (
+          <button
+            className="accent-action"
+            disabled={busy || feedback !== null || !onSuggestAlbum}
+            title="Suggest this album to the host"
+            onClick={() => {
+              void onSuggestAlbum?.(album.id).then((ok) => {
+                if (ok) flash('suggest')
+              })
+            }}
+          >
+            {feedback === 'suggest' ? 'Sent' : 'Suggest'}
+          </button>
+        ) : (
+          <>
+            <button
+              disabled={busy || feedback !== null || !onAddAlbum}
+              title="Queue all album tracks"
+              onClick={() => void queueWholeAlbum('CONTEXT')}
+            >
+              {feedback === 'queue' ? 'Queued' : 'Queue'}
+            </button>
+            <button
+              className="accent-action"
+              disabled={busy || feedback !== null || !onAddAlbum}
+              title="Play album next"
+              onClick={() => void queueWholeAlbum('PRIORITY')}
+            >
+              {feedback === 'next' ? 'Next' : 'Play next'}
+            </button>
+          </>
+        )}
+      </div>
     </li>
   )
 }

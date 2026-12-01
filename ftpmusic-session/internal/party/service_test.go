@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -359,6 +360,97 @@ func TestCreateSuggestionRequiresListenAlong(t *testing.T) {
 	_, err := svc.CreateSuggestion(context.Background(), "s1", guest, CreateSuggestionRequest{TrackID: "t1"})
 	if err != ErrSuggestMode {
 		t.Fatalf("want ErrSuggestMode, got %v", err)
+	}
+}
+
+func TestCreateSuggestionRequiresTrackOrAlbumXOR(t *testing.T) {
+	svc, store := testService(t)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Transport:     Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	_, err := svc.CreateSuggestion(context.Background(), "s1", guest, CreateSuggestionRequest{})
+	if err == nil || err.Error() != "trackId or albumId required" {
+		t.Fatalf("want xor error, got %v", err)
+	}
+	_, err = svc.CreateSuggestion(context.Background(), "s1", guest, CreateSuggestionRequest{TrackID: "t1", AlbumID: "al1"})
+	if err == nil || err.Error() != "trackId or albumId required" {
+		t.Fatalf("want xor error for both, got %v", err)
+	}
+}
+
+func TestCreateAndResolveAlbumSuggestion(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "getAlbum") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","album":{"id":"al1","name":"Debut","artist":"Ada","coverArt":"c1","song":[
+				{"id":"t1","title":"One","artist":"Ada","album":"Debut","coverArt":"c1","duration":10},
+				{"id":"t2","title":"Two","artist":"Ada","album":"Debut","coverArt":"c1","duration":12}
+			]}}}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "getSong") {
+			id := r.URL.Query().Get("id")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"` + id + `","title":"S","artist":"A","album":"Debut","coverArt":"c1","duration":10}}}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok"}}`))
+	}))
+	t.Cleanup(nd.Close)
+
+	store, err := kv.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(nd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, sse.NewHub(), gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest", DisplayName: "Ada", Role: RoleGuest, JoinedAt: now},
+		},
+		Transport:     Transport{State: TransportStopped, UpdatedAt: now},
+		CreatedAt:     now,
+		LastActivityAt: now,
+		ExpiresAt:     now.Add(time.Hour),
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	sug, err := svc.CreateSuggestion(ctx, "s1", guest, CreateSuggestionRequest{AlbumID: "al1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sug.Kind != SuggestionKindAlbum || sug.AlbumID != "al1" || sug.TrackCount != 2 || sug.TrackID != "t1" {
+		t.Fatalf("album sug: %+v", sug)
+	}
+
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	next, ev, err := svc.ResolveSuggestion(ctx, "s1", host, sug.ID, ResolveSuggestionRequest{
+		Action: SuggestionAdd, ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Status != SuggestionAccepted {
+		t.Fatalf("ev=%+v", ev)
+	}
+	if len(next.Queue) != 2 || next.Queue[0].TrackID != "t1" || next.Queue[1].TrackID != "t2" {
+		t.Fatalf("queue=%+v", next.Queue)
 	}
 }
 

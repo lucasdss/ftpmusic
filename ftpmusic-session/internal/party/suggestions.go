@@ -12,6 +12,7 @@ import (
 )
 
 const suggestionTTL = 10 * time.Minute
+const maxAlbumSuggestTracks = 100
 
 func (s *Service) requireHostForListenAlongMutations(ctx context.Context, sessionID string, member kv.MemberRecord) error {
 	doc, _, err := s.Store.GetSession(ctx, sessionID)
@@ -28,9 +29,12 @@ func (s *Service) requireHostForListenAlongMutations(ctx context.Context, sessio
 }
 
 // CreateSuggestion creates a Mode B pending suggestion and fans out SSE.
+// Request must include exactly one of trackId or albumId.
 func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member kv.MemberRecord, req CreateSuggestionRequest) (Suggestion, error) {
-	if req.TrackID == "" {
-		return Suggestion{}, fmt.Errorf("trackId required")
+	hasTrack := req.TrackID != ""
+	hasAlbum := req.AlbumID != ""
+	if hasTrack == hasAlbum {
+		return Suggestion{}, fmt.Errorf("trackId or albumId required")
 	}
 	if !s.allowSearch(sessionID, member.MemberID) {
 		return Suggestion{}, fmt.Errorf("rate limited")
@@ -42,14 +46,7 @@ func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member
 	if NormalizeListeningMode(doc.ListeningMode) != ListeningModeListenAlong {
 		return Suggestion{}, ErrSuggestMode
 	}
-	creds, err := s.Store.GetHostCreds(ctx, sessionID)
-	if err != nil {
-		return Suggestion{}, err
-	}
-	song, err := s.fetchSong(ctx, creds, req.TrackID)
-	if err != nil {
-		return Suggestion{}, fmt.Errorf("invalid track: %w", err)
-	}
+
 	display := member.Username
 	for _, m := range doc.Members {
 		if m.MemberID == member.MemberID {
@@ -63,15 +60,46 @@ func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member
 	sug := &Suggestion{
 		ID:                  uuid.NewString(),
 		SessionID:           sessionID,
-		TrackID:             song.ID,
-		Title:               song.Title,
-		Artist:              song.Artist,
-		CoverID:             song.CoverID,
-		Duration:            song.Duration,
 		SuggestedByMemberID: member.MemberID,
 		SuggestedByName:     display,
 		Status:              SuggestionPending,
 		CreatedAt:           now,
+	}
+
+	if hasAlbum {
+		detail, err := s.getAlbumUnlocked(ctx, sessionID, req.AlbumID)
+		if err != nil {
+			return Suggestion{}, fmt.Errorf("invalid album: %w", err)
+		}
+		if len(detail.Tracks) == 0 {
+			return Suggestion{}, fmt.Errorf("album has no tracks")
+		}
+		if len(detail.Tracks) > maxAlbumSuggestTracks {
+			return Suggestion{}, fmt.Errorf("album too large (max %d tracks)", maxAlbumSuggestTracks)
+		}
+		sug.Kind = SuggestionKindAlbum
+		sug.AlbumID = detail.ID
+		sug.TrackCount = len(detail.Tracks)
+		sug.Title = detail.Name
+		sug.Artist = detail.Artist
+		sug.CoverID = detail.CoverID
+		sug.TrackID = detail.Tracks[0].ID
+		sug.Duration = detail.Tracks[0].Duration
+	} else {
+		creds, err := s.Store.GetHostCreds(ctx, sessionID)
+		if err != nil {
+			return Suggestion{}, err
+		}
+		song, err := s.fetchSong(ctx, creds, req.TrackID)
+		if err != nil {
+			return Suggestion{}, fmt.Errorf("invalid track: %w", err)
+		}
+		sug.Kind = SuggestionKindTrack
+		sug.TrackID = song.ID
+		sug.Title = song.Title
+		sug.Artist = song.Artist
+		sug.CoverID = song.CoverID
+		sug.Duration = song.Duration
 	}
 
 	s.suggestMu.Lock()
@@ -130,64 +158,158 @@ func (s *Service) ResolveSuggestion(ctx context.Context, sessionID string, membe
 		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
 		return doc, ev, nil
 	case SuggestionAdd, SuggestionPlayNext, SuggestionPlayNow:
-		creds, err := s.Store.GetHostCreds(ctx, sessionID)
-		if err != nil {
-			return SessionDocument{}, SuggestionResolvedEvent{}, err
+		if pending.Kind == SuggestionKindAlbum || pending.AlbumID != "" {
+			return s.resolveAlbumSuggestion(ctx, sessionID, member, pending, req, ev)
 		}
-		if _, err := s.fetchSong(ctx, creds, pending.TrackID); err != nil {
-			s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
-			ev.Status = SuggestionDeclined
-			ev.Action = SuggestionDecline
-			s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
-			return doc, ev, fmt.Errorf("invalid track")
-		}
-		band := BandContext
-		if req.Action == SuggestionPlayNext || req.Action == SuggestionPlayNow {
-			band = BandPriority
-		}
-		beforeIDs := make(map[string]struct{}, len(doc.Queue))
-		for _, e := range doc.Queue {
-			beforeIDs[e.EntryID] = struct{}{}
-		}
-		next, err := s.ApplyQueue(ctx, sessionID, member, QueueOp{
-			Op:               "add",
-			TrackID:          pending.TrackID,
-			Band:             band,
-			ExpectedRevision: req.ExpectedRevision,
-			ClientTag:        "suggest-" + pending.ID,
-		})
-		if err != nil {
-			return SessionDocument{}, SuggestionResolvedEvent{}, err
-		}
-		var entryID string
-		for _, e := range next.Queue {
-			if _, existed := beforeIDs[e.EntryID]; !existed && e.TrackID == pending.TrackID {
-				entryID = e.EntryID
-				break
-			}
-		}
-		if req.Action == SuggestionPlayNow && entryID != "" {
-			played, err := s.ApplyTransport(ctx, sessionID, member, TransportOp{
-				Op:               "playEntry",
-				EntryID:          entryID,
-				ExpectedRevision: next.Revision,
-				ClientTag:        "suggest-play-" + pending.ID,
-			})
-			if err != nil {
-				// Queue add may already be committed (clientTag suggest-{id} is
-				// idempotent on retry). Do NOT finalize Accepted — leave pending
-				// so the host can retry playEntry without 404 / ghost Accepted.
-				return next, SuggestionResolvedEvent{}, err
-			}
-			next = played
-		}
-		ev.Status = SuggestionAccepted
-		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
-		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
-		return next, ev, nil
+		return s.resolveTrackSuggestion(ctx, sessionID, member, pending, req, ev)
 	default:
 		return SessionDocument{}, SuggestionResolvedEvent{}, fmt.Errorf("unknown action")
 	}
+}
+
+func (s *Service) resolveTrackSuggestion(
+	ctx context.Context,
+	sessionID string,
+	member kv.MemberRecord,
+	pending Suggestion,
+	req ResolveSuggestionRequest,
+	ev SuggestionResolvedEvent,
+) (SessionDocument, SuggestionResolvedEvent, error) {
+	creds, err := s.Store.GetHostCreds(ctx, sessionID)
+	if err != nil {
+		return SessionDocument{}, SuggestionResolvedEvent{}, err
+	}
+	if _, err := s.fetchSong(ctx, creds, pending.TrackID); err != nil {
+		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+		ev.Status = SuggestionDeclined
+		ev.Action = SuggestionDecline
+		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
+		return SessionDocument{}, ev, fmt.Errorf("invalid track")
+	}
+	band := BandContext
+	if req.Action == SuggestionPlayNext || req.Action == SuggestionPlayNow {
+		band = BandPriority
+	}
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return SessionDocument{}, SuggestionResolvedEvent{}, err
+	}
+	beforeIDs := make(map[string]struct{}, len(doc.Queue))
+	for _, e := range doc.Queue {
+		beforeIDs[e.EntryID] = struct{}{}
+	}
+	next, err := s.ApplyQueue(ctx, sessionID, member, QueueOp{
+		Op:               "add",
+		TrackID:          pending.TrackID,
+		Band:             band,
+		ExpectedRevision: req.ExpectedRevision,
+		ClientTag:        "suggest-" + pending.ID,
+	})
+	if err != nil {
+		return SessionDocument{}, SuggestionResolvedEvent{}, err
+	}
+	var entryID string
+	for _, e := range next.Queue {
+		if _, existed := beforeIDs[e.EntryID]; !existed && e.TrackID == pending.TrackID {
+			entryID = e.EntryID
+			break
+		}
+	}
+	if req.Action == SuggestionPlayNow && entryID != "" {
+		played, err := s.ApplyTransport(ctx, sessionID, member, TransportOp{
+			Op:               "playEntry",
+			EntryID:          entryID,
+			ExpectedRevision: next.Revision,
+			ClientTag:        "suggest-play-" + pending.ID,
+		})
+		if err != nil {
+			return next, SuggestionResolvedEvent{}, err
+		}
+		next = played
+	}
+	ev.Status = SuggestionAccepted
+	s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
+	return next, ev, nil
+}
+
+func (s *Service) resolveAlbumSuggestion(
+	ctx context.Context,
+	sessionID string,
+	member kv.MemberRecord,
+	pending Suggestion,
+	req ResolveSuggestionRequest,
+	ev SuggestionResolvedEvent,
+) (SessionDocument, SuggestionResolvedEvent, error) {
+	detail, err := s.getAlbumUnlocked(ctx, sessionID, pending.AlbumID)
+	if err != nil || len(detail.Tracks) == 0 {
+		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+		ev.Status = SuggestionDeclined
+		ev.Action = SuggestionDecline
+		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
+		return SessionDocument{}, ev, fmt.Errorf("invalid album")
+	}
+	if len(detail.Tracks) > maxAlbumSuggestTracks {
+		detail.Tracks = detail.Tracks[:maxAlbumSuggestTracks]
+	}
+	band := BandContext
+	if req.Action == SuggestionPlayNext || req.Action == SuggestionPlayNow {
+		band = BandPriority
+	}
+
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return SessionDocument{}, SuggestionResolvedEvent{}, err
+	}
+	beforeIDs := make(map[string]struct{}, len(doc.Queue))
+	for _, e := range doc.Queue {
+		beforeIDs[e.EntryID] = struct{}{}
+	}
+
+	next := doc
+	expected := req.ExpectedRevision
+	var firstNewEntryID string
+	for i, track := range detail.Tracks {
+		added, err := s.ApplyQueue(ctx, sessionID, member, QueueOp{
+			Op:               "add",
+			TrackID:          track.ID,
+			Band:             band,
+			ExpectedRevision: expected,
+			ClientTag:        fmt.Sprintf("suggest-%s-%d", pending.ID, i),
+		})
+		if err != nil {
+			// Do not finalize — host can retry.
+			return SessionDocument{}, SuggestionResolvedEvent{}, err
+		}
+		next = added
+		expected = added.Revision
+		if firstNewEntryID == "" {
+			for _, e := range added.Queue {
+				if _, existed := beforeIDs[e.EntryID]; !existed && e.TrackID == track.ID {
+					firstNewEntryID = e.EntryID
+					break
+				}
+			}
+		}
+	}
+
+	if req.Action == SuggestionPlayNow && firstNewEntryID != "" {
+		played, err := s.ApplyTransport(ctx, sessionID, member, TransportOp{
+			Op:               "playEntry",
+			EntryID:          firstNewEntryID,
+			ExpectedRevision: next.Revision,
+			ClientTag:        "suggest-play-" + pending.ID,
+		})
+		if err != nil {
+			return next, SuggestionResolvedEvent{}, err
+		}
+		next = played
+	}
+
+	ev.Status = SuggestionAccepted
+	s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
+	return next, ev, nil
 }
 
 func (s *Service) finalizeSuggestion(sessionID, suggestionID, memberID string) {
@@ -206,12 +328,7 @@ func (s *Service) clearSessionSuggestions(sessionID string) {
 	for id, sug := range s.suggestions {
 		if sug.SessionID == sessionID {
 			delete(s.suggestions, id)
-		}
-	}
-	prefix := sessionID + "|"
-	for k := range s.memberPending {
-		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
-			delete(s.memberPending, k)
+			delete(s.memberPending, sessionID+"|"+sug.SuggestedByMemberID)
 		}
 	}
 }

@@ -101,6 +101,9 @@ internal object PartyJson {
             suggestedByMemberId = o.optString("suggestedByMemberId"),
             suggestedByName = o.optString("suggestedByName"),
             status = o.optString("status", "pending"),
+            kind = o.optString("kind", "track").ifBlank { "track" },
+            albumId = o.optString("albumId"),
+            trackCount = o.optInt("trackCount"),
         )
 
     fun parseResolveResponse(raw: String): PartySessionDocument? {
