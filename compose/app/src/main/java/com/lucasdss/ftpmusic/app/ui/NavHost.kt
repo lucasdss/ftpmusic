@@ -149,6 +149,7 @@ fun FtpmusicNavHost() {
     val partyAvailable by partyHostViewModel.partyAvailable.collectAsStateWithLifecycle()
     val partyHostState by partyHostViewModel.partyState.collectAsStateWithLifecycle()
     val partyShowConfirm by partyHostViewModel.showConfirm.collectAsStateWithLifecycle()
+    val partyShowEndConfirm by partyHostViewModel.showEndConfirm.collectAsStateWithLifecycle()
     val partyShowInvite by partyHostViewModel.showInvite.collectAsStateWithLifecycle()
     val partyPendingSuggestion by partyHostViewModel.pendingSuggestion.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
@@ -1412,7 +1413,7 @@ fun FtpmusicNavHost() {
                             partyStarting = partyHostState.starting,
                             partyJoinCode = partyHostState.joinCode,
                             onStartParty = { partyHostViewModel.onStartPartyClicked() },
-                            onEndParty = { partyHostViewModel.endParty(appContext) },
+                            onEndParty = { partyHostViewModel.onEndPartyClicked() },
                             onCopyPartyLink = { partyHostViewModel.copyPartyLink(appContext) },
                             onSharePartyLink = { partyHostViewModel.sharePartyLink(appContext) },
                             onOpenPartyInvite = { partyHostViewModel.openInvite() },
@@ -1478,6 +1479,43 @@ fun FtpmusicNavHost() {
                                 confirmButton = {
                                     TextButton(onClick = { partyHostViewModel.dismissConfirm() }) {
                                         Text(androidx.compose.ui.res.stringResource(com.lucasdss.ftpmusic.app.R.string.player_party_confirm_cancel))
+                                    }
+                                },
+                            )
+                        }
+                        if (partyShowEndConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { partyHostViewModel.dismissEndConfirm() },
+                                title = {
+                                    Text(
+                                        androidx.compose.ui.res.stringResource(
+                                            com.lucasdss.ftpmusic.app.R.string.player_party_end_confirm_title,
+                                        ),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        androidx.compose.ui.res.stringResource(
+                                            com.lucasdss.ftpmusic.app.R.string.player_party_end_confirm_body,
+                                        ),
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { partyHostViewModel.confirmEndParty(appContext) }) {
+                                        Text(
+                                            androidx.compose.ui.res.stringResource(
+                                                com.lucasdss.ftpmusic.app.R.string.player_party_end_confirm_end,
+                                            ),
+                                        )
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { partyHostViewModel.dismissEndConfirm() }) {
+                                        Text(
+                                            androidx.compose.ui.res.stringResource(
+                                                com.lucasdss.ftpmusic.app.R.string.player_party_end_confirm_cancel,
+                                            ),
+                                        )
                                     }
                                 },
                             )

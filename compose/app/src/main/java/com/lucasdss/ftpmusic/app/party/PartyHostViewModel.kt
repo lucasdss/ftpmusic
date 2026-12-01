@@ -35,6 +35,9 @@ class PartyHostViewModel @Inject constructor(
     private val _showConfirm = MutableStateFlow(false)
     val showConfirm: StateFlow<Boolean> = _showConfirm.asStateFlow()
 
+    private val _showEndConfirm = MutableStateFlow(false)
+    val showEndConfirm: StateFlow<Boolean> = _showEndConfirm.asStateFlow()
+
     private val _showInvite = MutableStateFlow(false)
     val showInvite: StateFlow<Boolean> = _showInvite.asStateFlow()
 
@@ -87,7 +90,18 @@ class PartyHostViewModel @Inject constructor(
         }
     }
 
-    fun endParty(context: Context) {
+    /** User tapped End Party — ask confirm before tearing down the session. */
+    fun onEndPartyClicked() {
+        if (!partyState.value.active) return
+        _showEndConfirm.value = true
+    }
+
+    fun dismissEndConfirm() {
+        _showEndConfirm.value = false
+    }
+
+    fun confirmEndParty(context: Context) {
+        _showEndConfirm.value = false
         _showInvite.value = false
         viewModelScope.launch {
             controller.endParty()
