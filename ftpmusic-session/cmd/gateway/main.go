@@ -16,6 +16,8 @@ import (
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/party"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c"
 )
 
 func main() {
@@ -45,9 +47,13 @@ func main() {
 
 	srv := httpserver.New(cfg, gw, svc, hub, log)
 	allowOrigins := httpserver.ParseCORSOrigins(cfg.PublicBaseURL, cfg.CORSOrigins)
+	// h2c keeps HTTP/1.1 (healthchecks, older proxies) while accepting HTTP/2
+	// prior-knowledge so Traefik can use loadbalancer.server.scheme=h2c.
+	root := httpserver.CORSMiddleware(allowOrigins, srv.Handler())
+	h2s := &http2.Server{}
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpserver.CORSMiddleware(allowOrigins, srv.Handler()),
+		Handler:           h2c.NewHandler(root, h2s),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -56,6 +62,7 @@ func main() {
 			"addr", cfg.ListenAddr,
 			"nd", cfg.NDBaseURL,
 			"static", cfg.StaticDir,
+			"protocols", "http/1.1,h2c",
 		)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("listen", "err", err)
