@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,7 @@ type Config struct {
 	KVPath         string
 	StaticDir      string
 	PublicBaseURL  string
+	CORSOrigins    string // raw CSV; parsed by httpserver.ParseCORSOrigins
 	IdleTTL        time.Duration
 	AuthCacheTTL   time.Duration
 	SSEHeartbeat   time.Duration
@@ -28,6 +30,7 @@ func Load() Config {
 		KVPath:         getenv("KV_PATH", "./data/session.db"),
 		StaticDir:      getenv("STATIC_DIR", "./web/party/dist"),
 		PublicBaseURL:  getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8080"),
+		CORSOrigins:    strings.TrimSpace(os.Getenv("CORS_ORIGINS")),
 		IdleTTL:        durationEnv("PARTY_IDLE_TTL", 4*time.Hour),
 		AuthCacheTTL:   durationEnv("AUTH_CACHE_TTL", 60*time.Second),
 		SSEHeartbeat:   durationEnv("SSE_HEARTBEAT", 15*time.Second),

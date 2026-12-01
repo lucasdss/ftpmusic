@@ -88,7 +88,7 @@ func TestExpireIdle(t *testing.T) {
 	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "h"}); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := store.ExpireIdle(ctx, now.Add(-4*time.Hour))
+	ids, err := store.ExpireIdle(ctx, now.Add(-4*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,5 +98,80 @@ func TestExpireIdle(t *testing.T) {
 	_, _, err = store.GetSession(ctx, "old")
 	if err != ErrNotFound {
 		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestExpireIdleHonorsExpiresAt(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "session.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "exp", JoinCode: "expcode12", HostUser: "h", Revision: 1,
+		CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(-time.Second),
+		LastActivityAt: now, // still "active" by idle metric
+		Transport:      model.Transport{State: model.TransportStopped, UpdatedAt: now},
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	// Idle cutoff far in the past → would keep session if only idle mattered.
+	ids, err := store.ExpireIdle(ctx, now.Add(-4*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != "exp" {
+		t.Fatalf("ids=%v", ids)
+	}
+}
+
+func TestPatchProjectionConflictWhenMissing(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "session.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	_, err = store.PatchProjection(ctx, "missing", func(cur model.SessionDocument) (model.SessionDocument, error) {
+		return cur, nil
+	})
+	if err != ErrNotFound {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestPatchProjectionUpdatesWithoutRevisionBump(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "session.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "abc1234567", HostUser: "host", Revision: 1,
+		Transport: model.Transport{State: model.TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 0, UpdatedAt: now},
+		PlaybackNode: &model.PlaybackNode{DeviceID: "d1", LastSeen: now},
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.PatchProjection(ctx, "s1", func(cur model.SessionDocument) (model.SessionDocument, error) {
+		cur.Transport.PositionMs = 4200
+		cur.PlaybackNode.LastSeen = now.Add(time.Second)
+		return cur, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Revision != 1 || next.Transport.PositionMs != 4200 {
+		t.Fatalf("%+v", next)
 	}
 }

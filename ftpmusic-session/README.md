@@ -98,5 +98,6 @@ See [`.env.example`](.env.example). Important knobs:
 - `ND_BASE_URL` — upstream Navidrome
 - `KV_PATH` — SQLite file for session SoT
 - `STATIC_DIR` — built SPA (`web/party/dist`)
-- `PUBLIC_BASE_URL` — absolute URLs in create/join responses
-- `PARTY_IDLE_TTL` — idle GC (default 4h)
+- `PUBLIC_BASE_URL` — absolute URLs in create/join responses (also default CORS origin)
+- `CORS_ORIGINS` — optional comma-separated extra browser Origins for credentialed CORS
+- `PARTY_IDLE_TTL` — idle GC (default 4h); per-session `expiresAt` is also honored

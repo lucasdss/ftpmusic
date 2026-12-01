@@ -248,10 +248,21 @@ func (s *Store) PatchProjection(ctx context.Context, sessionID string, applyFn f
 	if err != nil {
 		return model.SessionDocument{}, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sessions SET doc = ? WHERE id = ? AND revision = ?`,
+	res, err := tx.ExecContext(ctx, `UPDATE sessions SET doc = ? WHERE id = ? AND revision = ?`,
 		string(raw), sessionID, doc.Revision)
 	if err != nil {
 		return model.SessionDocument{}, err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		cur, _, gerr := s.getSessionTx(ctx, tx, sessionID)
+		if errors.Is(gerr, ErrNotFound) {
+			return model.SessionDocument{}, ErrNotFound
+		}
+		if gerr == nil {
+			return cur, ErrConflict
+		}
+		return model.SessionDocument{}, ErrConflict
 	}
 	if err := tx.Commit(); err != nil {
 		return model.SessionDocument{}, err
@@ -391,32 +402,56 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// ExpireIdle deletes sessions whose lastActivityAt is older than cutoff.
-func (s *Store) ExpireIdle(ctx context.Context, cutoff time.Time) ([]string, error) {
+// ExpireIdle deletes sessions that are idle (last_activity_at < idleCutoff)
+// or past document ExpiresAt (ExpiresAt <= now).
+func (s *Store) ExpireIdle(ctx context.Context, idleCutoff, now time.Time) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE last_activity_at < ?`, cutoff.UTC().Format(time.RFC3339Nano))
+	rows, err := s.db.QueryContext(ctx, `SELECT id, revision, doc, last_activity_at FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+
+	idleCutoff = idleCutoff.UTC()
+	now = now.UTC()
 	var ids []string
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, raw, lastActivity string
+		var revision int64
+		if err := rows.Scan(&id, &revision, &raw, &lastActivity); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		var doc model.SessionDocument
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			return nil, err
+		}
+		doc.Revision = revision
+		activity, err := time.Parse(time.RFC3339Nano, lastActivity)
+		if err != nil {
+			activity, err = time.Parse(time.RFC3339, lastActivity)
+			if err != nil {
+				return nil, fmt.Errorf("parse last_activity_at %q: %w", lastActivity, err)
+			}
+		}
+		expired := activity.Before(idleCutoff)
+		if !doc.ExpiresAt.IsZero() && !doc.ExpiresAt.After(now) {
+			expired = true
+		}
+		if expired {
+			ids = append(ids, id)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
+	deleted := make([]string, 0, len(ids))
 	for _, id := range ids {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
-			return ids, err
+			return deleted, err
 		}
 		for _, q := range []string{
 			`DELETE FROM members WHERE session_id = ?`,
@@ -426,14 +461,15 @@ func (s *Store) ExpireIdle(ctx context.Context, cutoff time.Time) ([]string, err
 		} {
 			if _, err := tx.ExecContext(ctx, q, id); err != nil {
 				_ = tx.Rollback()
-				return ids, err
+				return deleted, err
 			}
 		}
 		if err := tx.Commit(); err != nil {
-			return ids, err
+			return deleted, err
 		}
+		deleted = append(deleted, id)
 	}
-	return ids, nil
+	return deleted, nil
 }
 
 // TouchActivity updates last_activity_at without bumping revision.

@@ -22,6 +22,8 @@ import (
 var (
 	// ErrInvalidPIN is returned when a PIN-protected session is joined without the correct PIN.
 	ErrInvalidPIN = errors.New("invalid pin")
+	// ErrInvalidJoinCode is returned when Join omits or mismatches the session join code.
+	ErrInvalidJoinCode = errors.New("invalid join code")
 	// ErrForbidden is returned when the member lacks permission.
 	ErrForbidden = errors.New("forbidden")
 	// ErrNoPlaybackLease is returned when heartbeat runs before a node is registered.
@@ -204,9 +206,8 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 	if err != nil {
 		return JoinResponse{}, err
 	}
-	if req.JoinCode != "" && !auth.ConstantTimeEqual(req.JoinCode, doc.JoinCode) {
-		// Also allow join by resolving code-only path; mismatch is forbidden.
-		return JoinResponse{}, fmt.Errorf("invalid join code")
+	if strings.TrimSpace(req.JoinCode) == "" || !auth.ConstantTimeEqual(req.JoinCode, doc.JoinCode) {
+		return JoinResponse{}, ErrInvalidJoinCode
 	}
 	if doc.PinRequired && !auth.CheckPIN(req.Pin, pinHash) {
 		return JoinResponse{}, ErrInvalidPIN
@@ -610,23 +611,28 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 	// C8: heartbeat is lease + playhead projection only. Never overwrite
 	// Transport.State / EntryID / TrackID from live player — those are CAS intents
 	// (pause/skip) and clobbering them makes host NP controls feel dead.
-	next, err := s.Store.PatchProjection(ctx, sessionID, func(cur SessionDocument) (SessionDocument, error) {
-		now := time.Now().UTC()
-		if cur.PlaybackNode != nil {
-			cur.PlaybackNode.LastSeen = now
-		}
-		if req.PositionMs != nil {
-			// Same-entry playhead only; ignore position if heartbeat names a different entry.
-			if req.EntryID == "" || req.EntryID == cur.Transport.EntryID {
-				cur.Transport.PositionMs = *req.PositionMs
+	var next SessionDocument
+	for attempt := 0; attempt < 3; attempt++ {
+		next, err = s.Store.PatchProjection(ctx, sessionID, func(cur SessionDocument) (SessionDocument, error) {
+			now := time.Now().UTC()
+			if cur.PlaybackNode != nil {
+				cur.PlaybackNode.LastSeen = now
 			}
+			if req.PositionMs != nil {
+				// Same-entry playhead only; ignore position if heartbeat names a different entry.
+				if req.EntryID == "" || req.EntryID == cur.Transport.EntryID {
+					cur.Transport.PositionMs = *req.PositionMs
+				}
+			}
+			cur.Transport.UpdatedAt = now
+			return cur, nil
+		})
+		if err == nil || !errors.Is(err, kv.ErrConflict) {
+			break
 		}
-		cur.Transport.UpdatedAt = now
-		return cur, nil
-	})
+	}
 	if err != nil {
-		_ = s.Store.TouchActivity(ctx, sessionID)
-		return nil
+		return err
 	}
 	s.maybeBroadcastProjection(sessionID, next)
 	return nil
@@ -662,13 +668,24 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 	if member.Role != RoleHost {
 		return SessionDocument{}, ErrForbidden
 	}
+	if req.MemberID == "" || req.MemberID == member.MemberID {
+		return SessionDocument{}, ErrForbidden
+	}
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, req.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		out := make([]Member, 0, len(cur.Members))
+		found := false
 		for _, m := range cur.Members {
-			if m.MemberID == req.MemberID {
+			if m.MemberID != req.MemberID {
+				out = append(out, m)
 				continue
 			}
-			out = append(out, m)
+			found = true
+			if m.Role == RoleHost {
+				return SessionDocument{}, nil, ErrForbidden
+			}
+		}
+		if !found {
+			return SessionDocument{}, nil, ErrForbidden
 		}
 		cur.Members = out
 		return cur, []Change{{Type: "member_kicked", Data: map[string]string{"memberId": req.MemberID}}}, nil
@@ -853,12 +870,14 @@ func (s *Service) RunGC(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			cutoff := time.Now().UTC().Add(-s.IdleTTL)
-			ids, err := s.Store.ExpireIdle(ctx, cutoff)
+			now := time.Now().UTC()
+			cutoff := now.Add(-s.IdleTTL)
+			ids, err := s.Store.ExpireIdle(ctx, cutoff, now)
 			if err != nil {
 				continue
 			}
 			for _, id := range ids {
+				s.clearSessionSuggestions(id)
 				s.Hub.BroadcastEnded(id, "idle_ttl")
 			}
 		}

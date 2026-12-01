@@ -44,9 +44,10 @@ func main() {
 	go svc.RunGC(ctx, time.Minute)
 
 	srv := httpserver.New(cfg, gw, svc, hub, log)
+	allowOrigins := httpserver.ParseCORSOrigins(cfg.PublicBaseURL, cfg.CORSOrigins)
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           withCORS(srv.Handler()),
+		Handler:           httpserver.CORSMiddleware(allowOrigins, srv.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -70,21 +71,4 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 	_ = httpServer.Shutdown(shutdownCtx)
-}
-
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
-		if w.Header().Get("Access-Control-Allow-Origin") == "" {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-		}
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Member-Token, Last-Event-ID")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

@@ -124,6 +124,10 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid pin", http.StatusForbidden)
 			return
 		}
+		if errors.Is(err, party.ErrInvalidJoinCode) {
+			http.Error(w, "invalid join code", http.StatusForbidden)
+			return
+		}
 		http.Error(w, err.Error(), status)
 		return
 	}

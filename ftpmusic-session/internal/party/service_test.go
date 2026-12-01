@@ -598,3 +598,107 @@ func TestResolvePlayNowKeepsPendingWhenCASFails(t *testing.T) {
 		t.Fatal("suggestion must remain pending when resolve fails before finalize")
 	}
 }
+
+func TestJoinRequiresJoinCode(t *testing.T) {
+	svc, store := testService(t)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "aabbccddee", HostUser: "host", Revision: 1,
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	_, err := svc.Join(context.Background(), "s1", JoinRequest{DisplayName: "Ada"})
+	if err != ErrInvalidJoinCode {
+		t.Fatalf("empty joinCode: err=%v", err)
+	}
+	_, err = svc.Join(context.Background(), "s1", JoinRequest{JoinCode: "wrongcode1", DisplayName: "Ada"})
+	if err != ErrInvalidJoinCode {
+		t.Fatalf("mismatch: err=%v", err)
+	}
+	resp, err := svc.Join(context.Background(), "s1", JoinRequest{JoinCode: "aabbccddee", DisplayName: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MemberID == "" || resp.MemberToken == "" {
+		t.Fatalf("%+v", resp)
+	}
+}
+
+func TestKickRejectsSelfAndHost(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost},
+			{MemberID: "g1", Username: "guest", Role: RoleGuest},
+		},
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	if _, err := svc.Kick(ctx, "s1", host, KickRequest{MemberID: "h", ExpectedRevision: 1}); err != ErrForbidden {
+		t.Fatalf("self kick: %v", err)
+	}
+	// Second host-role member must also be protected.
+	seedSession(t, store, model.SessionDocument{
+		ID: "s2", JoinCode: "code654321", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost},
+			{MemberID: "h2", Username: "host2", Role: RoleHost},
+		},
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	host.SessionID = "s2"
+	if _, err := svc.Kick(ctx, "s2", host, KickRequest{MemberID: "h2", ExpectedRevision: 1}); err != ErrForbidden {
+		t.Fatalf("kick host role: %v", err)
+	}
+}
+
+func TestHeartbeatFailsWithoutPlaybackNode(t *testing.T) {
+	svc, store := testService(t)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	pos := int64(1)
+	if err := svc.Heartbeat(context.Background(), "s1", host, HeartbeatRequest{PositionMs: &pos}); err != ErrNoPlaybackLease {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestRunGCClearsSuggestionsOnExpire(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Transport:      Transport{State: TransportStopped, UpdatedAt: now},
+		CreatedAt:      now.Add(-time.Hour),
+		LastActivityAt: now, // idle-fresh
+		ExpiresAt:      now.Add(-time.Second),
+	}, "")
+	svc.suggestMu.Lock()
+	svc.suggestions["sug1"] = &Suggestion{
+		ID: "sug1", SessionID: "s1", TrackID: "t1",
+		SuggestedByMemberID: "g1", Status: SuggestionPending, CreatedAt: now,
+	}
+	svc.memberPending["s1|g1"] = "sug1"
+	svc.suggestMu.Unlock()
+
+	ids, err := store.ExpireIdle(ctx, now.Add(-4*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != "s1" {
+		t.Fatalf("ids=%v", ids)
+	}
+	for _, id := range ids {
+		svc.clearSessionSuggestions(id)
+	}
+	svc.suggestMu.Lock()
+	_, still := svc.suggestions["sug1"]
+	_, pend := svc.memberPending["s1|g1"]
+	svc.suggestMu.Unlock()
+	if still || pend {
+		t.Fatal("suggestions should be cleared after expire")
+	}
+}
