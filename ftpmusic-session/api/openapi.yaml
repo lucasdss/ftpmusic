@@ -5,6 +5,8 @@ info:
   description: |
     Control plane for Web Jam sessions served by ftpmusic-session.
     Mutations are REST-only with expectedRevision CAS. Live push uses SSE.
+    protocolVersion 2: SSE `delta` events are compact (revision + changes only;
+    full session remains on welcome and HTTP mutate/409). JSON REST may be gzipped.
 servers:
   - url: https://{gateway}
     variables:
@@ -124,7 +126,7 @@ paths:
 
   /rest/ext/party/sessions/{id}/events:
     get:
-      summary: SSE event stream
+      summary: SSE event stream (welcome protocolVersion 2; compact deltas)
       parameters:
         - $ref: "#/components/parameters/SessionId"
         - in: query
@@ -137,7 +139,9 @@ paths:
       security: [{ memberToken: [] }]
       responses:
         "200":
-          description: text/event-stream
+          description: |
+            text/event-stream. Events include welcome (full session, protocolVersion=2),
+            delta (revision + changes[], no session), projection, heartbeat, suggestion*, ended.
           content:
             text/event-stream:
               schema: { type: string }

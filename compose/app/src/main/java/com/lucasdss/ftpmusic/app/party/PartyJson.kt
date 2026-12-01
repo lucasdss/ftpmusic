@@ -46,17 +46,7 @@ internal object PartyJson {
             joinCode = o.optString("joinCode"),
             revision = o.optLong("revision"),
             queue = queue,
-            transport = PartyTransport(
-                state = t.optString("state", "stopped"),
-                trackId = t.optString("trackId"),
-                entryId = t.optString("entryId"),
-                positionMs = t.optLong("positionMs"),
-                volume = if (t.has("volume") && !t.isNull("volume")) {
-                    t.optDouble("volume").toFloat().coerceIn(0f, 1f)
-                } else {
-                    null
-                },
-            ),
+            transport = parseTransport(t),
             spaUrl = o.optString("spaUrl", ""),
             listeningMode = PartyListeningMode.fromWire(o.optString("listeningMode", "")),
         )
@@ -87,6 +77,95 @@ internal object PartyJson {
         val session = o.optJSONObject("session") ?: return null
         return parseSession(session)
     }
+
+    /**
+     * protocolVersion ≥ 2 compact delta: prefer embedded session (escape hatch),
+     * else apply `changes` when revision is exactly local+1.
+     * Returns null when the client should GET a full snapshot.
+     */
+    fun applyCompactDelta(
+        previous: PartySessionDocument?,
+        data: String,
+    ): PartySessionDocument? {
+        val o = JSONObject(data)
+        o.optJSONObject("session")?.let { return parseSession(it) }
+        if (previous == null) return null
+        val revision = o.optLong("revision", -1L)
+        if (revision != previous.revision + 1L) return null
+        val changes = o.optJSONArray("changes") ?: return null
+        if (changes.length() == 0) return null
+        var next = previous.copy(revision = revision)
+        for (i in 0 until changes.length()) {
+            val ch = changes.optJSONObject(i) ?: return null
+            next = applyChange(next, ch) ?: return null
+        }
+        return next
+    }
+
+    private fun applyChange(session: PartySessionDocument, ch: JSONObject): PartySessionDocument? {
+        return when (ch.optString("type")) {
+            "queue_add" -> {
+                val entry = parseQueueEntry(ch.optJSONObject("data") ?: return null) ?: return null
+                val queue = session.queue.toMutableList()
+                val idx = queue.indexOfFirst { it.entryId == entry.entryId }
+                if (idx >= 0) queue[idx] = entry else queue += entry
+                session.copy(queue = queue)
+            }
+            "queue_remove" -> {
+                val entryId = ch.optJSONObject("data")?.optString("entryId").orEmpty()
+                if (entryId.isBlank()) return null
+                session.copy(queue = session.queue.filterNot { it.entryId == entryId })
+            }
+            "queue_move" -> {
+                val data = ch.optJSONObject("data") ?: return null
+                val entryId = data.optString("entryId")
+                val toIndex = data.optInt("toIndex", -1)
+                if (entryId.isBlank() || toIndex < 0) return null
+                val queue = session.queue.toMutableList()
+                val from = queue.indexOfFirst { it.entryId == entryId }
+                if (from < 0) return null
+                val item = queue.removeAt(from)
+                val to = toIndex.coerceAtMost(queue.size)
+                queue.add(to, item)
+                session.copy(queue = queue)
+            }
+            "transport" -> {
+                val t = ch.optJSONObject("data") ?: return null
+                session.copy(transport = parseTransport(t))
+            }
+            // Android model does not track members/permissions/node — treat as no-op.
+            "member_joined", "member_kicked", "permissions", "playback_node" -> session
+            else -> null
+        }
+    }
+
+    private fun parseQueueEntry(e: JSONObject): PartyQueueEntry? {
+        val entryId = e.optString("entryId")
+        val trackId = e.optString("trackId")
+        if (entryId.isBlank() || trackId.isBlank()) return null
+        return PartyQueueEntry(
+            entryId = entryId,
+            trackId = trackId,
+            title = e.optString("title"),
+            artist = e.optString("artist"),
+            coverId = e.optString("coverId"),
+            duration = e.optInt("duration"),
+            band = e.optString("band", "CONTEXT"),
+        )
+    }
+
+    private fun parseTransport(t: JSONObject): PartyTransport =
+        PartyTransport(
+            state = t.optString("state", "stopped"),
+            trackId = t.optString("trackId"),
+            entryId = t.optString("entryId"),
+            positionMs = t.optLong("positionMs"),
+            volume = if (t.has("volume") && !t.isNull("volume")) {
+                t.optDouble("volume").toFloat().coerceIn(0f, 1f)
+            } else {
+                null
+            },
+        )
 
     fun parseSuggestion(raw: String): PartySuggestion = parseSuggestion(JSONObject(raw))
 

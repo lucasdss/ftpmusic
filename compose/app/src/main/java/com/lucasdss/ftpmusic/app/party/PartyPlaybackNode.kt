@@ -155,9 +155,20 @@ class PartyPlaybackNode @Inject constructor(
 
     private suspend fun handleEvent(name: String, data: String) {
         when (name) {
-            "welcome", "delta" -> {
+            "welcome" -> {
                 val session = PartyJson.sessionFromWelcomeOrDelta(data) ?: return
                 applySession(session)
+            }
+            "delta" -> {
+                val sid = sessionId ?: return
+                val token = memberToken ?: return
+                val applied = PartyJson.applyCompactDelta(lastSession, data)
+                if (applied != null) {
+                    applySession(applied)
+                    return
+                }
+                val snap = withContext(Dispatchers.IO) { api.getSession(sid, token) } ?: return
+                applySession(snap)
             }
             "suggestion" -> {
                 val sug = runCatching { PartyJson.parseSuggestion(data) }.getOrNull() ?: return

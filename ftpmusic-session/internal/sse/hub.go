@@ -98,10 +98,17 @@ func (h *Hub) BroadcastEnded(sessionID, reason string) {
 	})
 }
 
-// BroadcastDelta pushes a CAS delta with optional full session snapshot.
+// BroadcastDelta pushes a compact CAS delta (protocolVersion ≥ 2): revision + changes only.
+// Full SessionDocument stays on welcome / HTTP mutate / 409 — not on every fanout.
 func (h *Hub) BroadcastDelta(sessionID string, delta model.DeltaEvent) {
 	id := fmt.Sprintf("%d", delta.Revision)
-	h.Broadcast(sessionID, Event{Name: "delta", ID: id, Data: delta})
+	compact := model.DeltaEvent{
+		Revision:  delta.Revision,
+		Changes:   delta.Changes,
+		ClientTag: delta.ClientTag,
+		Session:   nil,
+	}
+	h.Broadcast(sessionID, Event{Name: "delta", ID: id, Data: compact})
 }
 
 // BroadcastProjection pushes playback-node position/state without a CAS revision.

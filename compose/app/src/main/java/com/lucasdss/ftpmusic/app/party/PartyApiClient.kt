@@ -152,6 +152,26 @@ class PartyApiClient @Inject constructor(
         http.newCall(req).execute().use { /* ignore */ }
     }
 
+    /** Full session snapshot for compact-delta revision gap resync. */
+    fun getSession(sessionId: String, memberToken: String): PartySessionDocument? {
+        val base = baseUrl()
+        if (base.isBlank()) return null
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId")
+            .header("Authorization", "Bearer $memberToken")
+            .get()
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val raw = resp.body?.string().orEmpty()
+                PartyJson.parseSession(JSONObject(raw))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun queueOp(
         sessionId: String,
         memberToken: String,

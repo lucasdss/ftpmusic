@@ -70,10 +70,49 @@ class PartyJsonTest {
 
     @Test
     fun sessionFromWelcome() {
-        val data = """{"protocolVersion":1,"revision":3,"session":{"id":"s","joinCode":"c","revision":3,"queue":[],"transport":{"state":"stopped"}}}"""
+        val data = """{"protocolVersion":2,"revision":3,"session":{"id":"s","joinCode":"c","revision":3,"queue":[],"transport":{"state":"stopped"}}}"""
         val s = PartyJson.sessionFromWelcomeOrDelta(data)!!
         assertEquals("s", s.id)
         assertEquals(3L, s.revision)
+    }
+
+    @Test
+    fun applyCompactDeltaQueueAndTransport() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = listOf(PartyQueueEntry(entryId = "e1", trackId = "t1")),
+            transport = PartyTransport(state = "playing", entryId = "e1", trackId = "t1"),
+        )
+        val data = """
+            {
+              "revision": 4,
+              "changes": [
+                {"type":"queue_add","data":{"entryId":"e2","trackId":"t2","title":"B","band":"PRIORITY"}},
+                {"type":"transport","data":{"state":"paused","entryId":"e1","trackId":"t1","positionMs":50}}
+              ]
+            }
+        """.trimIndent()
+        val next = PartyJson.applyCompactDelta(prev, data)!!
+        assertEquals(4L, next.revision)
+        assertEquals(2, next.queue.size)
+        assertEquals("e2", next.queue[1].entryId)
+        assertEquals("paused", next.transport.state)
+        assertEquals(50L, next.transport.positionMs)
+    }
+
+    @Test
+    fun applyCompactDeltaRevisionGapReturnsNull() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = emptyList(),
+            transport = PartyTransport(state = "stopped"),
+        )
+        val data = """{"revision":5,"changes":[{"type":"transport","data":{"state":"playing"}}]}"""
+        assertEquals(null, PartyJson.applyCompactDelta(prev, data))
     }
 
     @Test

@@ -1,6 +1,7 @@
 import type { SuggestionResolved } from './api'
 import type { SessionDocument, TransportState } from './types'
 import { eventsUrl, getSession } from './api'
+import { applyChanges, type SessionChange } from './applyChanges'
 
 export type SessionListener = (state: SessionState) => void
 export type SuggestionResolvedListener = (ev: SuggestionResolved) => void
@@ -158,9 +159,10 @@ export class SessionStore {
     this.set({ session: next, nodeOnline, connected: true }, { force: true })
   }
 
-  async connect(sessionId: string, opts: { skipSnapshot?: boolean } = {}) {
+  async connect(sessionId: string, opts: { skipSnapshot?: boolean } = { skipSnapshot: true }) {
     this.disconnect()
-    if (!opts.skipSnapshot) {
+    // Prefer SSE welcome as the first snapshot (protocolVersion 2). Optional GET is legacy only.
+    if (opts.skipSnapshot === false) {
       try {
         const snap = await getSession(sessionId)
         this.applySession(snap)
@@ -184,13 +186,7 @@ export class SessionStore {
     })
 
     es.addEventListener('delta', (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as {
-        revision: number
-        session?: SessionDocument
-      }
-      if (data.session) {
-        this.applySession(data.session)
-      }
+      void this.handleDelta(sessionId, (ev as MessageEvent).data as string)
     })
 
     es.addEventListener('projection', (ev) => {
@@ -222,6 +218,38 @@ export class SessionStore {
     if (this.source) {
       this.source.close()
       this.source = null
+    }
+  }
+
+  private async handleDelta(sessionId: string, raw: string) {
+    const data = JSON.parse(raw) as {
+      revision: number
+      session?: SessionDocument
+      changes?: SessionChange[]
+    }
+    if (data.session) {
+      this.applySession(data.session)
+      return
+    }
+    const cur = this.state.session
+    if (!cur || data.revision !== cur.revision + 1 || !data.changes?.length) {
+      await this.resyncSession(sessionId)
+      return
+    }
+    const next = applyChanges(cur, data.changes, data.revision)
+    if (!next) {
+      await this.resyncSession(sessionId)
+      return
+    }
+    this.applySession(next)
+  }
+
+  private async resyncSession(sessionId: string) {
+    try {
+      const snap = await getSession(sessionId)
+      this.applySession(snap)
+    } catch (e) {
+      this.set({ error: (e as Error).message })
     }
   }
 }

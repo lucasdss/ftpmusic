@@ -38,9 +38,9 @@ func New(cfg config.Config, gw *proxy.Gateway, svc *party.Service, hub *sse.Hub,
 	return s
 }
 
-// Handler returns the root handler.
+// Handler returns the root handler (JSON responses gzip when Accept-Encoding allows).
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return GzipJSON(s.mux)
 }
 
 func (s *Server) routes() {
@@ -401,7 +401,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		Name: "welcome",
 		ID:   strconv.FormatInt(doc.Revision, 10),
 		Data: map[string]any{
-			"protocolVersion": 1,
+			"protocolVersion": 2,
 			"revision":        doc.Revision,
 			"session":         doc,
 			"permissions":     doc.Permissions,
