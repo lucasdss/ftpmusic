@@ -5,7 +5,8 @@ Status: Accepted (design lock; implementation gated on product reopen)
 Related: ADR-0010, ADR-0015, ADR-0067, ADR-0076, ADR-0153, ADR-0167,
 [`specs/web-jam-control-page-spec.md`](../../specs/web-jam-control-page-spec.md),
 [`docs/NAVIDROME_SESSION_SIDECAR.md`](../NAVIDROME_SESSION_SIDECAR.md),
-[`docs/SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md`](../SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md)
+[`docs/SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md`](../SPOTIFY_JAM_AND_FTPMUSIC_LOCAL_PARTY.md),
+[`docs/PARTY_PUSH_TRANSPORT_SSE_VS_WS.md`](../PARTY_PUSH_TRANSPORT_SSE_VS_WS.md)
 
 ## Context
 
@@ -32,6 +33,10 @@ is still draft; plugins do not serve guest SPAs (JSONForms is admin config only)
 3. **Push transport:** **SSE + REST** for v1. Mutations REST-only with
    `expectedRevision`. Android playback node and browsers subscribe to
    `GET …/sessions/{id}/events`. WebSocket remains optional Phase-2.
+   **Why not WS / WASM for v1:** Party needs unidirectional fanout + one CAS
+   mutation path (cookie-friendly HTTP), not a bidir command bus; WASM is a
+   later ND plugin host for the same REST/KV contract, not a push transport.
+   See [`PARTY_PUSH_TRANSPORT_SSE_VS_WS.md`](../PARTY_PUSH_TRANSPORT_SSE_VS_WS.md).
 4. **Library:** **Host-mediated session proxy**
    (`…/library/search` etc.). Guests need no ND account. Link secrecy + TTL +
    PIN + rate limits bound exposure.
