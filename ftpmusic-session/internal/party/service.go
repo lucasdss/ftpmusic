@@ -15,6 +15,7 @@ import (
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
 )
@@ -190,6 +191,8 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 		return CreateSessionResponse{}, err
 	}
 
+	metrics.IncSessionCreated()
+	metrics.IncMemberJoined(string(RoleHost))
 	return CreateSessionResponse{
 		Session:     doc,
 		JoinCode:    joinCode,
@@ -204,12 +207,15 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (JoinResponse, error) {
 	doc, pinHash, err := s.Store.GetSession(ctx, sessionID)
 	if err != nil {
+		metrics.IncJoin("error")
 		return JoinResponse{}, err
 	}
 	if strings.TrimSpace(req.JoinCode) == "" || !auth.ConstantTimeEqual(req.JoinCode, doc.JoinCode) {
+		metrics.IncJoin("error")
 		return JoinResponse{}, ErrInvalidJoinCode
 	}
 	if doc.PinRequired && !auth.CheckPIN(req.Pin, pinHash) {
+		metrics.IncJoin("error")
 		return JoinResponse{}, ErrInvalidPIN
 	}
 	display := strings.TrimSpace(req.DisplayName)
@@ -245,6 +251,7 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		})
 	}
 	if err != nil {
+		metrics.IncJoin("error")
 		return JoinResponse{}, err
 	}
 	if err := s.Store.PutMember(ctx, kv.MemberRecord{
@@ -254,9 +261,12 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		Role:      RoleGuest,
 		TokenHash: auth.HashToken(memberToken),
 	}); err != nil {
+		metrics.IncJoin("error")
 		return JoinResponse{}, err
 	}
 	s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+	metrics.IncJoin("ok")
+	metrics.IncMemberJoined(string(RoleGuest))
 	return JoinResponse{
 		Session:     next,
 		MemberToken: memberToken,
@@ -401,6 +411,7 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 		}
 	})
 	if errors.Is(err, kv.ErrConflict) {
+		metrics.IncCASConflict("queue")
 		return next, &ConflictError{Session: next}
 	}
 	if err != nil {
@@ -416,6 +427,7 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 			}
 		}
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
+		metrics.IncMutation("queue")
 	}
 	return next, nil
 }
@@ -511,6 +523,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 		return cur, []Change{{Type: "transport", Data: cur.Transport}}, nil
 	})
 	if errors.Is(err, kv.ErrConflict) {
+		metrics.IncCASConflict("transport")
 		return next, &ConflictError{Session: next}
 	}
 	if err != nil {
@@ -518,6 +531,7 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 	}
 	if applied && len(changes) > 0 {
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
+		metrics.IncMutation("transport")
 	}
 	return next, nil
 }
@@ -540,6 +554,7 @@ func (s *Service) PatchPermissions(ctx context.Context, sessionID string, member
 		return cur, []Change{{Type: "permissions", Data: cur.Permissions}}, nil
 	})
 	if errors.Is(err, kv.ErrConflict) {
+		metrics.IncCASConflict("permissions")
 		return next, &ConflictError{Session: next}
 	}
 	if err != nil {
@@ -547,6 +562,7 @@ func (s *Service) PatchPermissions(ctx context.Context, sessionID string, member
 	}
 	if applied {
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+		metrics.IncMutation("permissions")
 	}
 	return next, nil
 }
@@ -586,6 +602,7 @@ func (s *Service) RegisterPlaybackNode(ctx context.Context, sessionID string, me
 	}
 	if applied {
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+		metrics.IncMutation("playback_node")
 	}
 	return next, nil
 }
@@ -685,6 +702,7 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 		return cur, []Change{{Type: "member_kicked", Data: map[string]string{"memberId": req.MemberID}}}, nil
 	})
 	if errors.Is(err, kv.ErrConflict) {
+		metrics.IncCASConflict("kick")
 		return next, &ConflictError{Session: next}
 	}
 	if err != nil {
@@ -693,6 +711,7 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 	if applied {
 		_ = s.Store.DeleteMembersByMemberID(ctx, sessionID, req.MemberID)
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
+		metrics.IncMutation("kick")
 	}
 	return next, nil
 }
@@ -707,6 +726,7 @@ func (s *Service) EndSession(ctx context.Context, sessionID string, member kv.Me
 	}
 	s.clearSessionSuggestions(sessionID)
 	s.Hub.BroadcastEnded(sessionID, "host_ended")
+	metrics.IncSessionEnded("host_end")
 	return nil
 }
 
@@ -726,11 +746,14 @@ func (s *Service) SearchLibrary(ctx context.Context, sessionID string, member kv
 	extra.Set("songCount", strconv.Itoa(songCount))
 	body, status, err := s.GW.DoJSON("search3", auth.HostCredsValues(creds), extra)
 	if err != nil {
+		metrics.IncLibrary("search", "error")
 		return LibrarySearchResult{}, err
 	}
 	if status >= 400 {
+		metrics.IncLibrary("search", "error")
 		return LibrarySearchResult{}, fmt.Errorf("upstream %d", status)
 	}
+	metrics.IncLibrary("search", "ok")
 	return parseSearch3(body), nil
 }
 
@@ -747,19 +770,24 @@ func (s *Service) GetAlbum(ctx context.Context, sessionID string, member kv.Memb
 func (s *Service) getAlbumUnlocked(ctx context.Context, sessionID string, albumID string) (LibraryAlbumDetail, error) {
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
+		metrics.IncLibrary("album", "error")
 		return LibraryAlbumDetail{}, err
 	}
 	body, status, err := s.GW.DoJSON("getAlbum", auth.HostCredsValues(creds), url.Values{"id": {albumID}})
 	if err != nil {
+		metrics.IncLibrary("album", "error")
 		return LibraryAlbumDetail{}, err
 	}
 	if status >= 400 {
+		metrics.IncLibrary("album", "error")
 		return LibraryAlbumDetail{}, fmt.Errorf("not found")
 	}
 	detail, ok := parseAlbum(body)
 	if !ok {
+		metrics.IncLibrary("album", "error")
 		return LibraryAlbumDetail{}, fmt.Errorf("not found")
 	}
+	metrics.IncLibrary("album", "ok")
 	return detail, nil
 }
 
@@ -774,15 +802,19 @@ func (s *Service) GetArtist(ctx context.Context, sessionID string, member kv.Mem
 	}
 	body, status, err := s.GW.DoJSON("getArtist", auth.HostCredsValues(creds), url.Values{"id": {artistID}})
 	if err != nil {
+		metrics.IncLibrary("artist", "error")
 		return LibraryArtistDetail{}, err
 	}
 	if status >= 400 {
+		metrics.IncLibrary("artist", "error")
 		return LibraryArtistDetail{}, fmt.Errorf("not found")
 	}
 	detail, ok := parseArtist(body)
 	if !ok {
+		metrics.IncLibrary("artist", "error")
 		return LibraryArtistDetail{}, fmt.Errorf("not found")
 	}
+	metrics.IncLibrary("artist", "ok")
 	return detail, nil
 }
 
@@ -811,7 +843,13 @@ func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.Memb
 	if size > 800 {
 		size = 800
 	}
-	return s.GW.DoCover(auth.HostCredsValues(creds), coverID, size)
+	res, err := s.GW.DoCover(auth.HostCredsValues(creds), coverID, size)
+	if err != nil {
+		metrics.IncLibrary("cover", "error")
+		return res, err
+	}
+	metrics.IncLibrary("cover", "ok")
+	return res, nil
 }
 
 // AuthorizeQueueStream checks Mode B + queue membership for guest audio.
@@ -838,13 +876,21 @@ func (s *Service) AuthorizeQueueStream(ctx context.Context, sessionID string, me
 // OpenQueueStream authorizes and opens a proxied ND stream for a queued track.
 func (s *Service) OpenQueueStream(ctx context.Context, sessionID string, member kv.MemberRecord, trackID string, rangeHeader string) (*proxy.StreamResult, error) {
 	if err := s.AuthorizeQueueStream(ctx, sessionID, member, trackID); err != nil {
+		metrics.IncLibrary("stream", "error")
 		return nil, err
 	}
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
+		metrics.IncLibrary("stream", "error")
 		return nil, err
 	}
-	return s.GW.DoStream(ctx, auth.HostCredsValues(creds), trackID, rangeHeader)
+	res, err := s.GW.DoStream(ctx, auth.HostCredsValues(creds), trackID, rangeHeader)
+	if err != nil {
+		metrics.IncLibrary("stream", "error")
+		return nil, err
+	}
+	metrics.IncLibrary("stream", "ok")
+	return res, nil
 }
 
 // NodeOnline reports whether the playback node lease is fresh.
@@ -870,9 +916,16 @@ func (s *Service) RunGC(ctx context.Context, every time.Duration) {
 			if err != nil {
 				continue
 			}
-			for _, id := range ids {
-				s.clearSessionSuggestions(id)
-				s.Hub.BroadcastEnded(id, "idle_ttl")
+			if n := len(ids); n > 0 {
+				metrics.IncGCExpired(n)
+				for _, id := range ids {
+					s.clearSessionSuggestions(id)
+					s.Hub.BroadcastEnded(id, "idle_ttl")
+					metrics.IncSessionEnded("idle_ttl")
+				}
+			}
+			if count, err := s.Store.CountSessions(ctx); err == nil {
+				metrics.SetSessionsActive(float64(count))
 			}
 		}
 	}

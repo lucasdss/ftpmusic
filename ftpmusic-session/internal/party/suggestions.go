@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
 )
 
@@ -113,6 +114,7 @@ func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member
 	s.suggestMu.Unlock()
 
 	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion", Data: out})
+	metrics.IncMutation("suggest")
 	return out, nil
 }
 

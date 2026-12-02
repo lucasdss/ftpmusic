@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
 )
 
@@ -57,15 +58,19 @@ func (h *Hub) Subscribe(sessionID, role, memberID string) *Client {
 	}
 	h.clients[sessionID][c] = struct{}{}
 	h.mu.Unlock()
+	metrics.AddSSESubscriber(role, 1)
 	return c
 }
 
 // Unsubscribe removes a client.
 func (h *Hub) Unsubscribe(c *Client) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	removed := false
 	if set, ok := h.clients[c.SessionID]; ok {
-		delete(set, c)
+		if _, exists := set[c]; exists {
+			delete(set, c)
+			removed = true
+		}
 		if len(set) == 0 {
 			delete(h.clients, c.SessionID)
 		}
@@ -74,6 +79,10 @@ func (h *Hub) Unsubscribe(c *Client) {
 	case <-c.done:
 	default:
 		close(c.done)
+	}
+	h.mu.Unlock()
+	if removed {
+		metrics.AddSSESubscriber(c.Role, -1)
 	}
 }
 
@@ -84,8 +93,10 @@ func (h *Hub) Broadcast(sessionID string, ev Event) {
 	for c := range h.clients[sessionID] {
 		select {
 		case c.ch <- ev:
+			metrics.IncSSEBroadcast(ev.Name)
 		default:
 			// Drop if slow; client can resync via snapshot.
+			metrics.IncSSEDropped(ev.Name)
 		}
 	}
 }
@@ -131,6 +142,7 @@ func Serve(w http.ResponseWriter, r *http.Request, c *Client, heartbeat time.Dur
 	flusher.Flush()
 
 	writeEvent(w, flusher, welcome)
+	metrics.IncSSEBroadcast(welcome.Name)
 
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
@@ -152,6 +164,7 @@ func Serve(w http.ResponseWriter, r *http.Request, c *Client, heartbeat time.Dur
 				Name: "heartbeat",
 				Data: map[string]string{"ts": t.UTC().Format(time.RFC3339Nano)},
 			})
+			metrics.IncSSEBroadcast("heartbeat")
 		}
 	}
 }

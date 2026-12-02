@@ -90,6 +90,12 @@ on Request to /rest/{method} (not under /rest/ext/party):
 Health for ops (not Subsonic): `GET /healthz` → gateway up; optionally probe ND
 `ping` with a service account (never expose that account to clients).
 
+Metrics (ADR-0179): `GET /metrics` → Prometheus text (`ftpmusic_session_*`).
+Covers gzip outcomes (double-gzip canary `skipped_already_encoded`), ND proxy
+status/errors, HTTP RED, party lifecycle/CAS/library, and SSE subscribers /
+broadcast / drops. Scrape on the private listen port / compose network — do not
+put `/metrics` on the public Traefik/Caddy vhost.
+
 ### 3.3 What the gateway must not “enhance” in v1
 
 No merging external catalogs (unlike octo-fiesta/Navimix). Party is an **add-on

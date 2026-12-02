@@ -16,6 +16,7 @@ import (
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/config"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/party"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
@@ -38,9 +39,13 @@ func New(cfg config.Config, gw *proxy.Gateway, svc *party.Service, hub *sse.Hub,
 	return s
 }
 
-// Handler returns the root handler (JSON responses gzip when Accept-Encoding allows).
+// Handler returns the root handler. /metrics is outside GzipJSON so scrapers get
+// plain Prometheus text; other routes get JSON gzip when Accept-Encoding allows.
 func (s *Server) Handler() http.Handler {
-	return GzipJSON(s.mux)
+	root := http.NewServeMux()
+	root.Handle("GET /metrics", metrics.Handler())
+	root.Handle("/", GzipJSON(MetricsMiddleware(s.mux)))
+	return root
 }
 
 func (s *Server) routes() {
@@ -82,6 +87,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePartyHealth(w http.ResponseWriter, r *http.Request) {
 	reachable := s.gw.Ping("ftpmusic-session", "1.16.1")
+	metrics.SetNDReachable(reachable)
 	writeJSON(w, http.StatusOK, party.HealthResponse{
 		OK:          true,
 		Version:     "1",

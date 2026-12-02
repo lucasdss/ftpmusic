@@ -18,6 +18,8 @@ Design lock: [ADR-0169](../docs/adr/0169-web-jam-sidecar-control-plane.md),
 | `/rest/*` (except `/rest/ext/party/*`) | Pass-through to Navidrome (XML/JSON, streaming, Range) |
 | `/rest/ext/party/*` | Session SoT, CAS queue/transport, library proxy, SSE |
 | `/party/{joinCode}` | Web Jam SPA (host + guests) |
+| `/healthz` | Process liveness |
+| `/metrics` | Prometheus metrics (scrape privately; not for public vhost) |
 
 Guests join with a shareable link + optional PIN. They never need a Navidrome
 account. The Android app is the **playback node** (audio / Cast); browsers are
@@ -42,6 +44,12 @@ From the repo root, use `make session-test` / `make session-build` (or
 
 Open `http://127.0.0.1:8080/rest/ext/party/health` — should return
 `{"ok":true,"version":"1",...}`.
+
+Prometheus: `GET http://127.0.0.1:8080/metrics` (ADR-0179). Scrape on the
+compose network / private port only. Canaries:
+
+- `rate(ftpmusic_session_gzip_responses_total{outcome="skipped_already_encoded"}[5m]) > 0` — encoding leak / double-gzip risk
+- `rate(ftpmusic_session_party_cas_conflicts_total[5m])` / `sse_events_dropped_total` / `party_gc_expired_total`
 
 Create a party (host Subsonic auth required):
 
@@ -85,7 +93,8 @@ internal/auth/         ND credential validation + member tokens
 internal/kv/           SQLite CAS store
 internal/party/        session domain service
 internal/sse/          SSE fanout
-internal/httpserver/   HTTP routes
+internal/metrics/      Prometheus registry + helpers
+internal/httpserver/   HTTP routes (+ /metrics outside gzip)
 web/party/             React/Vite SPA
 api/openapi.yaml
 deploy/                Dockerfile + compose

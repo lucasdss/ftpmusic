@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 )
 
 // Gateway is a streaming-safe reverse proxy to Navidrome for non-party routes.
@@ -47,10 +49,15 @@ func New(ndBaseURL string) (*Gateway, error) {
 		Transport: g.client.Transport,
 		FlushInterval: -1, // flush immediately for streams
 		ModifyResponse: func(resp *http.Response) error {
-			// Avoid buffering intermediaries rewriting length on streams.
+			metrics.IncProxyStatus(resp.StatusCode)
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			reason := "upstream"
+			if err != nil {
+				reason = "transport"
+			}
+			metrics.IncProxyError(reason)
 			http.Error(w, "upstream unavailable", http.StatusBadGateway)
 		},
 	}

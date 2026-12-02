@@ -4,6 +4,8 @@ import (
 	"compress/gzip"
 	"net/http"
 	"strings"
+
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 )
 
 // GzipJSON wraps a handler so application/json responses are gzip-compressed when
@@ -11,6 +13,7 @@ import (
 func GzipJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			metrics.IncGzip("skipped_no_accept")
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -36,12 +39,18 @@ func (w *gzipResponseWriter) WriteHeader(status int) {
 	// Already-encoded upstream (e.g. ND pass-through that kept Content-Encoding)
 	// must not be wrapped again — OkHttp gunzips once and Gson would see binary.
 	alreadyEncoded := w.Header().Get("Content-Encoding") != ""
-	if !alreadyEncoded && strings.HasPrefix(ct, "application/json") {
+	switch {
+	case alreadyEncoded:
+		metrics.IncGzip("skipped_already_encoded")
+	case strings.HasPrefix(ct, "application/json"):
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Del("Content-Length")
 		w.Header().Add("Vary", "Accept-Encoding")
 		w.gz = gzip.NewWriter(w.ResponseWriter)
 		w.useGzip = true
+		metrics.IncGzip("applied")
+	default:
+		metrics.IncGzip("skipped_non_json")
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

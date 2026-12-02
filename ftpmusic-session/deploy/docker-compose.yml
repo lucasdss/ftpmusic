@@ -30,6 +30,11 @@ services:
       - session-data:/data
     depends_on:
       - navidrome
+    labels:
+      # Scrape on the compose network / private port — do not put /metrics on the public vhost.
+      - prometheus.io/scrape=true
+      - prometheus.io/port=8080
+      - prometheus.io/path=/metrics
 
 volumes:
   nd-data:

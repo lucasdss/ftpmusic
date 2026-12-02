@@ -402,6 +402,15 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
+// CountSessions returns the number of sessions currently in KV.
+func (s *Store) CountSessions(ctx context.Context) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions`).Scan(&n)
+	return n, err
+}
+
 // ExpireIdle deletes sessions that are idle (last_activity_at < idleCutoff)
 // or past document ExpiresAt (ExpiresAt <= now).
 func (s *Store) ExpireIdle(ctx context.Context, idleCutoff, now time.Time) ([]string, error) {

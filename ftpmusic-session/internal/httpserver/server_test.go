@@ -48,6 +48,38 @@ func TestHealthEndpoints(t *testing.T) {
 	}
 }
 
+func TestMetricsEndpoint(t *testing.T) {
+	srv := testServer(t)
+	// Drive a JSON route so gzip + HTTP RED series exist.
+	_, _ = http.Get(srv.URL + "/healthz")
+	res, err := http.Get(srv.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("metrics %d", res.StatusCode)
+	}
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, needle := range []string{
+		"ftpmusic_session_gzip_responses_total",
+		"ftpmusic_session_http_requests_total",
+		"ftpmusic_session_party_sessions_active",
+		"ftpmusic_session_nd_reachable",
+	} {
+		if !strings.Contains(text, needle) {
+			t.Fatalf("missing %s in /metrics", needle)
+		}
+	}
+	if strings.Contains(res.Header.Get("Content-Encoding"), "gzip") {
+		t.Fatal("/metrics must not be gzipped")
+	}
+}
+
 func TestJoinQueueAndSnapshotWithoutNDValidateOnJoin(t *testing.T) {
 	srv, store, svc := testServerParts(t)
 	ctx := context.Background()

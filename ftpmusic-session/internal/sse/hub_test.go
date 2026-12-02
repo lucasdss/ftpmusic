@@ -37,3 +37,27 @@ func TestBroadcastDeltaOmitsSession(t *testing.T) {
 		t.Fatalf("revision=%v", payload["revision"])
 	}
 }
+
+func TestBroadcastDropsWhenBufferFull(t *testing.T) {
+	h := NewHub()
+	c := h.Subscribe("s1", "guest", "g1")
+	t.Cleanup(func() { h.Unsubscribe(c) })
+	// Fill the 16-slot buffer without draining.
+	for i := 0; i < 16; i++ {
+		h.Broadcast("s1", Event{Name: "delta", Data: map[string]int{"i": i}})
+	}
+	h.Broadcast("s1", Event{Name: "delta", Data: map[string]int{"i": 99}})
+	// No panic; drop path exercised. Drain so Unsubscribe does not block tests.
+	drained := 0
+	for {
+		select {
+		case <-c.Events():
+			drained++
+		default:
+			if drained < 16 {
+				t.Fatalf("expected 16 queued events, drained=%d", drained)
+			}
+			return
+		}
+	}
+}
