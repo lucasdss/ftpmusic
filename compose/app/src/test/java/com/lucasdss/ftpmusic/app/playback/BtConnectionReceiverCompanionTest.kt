@@ -27,12 +27,18 @@ class BtConnectionReceiverCompanionTest {
     @Before
     fun setUp() {
         BtConnectionReceiver.debounceMap.clear()
+        BtResumeEvents.resetForTests()
         PlayerHolder.isCasting = false
     }
 
     @After
     fun tearDown() {
         BtConnectionReceiver.debounceMap.clear()
+        BtResumeEvents.resetForTests()
+    }
+
+    private fun stubTipShown(storage: SecureStorage) {
+        every { storage.get(SecureStorage.KEY_BT_AUTOPLAY_TIP_SHOWN) } returns "true"
     }
 
     @Test
@@ -52,6 +58,7 @@ class BtConnectionReceiverCompanionTest {
         Shadows.shadowOf(ctx).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
 
         val storage = mockk<SecureStorage>()
+        stubTipShown(storage)
         every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
         every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
@@ -100,6 +107,7 @@ class BtConnectionReceiverCompanionTest {
         // No BLUETOOTH_CONNECT — ShadowBluetoothDevice.address may still work;
         // force null-mac path via dispatchBtConnect directly + handle with denied device.
         val storage = mockk<SecureStorage>()
+        stubTipShown(storage)
         every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
         every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
@@ -128,6 +136,7 @@ class BtConnectionReceiverCompanionTest {
         // ADR-0101: never silent — Resume notif only when MAC unreadable.
         val ctx = RuntimeEnvironment.getApplication()
         val storage = mockk<SecureStorage>()
+        stubTipShown(storage)
         every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
         every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
@@ -153,6 +162,7 @@ class BtConnectionReceiverCompanionTest {
     fun `handleConnectBroadcast SELECTED null MAC skips when casting`() {
         val ctx = RuntimeEnvironment.getApplication()
         val storage = mockk<SecureStorage>()
+        stubTipShown(storage)
         every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
         every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns

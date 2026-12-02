@@ -102,6 +102,12 @@ class FtpmusicApp :
         } catch (e: Exception) {
             Log.w("ftpmusic-prefs", "Preference bootstrap failed: ${e.message}")
         }
+        // ADR-0119 / car BT: restore last-N resume crumbs across process death.
+        try {
+            com.lucasdss.ftpmusic.app.playback.BtResumeEvents.bind(storage)
+        } catch (e: Exception) {
+            Log.w("ftpmusic-bt", "BtResumeEvents bind failed: ${e.message}")
+        }
         // Seed OS network before reachability monitor (airplane-at-boot gate).
         try {
             val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager

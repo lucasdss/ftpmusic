@@ -12,6 +12,10 @@
     <string name="bt_resume_toggle">Bluetooth auto play</string>
     <string name="bt_resume_subtitle">When a Bluetooth audio device connects, start the last queue automatically.</string>
     <string name="bt_resume_car_play_tip">Enable Bluetooth auto play so the car sees FTP Music and playback starts on connect. Unrestricted battery and notifications help after deep sleep. If the OS blocks background start, press Play on the wheel.</string>
+    <string name="bt_autoplay_tip_title">Play in the car automatically?</string>
+    <string name="bt_autoplay_tip_body">Turn on Bluetooth auto play and pick Any device or your car so FTP Music starts the last queue when Bluetooth connects. You can change this later in Settings.</string>
+    <string name="bt_autoplay_tip_open_settings">Open Bluetooth settings</string>
+    <string name="bt_autoplay_tip_not_now">Not now</string>
     <string name="bt_resume_doze_note">After long sleep, set battery usage to Unrestricted so Bluetooth auto play can start in the background.</string>
     <string name="bt_ignore_remote_stop_toggle">Ignore remote stop</string>
     <string name="bt_ignore_remote_stop_subtitle">Treat Stop from the car or headset as Pause so the queue is kept for reconnect. Recommended for cars that clear media on disconnect.</string>

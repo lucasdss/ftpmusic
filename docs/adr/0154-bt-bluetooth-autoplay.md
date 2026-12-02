@@ -59,3 +59,7 @@ is mitigated by seating the session + media FGS notif `1001` and
 - Future `targetSdk ≥ 37` may tighten WIU; `PlaySuppressionWatch` + seated
   session remain the recovery surface. Do not bump targetSdk in this change.
 - ADR-0148 empty/offline info notices and null-mac / FGS-deny Resume paths stay.
+- `BtResumeEvents` last-N crumbs persist across process death; Share dumps include
+  `btResume enabled/mode/allowlistN/ignoreRemoteStop/tipShown` plus the ring.
+- One-shot in-app tip (setup home or first A2DP while autoplay is OFF) prompts
+  the user to enable and configure Bluetooth auto play; Path B remains opt-in.

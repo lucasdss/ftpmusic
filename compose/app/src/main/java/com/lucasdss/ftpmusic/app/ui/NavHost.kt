@@ -34,7 +34,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.google.android.gms.cast.framework.CastContext
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker
@@ -86,6 +89,7 @@ import com.lucasdss.ftpmusic.app.ui.player.PlayerBarColors
 import com.lucasdss.ftpmusic.app.ui.player.PlayerBarState
 import com.lucasdss.ftpmusic.app.ui.search.SearchScreen
 import com.lucasdss.ftpmusic.app.ui.server.ServerConnectScreen
+import com.lucasdss.ftpmusic.app.ui.settings.SettingsRoutes
 import com.lucasdss.ftpmusic.app.ui.settings.SettingsScreen
 import com.lucasdss.ftpmusic.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
@@ -129,11 +133,6 @@ fun FtpmusicNavHost() {
     // Shell-scoped so Home/Search/Favorites collectors survive saveState (ADR-0173).
     val tabReselectBus = remember { TabReselectBus() }
 
-    LaunchedEffect(currentRoute) {
-        val route = currentRoute ?: return@LaunchedEffect
-        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d("ftpmusic-ui", "routePattern=$route")
-    }
-
     // Activity-scoped so detail Share + Now Playing share the same shareTrack path.
     val playbackViewModel: PlaybackViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
@@ -142,6 +141,18 @@ fun FtpmusicNavHost() {
     val settingsViewModel: SettingsViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
     )
+
+    LaunchedEffect(currentRoute) {
+        val route = currentRoute ?: return@LaunchedEffect
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d("ftpmusic-ui", "routePattern=$route")
+        // One-shot BT autoplay tip after first post-setup home (or whenever home
+        // is reached before the tip has been shown).
+        if (route == "home" || route.startsWith("home?")) {
+            settingsViewModel.maybeOfferBtAutoplayTip("setup")
+        }
+    }
+    val btAutoplayTipPending by settingsViewModel.btAutoplayTipPending
+        .collectAsStateWithLifecycle(initialValue = false)
     val partyHostViewModel: PartyHostViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
     )
@@ -1770,6 +1781,34 @@ fun FtpmusicNavHost() {
             confirmButton = {
                 TextButton(onClick = { CastButtonState.castErrorMessage.value = null }) {
                     Text("OK")
+                }
+            },
+        )
+    }
+
+    // One-shot Bluetooth auto play tip (setup or first A2DP while using the app).
+    if (btAutoplayTipPending) {
+        AlertDialog(
+            onDismissRequest = { settingsViewModel.dismissBtAutoplayTip() },
+            title = { Text(stringResource(R.string.bt_autoplay_tip_title)) },
+            text = { Text(stringResource(R.string.bt_autoplay_tip_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        settingsViewModel.dismissBtAutoplayTip()
+                        navController.navigate(SettingsRoutes.BLUETOOTH)
+                    },
+                    modifier = Modifier.testTag("bt_autoplay_tip_open_settings"),
+                ) {
+                    Text(stringResource(R.string.bt_autoplay_tip_open_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { settingsViewModel.dismissBtAutoplayTip() },
+                    modifier = Modifier.testTag("bt_autoplay_tip_not_now"),
+                ) {
+                    Text(stringResource(R.string.bt_autoplay_tip_not_now))
                 }
             },
         )

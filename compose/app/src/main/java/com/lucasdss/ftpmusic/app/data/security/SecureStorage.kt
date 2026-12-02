@@ -223,6 +223,10 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         const val KEY_BT_DEVICE_MACS = "bt_device_macs"
         /** ADR-0154: treat remote Stop as Pause (keep queue for car reconnect). */
         const val KEY_BT_IGNORE_REMOTE_STOP = "bt_ignore_remote_stop"
+        /** Newline-joined last-N BtResumeEvents lines (survive process death). */
+        const val KEY_BT_RESUME_EVENTS = "bt_resume_events"
+        /** One-shot tip to enable/configure Bluetooth auto play was shown. */
+        const val KEY_BT_AUTOPLAY_TIP_SHOWN = "bt_autoplay_tip_shown"
 
         /** Opt-in: include lyrics_cache text in FTS rebuild (ADR 0080 / phase-2). */
         const val KEY_SEARCH_LYRICS = "search_lyrics_enabled"

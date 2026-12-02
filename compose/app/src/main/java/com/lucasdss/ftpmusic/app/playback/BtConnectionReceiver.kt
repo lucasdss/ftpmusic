@@ -97,6 +97,8 @@ class BtConnectionReceiver : BroadcastReceiver() {
             },
         ): Boolean {
             val sourceTag = "source=$source"
+            // One-shot discoverability tip when autoplay is still OFF.
+            BtAutoplayTip.maybeOffer(storage, "a2dp_$source")
             val enabled = BtResumeStorage.isEnabled(storage)
             val mode = BtResumeStorage.mode(storage)
             val allowlist = BtResumeStorage.allowlist(storage)

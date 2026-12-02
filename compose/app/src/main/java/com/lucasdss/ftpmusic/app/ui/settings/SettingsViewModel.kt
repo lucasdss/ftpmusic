@@ -710,7 +710,23 @@ class SettingsViewModel @Inject constructor(
     fun setBtResumeEnabled(enabled: Boolean) {
         com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setEnabled(storage, enabled)
         _state.value = _state.value.copy(btResumeEnabled = enabled)
+        if (enabled) {
+            // Enabling autoplay makes the one-shot tip unnecessary.
+            com.lucasdss.ftpmusic.app.playback.BtAutoplayTip.markShown(storage)
+        }
     }
+
+    /** Post-setup / A2DP discoverability tip when autoplay is still OFF. */
+    fun maybeOfferBtAutoplayTip(reason: String) {
+        com.lucasdss.ftpmusic.app.playback.BtAutoplayTip.maybeOffer(storage, reason)
+    }
+
+    fun dismissBtAutoplayTip() {
+        com.lucasdss.ftpmusic.app.playback.BtAutoplayTip.markShown(storage)
+    }
+
+    val btAutoplayTipPending =
+        com.lucasdss.ftpmusic.app.playback.BtAutoplayTip.pending
 
     fun setBtResumeMode(mode: com.lucasdss.ftpmusic.app.playback.BtResumeMode) {
         com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setMode(storage, mode)

@@ -16,13 +16,30 @@ class BtConnectionReceiverTest {
     @Before
     fun setUp() {
         BtConnectionReceiver.debounceMap.clear()
-        BtResumeEvents.clear()
+        BtResumeEvents.resetForTests()
+        BtAutoplayTip.resetPendingForTests()
     }
 
     @After
     fun tearDown() {
         BtConnectionReceiver.debounceMap.clear()
-        BtResumeEvents.clear()
+        BtResumeEvents.resetForTests()
+        BtAutoplayTip.resetPendingForTests()
+    }
+
+    /** Tip already shown so discoverability path does not touch unstubbed keys. */
+    private fun stubBtKeys(
+        storage: SecureStorage,
+        enabled: String?,
+        mode: String?,
+        macs: String? = null,
+    ) {
+        every { storage.get(SecureStorage.KEY_BT_AUTOPLAY_TIP_SHOWN) } returns "true"
+        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns enabled
+        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns mode
+        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns macs
+        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
+        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
     }
 
     @Test
@@ -51,11 +68,7 @@ class BtConnectionReceiverTest {
     @Test
     fun `dispatch mode any starts without allowlist`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(storage, enabled = "true", mode = "any")
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>()
         every { starter.invoke(any()) } returns BtAutoplayStarter.StartResult.Started
         assertTrue(
@@ -78,11 +91,7 @@ class BtConnectionReceiverTest {
     @Test
     fun `dispatch records source=warm when warm path`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(storage, enabled = "true", mode = "any")
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>()
         every { starter.invoke(any()) } returns BtAutoplayStarter.StartResult.Started
         assertTrue(
@@ -102,12 +111,12 @@ class BtConnectionReceiverTest {
     @Test
     fun `dispatch mode selected skips unknown mac`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
-            """["11:22:33:44:55:66"]"""
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(
+            storage,
+            enabled = "true",
+            mode = "selected",
+            macs = """["11:22:33:44:55:66"]""",
+        )
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
         assertFalse(
             BtConnectionReceiver.dispatchBtConnect(
@@ -125,11 +134,7 @@ class BtConnectionReceiverTest {
     @Test
     fun `dispatch returns true on notification fallback result`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(storage, enabled = "true", mode = "any")
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>()
         every { starter.invoke(any()) } returns BtAutoplayStarter.StartResult.NotificationFallback
         assertTrue(
@@ -149,12 +154,12 @@ class BtConnectionReceiverTest {
     @Test
     fun `selected_null_mac Resume notif debounced to one post`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
-            """["11:22:33:44:55:66"]"""
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(
+            storage,
+            enabled = "true",
+            mode = "selected",
+            macs = """["11:22:33:44:55:66"]""",
+        )
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
         val postNotif = mockk<(Context) -> Unit>(relaxed = true)
         val ctx = mockk<Context>(relaxed = true)
@@ -179,11 +184,7 @@ class BtConnectionReceiverTest {
     @Test
     fun `policy skip invokes routeReassert without starter`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "false"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "any"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(storage, enabled = "false", mode = "any")
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
         val routeReassert = mockk<() -> Unit>(relaxed = true)
         assertFalse(
@@ -206,12 +207,12 @@ class BtConnectionReceiverTest {
     @Test
     fun `selected_null_mac invokes routeReassert after Resume notif`() {
         val storage = mockk<SecureStorage>()
-        every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
-        every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
-        every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns
-            """["11:22:33:44:55:66"]"""
-        every { storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED) } returns null
-        every { storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS) } returns null
+        stubBtKeys(
+            storage,
+            enabled = "true",
+            mode = "selected",
+            macs = """["11:22:33:44:55:66"]""",
+        )
         val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
         val postNotif = mockk<(Context) -> Unit>(relaxed = true)
         val routeReassert = mockk<() -> Unit>(relaxed = true)

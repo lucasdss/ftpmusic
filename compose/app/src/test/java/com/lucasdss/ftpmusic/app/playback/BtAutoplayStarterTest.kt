@@ -169,6 +169,7 @@ class BtAutoplayStarterRobolectricTest {
         val ctx = RuntimeEnvironment.getApplication()
         BtConnectionReceiver.debounceMap.clear()
         val storage = mockk<SecureStorage>()
+        every { storage.get(SecureStorage.KEY_BT_AUTOPLAY_TIP_SHOWN) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_ENABLED) } returns "true"
         every { storage.get(SecureStorage.KEY_BT_RESUME_MODE) } returns "selected"
         every { storage.get(SecureStorage.KEY_BT_DEVICE_MACS) } returns """["11:22:33:44:55:66"]"""
