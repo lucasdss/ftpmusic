@@ -45,25 +45,39 @@ def auth_query(user: str, password: str) -> str:
     )
 
 
+UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+
+
 def http_json(method: str, url: str, body: dict | None = None, headers: dict | None = None) -> tuple[int, dict | list | None, str]:
-    data = None
+    """Prefer curl + browser UA — raw urllib is often CF Error 1010 off-LAN."""
+    import subprocess
+
+    cmd = ["curl", "-sS", "-A", UA, "-X", method, url, "-w", "\n__HTTP__:%{http_code}"]
     hdrs = {"Accept": "application/json", **(headers or {})}
+    for k, v in hdrs.items():
+        cmd += ["-H", f"{k}: {v}"]
     if body is not None:
-        data = json.dumps(body).encode()
-        hdrs["Content-Type"] = "application/json; charset=utf-8"
-    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+        cmd += ["-H", "content-type: application/json; charset=utf-8", "-d", json.dumps(body)]
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode()
-            parsed = json.loads(raw) if raw else None
-            return resp.status, parsed, raw
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode() if e.fp else ""
-        try:
-            parsed = json.loads(raw) if raw else None
-        except json.JSONDecodeError:
-            parsed = None
-        return e.code, parsed, raw
+        out = subprocess.check_output(cmd, text=True, timeout=45)
+    except subprocess.CalledProcessError as e:
+        return e.returncode or 1, None, (e.output or "")[:400]
+    if "__HTTP__:" not in out:
+        return 0, None, out[:400]
+    raw, _, code_s = out.rpartition("__HTTP__:")
+    raw = raw.strip()
+    try:
+        code = int(code_s.strip())
+    except ValueError:
+        return 0, None, out[:400]
+    try:
+        parsed = json.loads(raw) if raw else None
+    except json.JSONDecodeError:
+        parsed = None
+    return code, parsed, raw
 
 
 def main() -> int:
