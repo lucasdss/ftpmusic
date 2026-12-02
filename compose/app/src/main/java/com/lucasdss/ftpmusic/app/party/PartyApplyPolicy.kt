@@ -110,13 +110,22 @@ object PartyApplyPolicy {
         session: PartySessionDocument,
     ): Boolean {
         if (prev != null && session.revision < prev.revision) return false
-        if (prev != null &&
-            prev.revision == session.revision &&
-            !PartyQueueApplier.transportChanged(prev, session) &&
-            !PartyQueueApplier.volumeChanged(prev, session)
-        ) {
-            return false
+        if (prev != null && prev.revision == session.revision) {
+            // Same rev: only no-op when queue+transport+volume are identical
+            // (queue-only Ok must still reach Dual).
+            if (!PartyQueueApplier.queueChanged(prev, session) &&
+                !PartyQueueApplier.transportChanged(prev, session) &&
+                !PartyQueueApplier.volumeChanged(prev, session)
+            ) {
+                return false
+            }
         }
         return true
     }
+
+    /** Dual mediaIds must match session trackId order (SoT invariant). */
+    fun dualMatchesSessionTrackIds(
+        dualTrackIds: List<String>,
+        sessionTrackIds: List<String>,
+    ): Boolean = dualTrackIds == sessionTrackIds
 }

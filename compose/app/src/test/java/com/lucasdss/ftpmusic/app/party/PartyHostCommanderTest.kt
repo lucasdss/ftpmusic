@@ -7,7 +7,12 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PartyHostCommanderTest {
     private fun session(
         rev: Long,
@@ -37,6 +43,7 @@ class PartyHostCommanderTest {
 
     @Before
     fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
         clockMs = 1_000L
         mockkStatic(SystemClock::class)
         every { SystemClock.elapsedRealtime() } answers { clockMs }
@@ -47,6 +54,7 @@ class PartyHostCommanderTest {
     fun tearDown() {
         unmockkStatic(SystemClock::class)
         PlayerHolder.lastTransportAction = null
+        Dispatchers.resetMain()
     }
 
     @Test
@@ -364,6 +372,193 @@ class PartyHostCommanderTest {
         commander.resolveSuggestion("sug-2", PartySuggestionAction.Add)
         awaitVerify {
             assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-2" })
+        }
+    }
+
+    @Test
+    fun queueAdd_onOk_invokesLocalTransportApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val next = session(
+            2,
+            queue = listOf(
+                PartyQueueEntry("e1", "t1"),
+                PartyQueueEntry("e2", "t2"),
+                PartyQueueEntry("e3", "t3"),
+            ),
+        )
+        every {
+            api.queueOp(
+                "s1", "token", "add", 1,
+                trackId = "t3", entryId = null, toIndex = null, band = "PRIORITY", clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(next)
+        val applied = mutableListOf<PartySessionDocument>()
+        commander.localTransportApplier = { applied += it }
+
+        commander.queueAdd("t3", band = "PRIORITY")
+        awaitVerify {
+            assertEquals(1, applied.size)
+            assertEquals(2L, applied.first().revision)
+            assertEquals(listOf("t1", "t2", "t3"), applied.first().queue.map { it.trackId })
+        }
+    }
+
+    @Test
+    fun queueMove_onOk_invokesLocalTransportApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val next = session(
+            2,
+            queue = listOf(
+                PartyQueueEntry("e2", "t2"),
+                PartyQueueEntry("e1", "t1"),
+            ),
+        )
+        every {
+            api.queueOp(
+                "s1", "token", "move", 1,
+                trackId = null, entryId = "e2", toIndex = 0, band = null, clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(next)
+        val applied = mutableListOf<PartySessionDocument>()
+        commander.localTransportApplier = { applied += it }
+
+        commander.queueMove("e2", toIndex = 0)
+        awaitVerify {
+            assertEquals(1, applied.size)
+            assertEquals(listOf("t2", "t1"), applied.first().queue.map { it.trackId })
+        }
+    }
+
+    @Test
+    fun queueRemove_onOk_invokesLocalTransportApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val next = session(2, queue = listOf(PartyQueueEntry("e1", "t1")))
+        every {
+            api.queueOp(
+                "s1", "token", "remove", 1,
+                trackId = null, entryId = "e2", toIndex = null, band = null, clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(next)
+        val applied = mutableListOf<PartySessionDocument>()
+        commander.localTransportApplier = { applied += it }
+
+        commander.queueRemove("e2")
+        awaitVerify {
+            assertEquals(1, applied.size)
+            assertEquals(listOf("t1"), applied.first().queue.map { it.trackId })
+        }
+    }
+
+    @Test
+    fun queueAdd_onConflictThenOk_applierSeesFinalSession() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.queueOp(
+                "s1", "token", "add", 1,
+                trackId = "t3", entryId = null, toIndex = null, band = "CONTEXT", clientTag = any(),
+            )
+        } returns PartyCasResult.Conflict(session(2))
+        val final = session(
+            3,
+            queue = listOf(
+                PartyQueueEntry("e1", "t1"),
+                PartyQueueEntry("e2", "t2"),
+                PartyQueueEntry("e9", "t9"),
+                PartyQueueEntry("e3", "t3"),
+            ),
+        )
+        every {
+            api.queueOp(
+                "s1", "token", "add", 2,
+                trackId = "t3", entryId = null, toIndex = null, band = "CONTEXT", clientTag = any(),
+            )
+        } returns PartyCasResult.Ok(final)
+        val applied = mutableListOf<PartySessionDocument>()
+        commander.localTransportApplier = { applied += it }
+
+        commander.queueAdd("t3", band = "CONTEXT")
+        awaitVerify {
+            assertEquals(1, applied.size)
+            assertEquals(3L, applied.first().revision)
+            assertEquals(listOf("t1", "t2", "t9", "t3"), applied.first().queue.map { it.trackId })
+        }
+    }
+
+    @Test
+    fun queueAdd_onErr_doesNotInvokeApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.queueOp(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } returns PartyCasResult.Err("boom")
+        var applied = 0
+        commander.localTransportApplier = { applied++ }
+
+        commander.queueAdd("t3")
+        awaitVerify { assertEquals(1L, mirror.revision()) }
+        Thread.sleep(100)
+        assertEquals(0, applied)
+    }
+
+    @Test
+    fun resolveSuggestion_playNext_invokesApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-3",
+                trackId = "t9",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        val next = session(
+            2,
+            queue = listOf(
+                PartyQueueEntry("e1", "t1"),
+                PartyQueueEntry("e9", "t9"),
+                PartyQueueEntry("e2", "t2"),
+            ),
+        )
+        every {
+            api.resolveSuggestion("s1", "token", "sug-3", PartySuggestionAction.PlayNext, 1)
+        } returns PartyCasResult.Ok(next)
+        val applied = mutableListOf<PartySessionDocument>()
+        commander.localTransportApplier = { applied += it }
+
+        commander.resolveSuggestion("sug-3", PartySuggestionAction.PlayNext)
+        awaitVerify {
+            assertEquals(1, applied.size)
+            assertEquals(listOf("t1", "t9", "t2"), applied.first().queue.map { it.trackId })
+            assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-3" })
         }
     }
 

@@ -84,41 +84,56 @@ class PartyPlaybackNode @Inject constructor(
             return
         }
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
+        val transportChanged = PartyQueueApplier.transportChanged(prev, session)
         val intent = PartyQueueApplier.toIntent(session)
         // Apply Dual queue before publishing lastSession so SSE echo does not
         // see queueChanged=false while Exo still has the old order (Mode B resolve).
         fence.runAsNode {
-            if (queueChanged) {
-                val dualIds = playbackManager.currentQueueMediaIdList()
-                val localIndex = playbackManager.currentQueueIndex()
-                val entryChanged = prev?.transport?.entryId != session.transport.entryId
-                val startIndex = PartyApplyPolicy.effectiveStartIndex(
-                    localIndex = localIndex,
-                    intentStartIndex = intent.startIndex,
-                    transportEntryChanged = entryChanged,
-                )
-                val seated = if (startIndex == intent.startIndex) {
-                    intent
-                } else {
-                    intent.copy(startIndex = startIndex)
-                }
-                val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
-                    queueChanged = true,
-                    dualTrackIds = dualIds,
-                    sessionTrackIds = seated.trackIds,
-                    prevEntryIds = prev?.queue?.map { it.entryId },
-                    sessionEntryIds = session.queue.map { it.entryId },
-                )
-                if (!skipQueueRebuild) {
-                    applyQueue(seated, session, prev)
-                    playbackManager.noteLocalQueueMutation(3_000L)
+            val dualIds = playbackManager.currentQueueMediaIdList()
+            val localIndex = playbackManager.currentQueueIndex()
+            val entryChanged = prev?.transport?.entryId != session.transport.entryId
+            val startIndex = PartyApplyPolicy.effectiveStartIndex(
+                localIndex = localIndex,
+                intentStartIndex = intent.startIndex,
+                transportEntryChanged = entryChanged,
+            )
+            val seated = if (startIndex == intent.startIndex) {
+                intent
+            } else {
+                intent.copy(startIndex = startIndex)
+            }
+            val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
+                queueChanged = queueChanged,
+                dualTrackIds = dualIds,
+                sessionTrackIds = seated.trackIds,
+                prevEntryIds = prev?.queue?.map { it.entryId },
+                sessionEntryIds = session.queue.map { it.entryId },
+            )
+            if (queueChanged && !skipQueueRebuild) {
+                applyQueue(seated, session, prev)
+                playbackManager.noteLocalQueueMutation(3_000L)
+            }
+            ensureDualMatchesSession(session, seated, prev)
+            val player = PlayerHolder.player
+            val sameEntry = prev?.transport?.entryId == session.transport.entryId
+            val needTransport = PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = queueChanged,
+                transportChanged = transportChanged,
+                sameTransportEntry = sameEntry,
+                skipQueueRebuild = skipQueueRebuild,
+                localIndex = playbackManager.currentQueueIndex(),
+                intentStartIndex = seated.startIndex,
+                localPlaying = player?.isPlaying,
+                intentPlaying = seated.playing,
+                localPositionMs = player?.currentPosition,
+                intentPositionMs = seated.positionMs,
+            )
+            if (needTransport) {
+                applyTransport(seated)
+                if (!queueChanged || skipQueueRebuild) {
+                    playbackManager.noteLocalQueueMutation(500L)
                 }
             }
-            playbackManager.applyPartyTransport(
-                index = intent.startIndex,
-                playing = intent.playing,
-                positionMs = intent.positionMs,
-            )
         }
         lastSession = session
         mirror.updateSession(session)
@@ -202,7 +217,18 @@ class PartyPlaybackNode @Inject constructor(
                     applySession(applied)
                     return
                 }
-                val snap = withContext(Dispatchers.IO) { api.getSession(sid, token) } ?: return
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    TAG,
+                    "compactMiss rev=$deltaRev local=${local?.revision} → GET snapshot",
+                )
+                val snap = withContext(Dispatchers.IO) { api.getSession(sid, token) }
+                if (snap == null) {
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                        TAG,
+                        "snapshotFail rev=$deltaRev sid=$sid",
+                    )
+                    return
+                }
                 applySession(snap)
             }
             "suggestion" -> {
@@ -262,6 +288,7 @@ class PartyPlaybackNode @Inject constructor(
                     applyQueue(seated, session, prev)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
+                ensureDualMatchesSession(session, seated, prev)
                 val player = PlayerHolder.player
                 val sameEntry = prev?.transport?.entryId == session.transport.entryId
                 val needTransport = PartyApplyPolicy.shouldApplyTransport(
@@ -326,6 +353,26 @@ class PartyPlaybackNode @Inject constructor(
             nextEntryIds = session.queue.map { it.entryId },
             prevTrackIds = prev?.queue?.map { it.trackId },
         )
+    }
+
+    /**
+     * SoT invariant: Dual mediaId order must equal session trackIds. Force a
+     * full rebuild when skip/incremental left Dual behind.
+     */
+    private fun ensureDualMatchesSession(
+        session: PartySessionDocument,
+        intent: PartyPlaybackIntent,
+        prev: PartySessionDocument?,
+    ) {
+        val sessionIds = session.queue.map { it.trackId }
+        val dualIds = playbackManager.currentQueueMediaIdList()
+        if (PartyApplyPolicy.dualMatchesSessionTrackIds(dualIds, sessionIds)) return
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            TAG,
+            "queueDesync dual=${dualIds.size} session=${sessionIds.size} rev=${session.revision} → full rebuild",
+        )
+        applyQueue(intent, session, prev)
+        playbackManager.noteLocalQueueMutation(3_000L)
     }
 
     private fun applyTransport(intent: PartyPlaybackIntent) {

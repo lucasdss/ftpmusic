@@ -195,6 +195,58 @@ class PartyApplyPolicyTest {
         )
     }
 
+    @Test
+    fun dualMatchesSessionTrackIds_requiresExactOrder() {
+        assertTrue(
+            PartyApplyPolicy.dualMatchesSessionTrackIds(
+                dualTrackIds = listOf("a", "b"),
+                sessionTrackIds = listOf("a", "b"),
+            ),
+        )
+        assertFalse(
+            PartyApplyPolicy.dualMatchesSessionTrackIds(
+                dualTrackIds = listOf("a", "b"),
+                sessionTrackIds = listOf("a", "b", "c"),
+            ),
+        )
+        assertFalse(
+            PartyApplyPolicy.dualMatchesSessionTrackIds(
+                dualTrackIds = listOf("b", "a"),
+                sessionTrackIds = listOf("a", "b"),
+            ),
+        )
+    }
+
+    @Test
+    fun shouldApplyHostCas_sameRevQueueOnly_stillApplies() {
+        val prev = PartySessionDocument(
+            id = "s1",
+            joinCode = "c",
+            revision = 5,
+            queue = listOf(PartyQueueEntry("e1", "t1")),
+            transport = PartyTransport("playing", "t1", "e1", 0),
+        )
+        val next = prev.copy(
+            queue = listOf(
+                PartyQueueEntry("e1", "t1"),
+                PartyQueueEntry("e2", "t2"),
+            ),
+        )
+        assertTrue(PartyApplyPolicy.shouldApplyHostCasSession(prev, next))
+    }
+
+    @Test
+    fun shouldApplyHostCas_sameRevIdentical_noops() {
+        val doc = PartySessionDocument(
+            id = "s1",
+            joinCode = "c",
+            revision = 5,
+            queue = listOf(PartyQueueEntry("e1", "t1")),
+            transport = PartyTransport("playing", "t1", "e1", 0),
+        )
+        assertFalse(PartyApplyPolicy.shouldApplyHostCasSession(doc, doc))
+    }
+
     private fun assertEquals(expected: Int, actual: Int) {
         org.junit.Assert.assertEquals(expected, actual)
     }

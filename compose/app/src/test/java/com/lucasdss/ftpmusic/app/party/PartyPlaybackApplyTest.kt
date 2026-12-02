@@ -147,6 +147,49 @@ class PartyPlaybackApplyTest {
     }
 
     @Test
+    fun dualTrackIdsMustMatchSessionAfterApplyPartyQueue() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        val sessionIds = listOf("a", "b", "c")
+        fence.runAsNode {
+            m.applyPartyQueue(
+                sessionIds.map { track(it) },
+                sessionIds.map { url(it) },
+                startIndex = 1,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        assertTrue(
+            PartyApplyPolicy.dualMatchesSessionTrackIds(
+                dualTrackIds = m.currentQueueMediaIdList(),
+                sessionTrackIds = sessionIds,
+            ),
+        )
+    }
+
+    @Test
+    fun partyBlocksNative_playNext_doesNotMutateDualDirectly() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b")),
+                listOf(url("a"), url("b")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        assertEquals(listOf("a", "b"), m.currentQueueMediaIdList())
+        // Outside runAsNode, native Dual mutations are blocked — CAS-only path.
+        m.playNext(track("c"), url("c"))
+        assertEquals(listOf("a", "b"), m.currentQueueMediaIdList())
+    }
+
+    @Test
     fun applyPartyTransport_seekToZero_fromMidTrack() {
         val m = mgr()
         m.playAlbum(

@@ -31,8 +31,9 @@ class PartyHostCommander @Inject constructor(
     @Volatile private var lastAutoAdvanceEntryId: String? = null
 
     /**
-     * Invoked on Main after a successful transport CAS so the hosting device
-     * does not wait solely on SSE echo. Set from MediaService.
+     * Invoked on Main after a successful transport **or queue** CAS so the
+     * hosting device does not wait solely on SSE echo (C6b Dual≡SoT). Set from
+     * [PartyPlaybackNode].
      */
     @Volatile
     var localTransportApplier: ((PartySessionDocument) -> Unit)? = null
@@ -121,7 +122,7 @@ class PartyHostCommander @Inject constructor(
         if (!isPartyActive()) return
         val tag = newClientTag()
         scope.launch {
-            casQueue { rev, sid, token ->
+            enqueueQueueCas(op = "add") { rev, sid, token ->
                 api.queueOp(
                     sessionId = sid,
                     memberToken = token,
@@ -139,7 +140,7 @@ class PartyHostCommander @Inject constructor(
         if (!isPartyActive()) return
         val tag = newClientTag()
         scope.launch {
-            casQueue { rev, sid, token ->
+            enqueueQueueCas(op = "remove") { rev, sid, token ->
                 api.queueOp(
                     sessionId = sid,
                     memberToken = token,
@@ -157,7 +158,7 @@ class PartyHostCommander @Inject constructor(
         scope.launch {
             for (id in entryIds) {
                 val tag = newClientTag()
-                val ok = casQueue { rev, sid, token ->
+                val ok = enqueueQueueCas(op = "remove") { rev, sid, token ->
                     api.queueOp(
                         sessionId = sid,
                         memberToken = token,
@@ -176,7 +177,7 @@ class PartyHostCommander @Inject constructor(
         if (!isPartyActive()) return
         val tag = newClientTag()
         scope.launch {
-            casQueue { rev, sid, token ->
+            enqueueQueueCas(op = "move") { rev, sid, token ->
                 api.queueOp(
                     sessionId = sid,
                     memberToken = token,
@@ -188,6 +189,43 @@ class PartyHostCommander @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Queue CAS with host-immediate Dual apply (parity with [enqueueTransport]).
+     * Returns whether CAS Ok'd; applier runs on Main after Ok.
+     */
+    private suspend fun enqueueQueueCas(
+        op: String,
+        block: (revision: Long, sessionId: String, token: String) -> PartyCasResult,
+    ): Boolean {
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "cas enqueue op=$op",
+        )
+        var applied: PartySessionDocument? = null
+        val ok = casQueue { rev, sid, token ->
+            val result = block(rev, sid, token)
+            if (result is PartyCasResult.Ok) {
+                applied = result.session
+            }
+            result
+        }
+        if (!ok) {
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-party",
+                "cas fail op=$op",
+            )
+            return false
+        }
+        val session = applied ?: mirror.sessionOrNull() ?: return true
+        val applier = localTransportApplier
+        if (applier != null) {
+            withContext(Dispatchers.Main) {
+                applier.invoke(session)
+            }
+        }
+        return true
     }
 
     private fun enqueueTransport(
