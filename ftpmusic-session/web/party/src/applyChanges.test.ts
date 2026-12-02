@@ -28,7 +28,7 @@ describe('applyChanges', () => {
     const next = applyChanges(
       base(),
       [
-        { type: 'queue_add', data: { entryId: 'e2', trackId: 't2', queuedBy: 'g1' } },
+        { type: 'queue_add', data: { entryId: 'e2', trackId: 't2', queuedBy: 'g1', index: 1 } },
         {
           type: 'transport',
           data: { state: 'paused', entryId: 'e1', trackId: 't1', positionMs: 9, updatedAt: 'x' },
@@ -40,6 +40,26 @@ describe('applyChanges', () => {
     expect(next?.queue.map((q) => q.entryId)).toEqual(['e1', 'e2'])
     expect(next?.transport.state).toBe('paused')
     expect(next?.transport.positionMs).toBe(9)
+  })
+
+  it('inserts queue_add at mid index (PRIORITY)', () => {
+    const s = base()
+    s.queue = [
+      { entryId: 'e0', trackId: 'cur', queuedBy: 'h' },
+      { entryId: 'eC', trackId: 'later', queuedBy: 'h' },
+    ]
+    const next = applyChanges(
+      s,
+      [{ type: 'queue_add', data: { entryId: 'eP', trackId: 'p1', queuedBy: 'g1', band: 'PRIORITY', index: 1 } }],
+      2,
+    )
+    expect(next?.queue.map((q) => q.entryId)).toEqual(['e0', 'eP', 'eC'])
+  })
+
+  it('returns null when queue_add omits index', () => {
+    expect(
+      applyChanges(base(), [{ type: 'queue_add', data: { entryId: 'e2', trackId: 't2', queuedBy: 'g1' } }], 2),
+    ).toBeNull()
   })
 
   it('applies queue_remove and queue_move', () => {

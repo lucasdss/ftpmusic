@@ -702,3 +702,241 @@ func TestRunGCClearsSuggestionsOnExpire(t *testing.T) {
 		t.Fatal("suggestions should be cleared after expire")
 	}
 }
+
+func TestPriorityInsertIndexFIFO(t *testing.T) {
+	q := []QueueEntry{
+		{EntryID: "e0", TrackID: "cur", Band: BandContext},
+		{EntryID: "e1", TrackID: "p1", Band: BandPriority},
+		{EntryID: "e2", TrackID: "ctx", Band: BandContext},
+	}
+	if got := priorityInsertIndex(q, "e0"); got != 2 {
+		t.Fatalf("after transport+priority: got %d want 2", got)
+	}
+	// No transport → insert at index 0, then skip a leading PRIORITY run only.
+	leading := []QueueEntry{
+		{EntryID: "p0", TrackID: "p0", Band: BandPriority},
+		{EntryID: "p1", TrackID: "p1", Band: BandPriority},
+		{EntryID: "c0", TrackID: "c0", Band: BandContext},
+	}
+	if got := priorityInsertIndex(leading, ""); got != 2 {
+		t.Fatalf("no transport leading PRIORITY: got %d want 2", got)
+	}
+	empty := []QueueEntry{{EntryID: "e0", TrackID: "cur", Band: BandContext}}
+	if got := priorityInsertIndex(empty, "e0"); got != 1 {
+		t.Fatalf("empty priority block: got %d want 1", got)
+	}
+}
+
+func ndSongServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			id = "t?"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"` + id + `","title":"` + id + `","artist":"A","coverArt":"c1","duration":10}}}`))
+	}))
+	t.Cleanup(nd.Close)
+	return nd
+}
+
+func serviceWithND(t *testing.T, ndURL string) (*Service, *kv.Store) {
+	t.Helper()
+	store, err := kv.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New(ndURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, sse.NewHub(), gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	return svc, store
+}
+
+func TestApplyQueuePrioritySequentialPreservesOrder(t *testing.T) {
+	nd := ndSongServer(t)
+	svc, store := serviceWithND(t, nd.URL)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := store.PutSession(ctx, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		Queue: []QueueEntry{
+			{EntryID: "e0", TrackID: "cur", Band: BandContext},
+			{EntryID: "eC", TrackID: "later", Band: BandContext},
+		},
+		Transport:      Transport{State: TransportPlaying, EntryID: "e0", TrackID: "cur", UpdatedAt: now},
+		CreatedAt:      now,
+		LastActivityAt: now,
+		ExpiresAt:      now.Add(time.Hour),
+	}, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+
+	rev := int64(1)
+	for _, tid := range []string{"a1", "a2", "a3"} {
+		next, err := svc.ApplyQueue(ctx, "s1", host, QueueOp{
+			Op: "add", TrackID: tid, Band: BandPriority, ExpectedRevision: rev, ClientTag: "add-" + tid,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = next.Revision
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(doc.Queue))
+	for i, e := range doc.Queue {
+		ids[i] = e.TrackID
+	}
+	want := []string{"cur", "a1", "a2", "a3", "later"}
+	if len(ids) != len(want) {
+		t.Fatalf("queue=%v want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("queue=%v want %v", ids, want)
+		}
+	}
+}
+
+func TestResolveAlbumPlayNextPreservesOrder(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "getAlbum") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","album":{"id":"al1","name":"Debut","artist":"Ada","coverArt":"c1","song":[
+				{"id":"t1","title":"One","artist":"Ada","album":"Debut","coverArt":"c1","duration":10},
+				{"id":"t2","title":"Two","artist":"Ada","album":"Debut","coverArt":"c1","duration":12},
+				{"id":"t3","title":"Three","artist":"Ada","album":"Debut","coverArt":"c1","duration":14}
+			]}}}`))
+			return
+		}
+		id := r.URL.Query().Get("id")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"` + id + `","title":"S","artist":"A","coverArt":"c1","duration":10}}}`))
+	}))
+	t.Cleanup(nd.Close)
+	svc, store := serviceWithND(t, nd.URL)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest", DisplayName: "Ada", Role: RoleGuest, JoinedAt: now},
+		},
+		Queue: []QueueEntry{
+			{EntryID: "e0", TrackID: "cur", Band: BandContext},
+			{EntryID: "eC", TrackID: "later", Band: BandContext},
+		},
+		Transport:      Transport{State: TransportPlaying, EntryID: "e0", TrackID: "cur", UpdatedAt: now},
+		CreatedAt:      now,
+		LastActivityAt: now,
+		ExpiresAt:      now.Add(time.Hour),
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	sug, err := svc.CreateSuggestion(ctx, "s1", guest, CreateSuggestionRequest{AlbumID: "al1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	next, ev, err := svc.ResolveSuggestion(ctx, "s1", host, sug.ID, ResolveSuggestionRequest{
+		Action: SuggestionPlayNext, ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Status != SuggestionAccepted {
+		t.Fatalf("ev=%+v", ev)
+	}
+	ids := make([]string, len(next.Queue))
+	for i, e := range next.Queue {
+		ids[i] = e.TrackID
+	}
+	want := []string{"cur", "t1", "t2", "t3", "later"}
+	if len(ids) != len(want) {
+		t.Fatalf("queue=%v want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("queue=%v want %v", ids, want)
+		}
+	}
+}
+
+func TestResolveAlbumPlayNowOrderAndPlayEntry(t *testing.T) {
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "getAlbum") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","album":{"id":"al1","name":"Debut","artist":"Ada","coverArt":"c1","song":[
+				{"id":"t1","title":"One","artist":"Ada","album":"Debut","coverArt":"c1","duration":10},
+				{"id":"t2","title":"Two","artist":"Ada","album":"Debut","coverArt":"c1","duration":12}
+			]}}}`))
+			return
+		}
+		id := r.URL.Query().Get("id")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"` + id + `","title":"S","artist":"A","coverArt":"c1","duration":10}}}`))
+	}))
+	t.Cleanup(nd.Close)
+	svc, store := serviceWithND(t, nd.URL)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest", DisplayName: "Ada", Role: RoleGuest, JoinedAt: now},
+		},
+		Queue:          []QueueEntry{{EntryID: "e0", TrackID: "cur", Band: BandContext}},
+		Transport:      Transport{State: TransportPlaying, EntryID: "e0", TrackID: "cur", UpdatedAt: now},
+		CreatedAt:      now,
+		LastActivityAt: now,
+		ExpiresAt:      now.Add(time.Hour),
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+	guest := kv.MemberRecord{SessionID: "s1", MemberID: "g1", Username: "guest", Role: RoleGuest}
+	sug, err := svc.CreateSuggestion(ctx, "s1", guest, CreateSuggestionRequest{AlbumID: "al1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	next, ev, err := svc.ResolveSuggestion(ctx, "s1", host, sug.ID, ResolveSuggestionRequest{
+		Action: SuggestionPlayNow, ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Status != SuggestionAccepted {
+		t.Fatalf("ev=%+v", ev)
+	}
+	ids := make([]string, len(next.Queue))
+	for i, e := range next.Queue {
+		ids[i] = e.TrackID
+	}
+	// play_now inserts PRIORITY after current then playEntry(first album track)
+	want := []string{"cur", "t1", "t2"}
+	if len(ids) != len(want) {
+		t.Fatalf("queue=%v want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("queue=%v want %v", ids, want)
+		}
+	}
+	if next.Transport.TrackID != "t1" || next.Transport.EntryID == "e0" {
+		t.Fatalf("transport should play first album track, got %+v", next.Transport)
+	}
+}

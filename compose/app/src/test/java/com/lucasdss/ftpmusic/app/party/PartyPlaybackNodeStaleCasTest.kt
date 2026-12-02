@@ -42,4 +42,16 @@ class PartyPlaybackNodeStaleCasTest {
         val b = session(3, "e1")
         assertFalse(PartyApplyPolicy.shouldApplyHostCasSession(a, b))
     }
+
+    /** Mode B resolve / album add: host-immediate must see queueChanged and apply Dual. */
+    @Test
+    fun hostImmediate_queueGrowthRequiresQueueApply() {
+        val prev = session(1, "e1")
+        val next = prev.copy(
+            revision = 2,
+            queue = prev.queue + PartyQueueEntry("e3", "t3"),
+        )
+        assertTrue(PartyApplyPolicy.shouldApplyHostCasSession(prev, next))
+        assertTrue(PartyQueueApplier.queueChanged(prev, next))
+    }
 }

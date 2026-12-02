@@ -338,22 +338,16 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 				QueuedBy: member.Username,
 				Band:     band,
 			}
+			idx := len(cur.Queue) // CONTEXT append lands at end
 			if band == BandPriority {
-				// Insert after current transport entry if present, else front.
-				idx := 0
-				if cur.Transport.EntryID != "" {
-					for i, e := range cur.Queue {
-						if e.EntryID == cur.Transport.EntryID {
-							idx = i + 1
-							break
-						}
-					}
-				}
+				// FIFO: insert at PRIORITY-block tail after the current transport entry
+				// so sequential play-next / album adds keep order.
+				idx = priorityInsertIndex(cur.Queue, cur.Transport.EntryID)
 				cur.Queue = insertAt(cur.Queue, idx, entry)
 			} else {
 				cur.Queue = append(cur.Queue, entry)
 			}
-			return cur, []Change{{Type: "queue_add", Data: entry}}, nil
+			return cur, []Change{{Type: "queue_add", Data: queueAddChangeData(entry, idx)}}, nil
 		case "remove":
 			if member.Role != RoleHost && !cur.Permissions.GuestsCanReorder {
 				return cur, nil, ErrForbidden
@@ -953,6 +947,39 @@ func insertAt(q []QueueEntry, idx int, e QueueEntry) []QueueEntry {
 	out = append(out, e)
 	out = append(out, q[idx:]...)
 	return out
+}
+
+// priorityInsertIndex returns the index after the current transport entry and after
+// any contiguous PRIORITY block that already follows it (FIFO play-next stacking).
+func priorityInsertIndex(q []QueueEntry, transportEntryID string) int {
+	idx := 0
+	if transportEntryID != "" {
+		for i, e := range q {
+			if e.EntryID == transportEntryID {
+				idx = i + 1
+				break
+			}
+		}
+	}
+	for idx < len(q) && q[idx].Band == BandPriority {
+		idx++
+	}
+	return idx
+}
+
+// queueAddChangeData embeds QueueEntry fields plus the insert index for compact SSE.
+func queueAddChangeData(entry QueueEntry, index int) map[string]any {
+	return map[string]any{
+		"entryId":  entry.EntryID,
+		"trackId":  entry.TrackID,
+		"title":    entry.Title,
+		"artist":   entry.Artist,
+		"coverId":  entry.CoverID,
+		"duration": entry.Duration,
+		"queuedBy": entry.QueuedBy,
+		"band":     entry.Band,
+		"index":    index,
+	}
 }
 
 func advanceQueue(cur *SessionDocument, delta int) {

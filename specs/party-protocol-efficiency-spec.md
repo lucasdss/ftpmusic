@@ -40,7 +40,7 @@ EventSource or the Subsonic hop to Navidrome.
   "revision": 13,
   "clientTag": "…",
   "changes": [
-    { "type": "queue_add", "data": { /* QueueEntry */ } },
+    { "type": "queue_add", "data": { /* QueueEntry fields + index */ } },
     { "type": "transport", "data": { /* Transport */ } }
   ]
 }
@@ -48,6 +48,8 @@ EventSource or the Subsonic hop to Navidrome.
 
 - `session` omitted (or ignored if present for escape hatch).
 - Clients apply `changes` in order onto the last session, then set `revision`.
+- If `revision < localRevision` (already applied / mutator echo) → ignore.
+- If `revision === localRevision` → ignore (idempotent echo).
 - If `revision !== localRevision + 1` (gap) or apply fails → `GET …/sessions/{id}`
   full snapshot.
 - Mutating HTTP 200/409 still returns full `SessionDocument`.
@@ -56,7 +58,7 @@ EventSource or the Subsonic hop to Navidrome.
 
 | type | data | apply |
 |------|------|-------|
-| `queue_add` | QueueEntry | append |
+| `queue_add` | QueueEntry fields + required `index` | insert at `index` (PRIORITY may mid-insert; CONTEXT usually end) |
 | `queue_remove` | `{entryId}` | remove by id |
 | `queue_move` | `{entryId, toIndex}` | reorder |
 | `transport` | Transport | replace transport |
@@ -64,6 +66,8 @@ EventSource or the Subsonic hop to Navidrome.
 | `playback_node` | PlaybackNode | replace |
 | `member_joined` | Member | append member |
 | `member_kicked` | `{memberId}` | remove member |
+
+Missing `index` on `queue_add` → apply fails → GET resync.
 
 ### Gzip
 

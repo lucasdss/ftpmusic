@@ -1,23 +1,37 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import {
   SEARCH_HISTORY_KEY,
+  flattenSearchDepth,
+  getSearchDepthCount,
+  isFlatteningSearchDepth,
   isSearchDepthState,
+  noteSearchDepthPop,
   pushSearchDepth,
   replaceSearchResults,
+  resetSearchDepthTracking,
   shouldHandleSearchPopstate,
 } from './searchHistory'
 
 function installMockHistory() {
-  let state: unknown = {}
+  const stack: unknown[] = [{}]
+  let index = 0
   const hist = {
     get state() {
-      return state
+      return stack[index]
     },
     pushState(next: unknown) {
-      state = next
+      stack.splice(index + 1)
+      stack.push(next)
+      index = stack.length - 1
     },
     replaceState(next: unknown) {
-      state = next
+      stack[index] = next
+    },
+    go(delta: number) {
+      index = Math.max(0, Math.min(stack.length - 1, index + delta))
+    },
+    back() {
+      this.go(-1)
     },
   }
   Object.defineProperty(globalThis, 'history', {
@@ -30,6 +44,7 @@ function installMockHistory() {
 
 describe('searchHistory', () => {
   beforeEach(() => {
+    resetSearchDepthTracking()
     installMockHistory()
   })
 
@@ -41,10 +56,11 @@ describe('searchHistory', () => {
     expect(isSearchDepthState({})).toBe(false)
   })
 
-  it('pushSearchDepth writes history state', () => {
+  it('pushSearchDepth writes history state and increments depth', () => {
     pushSearchDepth('artist')
     expect(isSearchDepthState(history.state)).toBe(true)
     expect((history.state as { partySearchDepth: string }).partySearchDepth).toBe('artist')
+    expect(getSearchDepthCount()).toBe(1)
   })
 
   it('replaceSearchResults clears depth marker', () => {
@@ -53,9 +69,35 @@ describe('searchHistory', () => {
     expect(isSearchDepthState(history.state)).toBe(false)
   })
 
-  it('shouldHandleSearchPopstate ignores results view', () => {
+  it('flattenSearchDepth pops orphaned artist→album entries on query reset', async () => {
+    const base = history.state
+    pushSearchDepth('artist')
+    pushSearchDepth('album')
+    expect(getSearchDepthCount()).toBe(2)
+    flattenSearchDepth()
+    expect(getSearchDepthCount()).toBe(0)
+    expect(isFlatteningSearchDepth()).toBe(true)
+    await Promise.resolve()
+    expect(isFlatteningSearchDepth()).toBe(false)
+    expect(history.state).toEqual(base)
+    expect(isSearchDepthState(history.state)).toBe(false)
+  })
+
+  it('noteSearchDepthPop decrements without clearing marker', () => {
+    pushSearchDepth('artist')
+    noteSearchDepthPop()
+    expect(getSearchDepthCount()).toBe(0)
+  })
+
+  it('shouldHandleSearchPopstate ignores results view and flatten', async () => {
     expect(shouldHandleSearchPopstate({ [SEARCH_HISTORY_KEY]: 'artist' }, 'results')).toBe(false)
     expect(shouldHandleSearchPopstate(null, 'results')).toBe(false)
+    pushSearchDepth('artist')
+    flattenSearchDepth()
+    expect(isFlatteningSearchDepth()).toBe(true)
+    expect(shouldHandleSearchPopstate({ [SEARCH_HISTORY_KEY]: 'artist' }, 'artist')).toBe(false)
+    await Promise.resolve()
+    expect(isFlatteningSearchDepth()).toBe(false)
   })
 
   it('shouldHandleSearchPopstate handles depth views', () => {

@@ -83,16 +83,45 @@ class PartyPlaybackNode @Inject constructor(
             }
             return
         }
-        lastSession = session
-        mirror.updateSession(session)
+        val queueChanged = PartyQueueApplier.queueChanged(prev, session)
+        val intent = PartyQueueApplier.toIntent(session)
+        // Apply Dual queue before publishing lastSession so SSE echo does not
+        // see queueChanged=false while Exo still has the old order (Mode B resolve).
         fence.runAsNode {
-            val intent = PartyQueueApplier.toIntent(session)
+            if (queueChanged) {
+                val dualIds = playbackManager.currentQueueMediaIdList()
+                val localIndex = playbackManager.currentQueueIndex()
+                val entryChanged = prev?.transport?.entryId != session.transport.entryId
+                val startIndex = PartyApplyPolicy.effectiveStartIndex(
+                    localIndex = localIndex,
+                    intentStartIndex = intent.startIndex,
+                    transportEntryChanged = entryChanged,
+                )
+                val seated = if (startIndex == intent.startIndex) {
+                    intent
+                } else {
+                    intent.copy(startIndex = startIndex)
+                }
+                val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
+                    queueChanged = true,
+                    dualTrackIds = dualIds,
+                    sessionTrackIds = seated.trackIds,
+                    prevEntryIds = prev?.queue?.map { it.entryId },
+                    sessionEntryIds = session.queue.map { it.entryId },
+                )
+                if (!skipQueueRebuild) {
+                    applyQueue(seated, session, prev)
+                    playbackManager.noteLocalQueueMutation(3_000L)
+                }
+            }
             playbackManager.applyPartyTransport(
                 index = intent.startIndex,
                 playing = intent.playing,
                 positionMs = intent.positionMs,
             )
         }
+        lastSession = session
+        mirror.updateSession(session)
         heartbeatNow = true
     }
 
@@ -162,6 +191,12 @@ class PartyPlaybackNode @Inject constructor(
             "delta" -> {
                 val sid = sessionId ?: return
                 val token = memberToken ?: return
+                // Mutator HTTP / prior SSE already at this revision — ignore echo.
+                val deltaRev = runCatching {
+                    org.json.JSONObject(data).optLong("revision", -1L)
+                }.getOrDefault(-1L)
+                val local = lastSession
+                if (local != null && deltaRev >= 0L && deltaRev <= local.revision) return
                 val applied = PartyJson.applyCompactDelta(lastSession, data)
                 if (applied != null) {
                     applySession(applied)

@@ -232,6 +232,8 @@ export class SessionStore {
       return
     }
     const cur = this.state.session
+    // Mutator HTTP already applied this revision — ignore SSE echo (no GET storm).
+    if (cur && data.revision <= cur.revision) return
     if (!cur || data.revision !== cur.revision + 1 || !data.changes?.length) {
       await this.resyncSession(sessionId)
       return

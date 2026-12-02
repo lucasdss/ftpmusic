@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
@@ -140,9 +141,9 @@ fun PartyModeConfirmDialog(
                         enabled = canStart,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = StatusOk,
-                            contentColor = Foreground,
+                            contentColor = Color.White,
                             disabledContainerColor = StatusOk.copy(alpha = 0.4f),
-                            disabledContentColor = Foreground.copy(alpha = 0.6f),
+                            disabledContentColor = Color.White.copy(alpha = 0.6f),
                         ),
                         modifier = Modifier
                             .weight(1f)

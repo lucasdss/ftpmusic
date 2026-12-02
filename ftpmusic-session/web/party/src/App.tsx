@@ -45,6 +45,9 @@ import type {
 } from './types'
 import {
   isSearchDepthState,
+  flattenSearchDepth,
+  isFlatteningSearchDepth,
+  noteSearchDepthPop,
   pushSearchDepth,
   replaceSearchResults,
   shouldHandleSearchPopstate,
@@ -775,7 +778,7 @@ const MiniPlayer = memo(function MiniPlayer({
   const status = listenStatusLabel(listenStatus)
   return (
     <div
-      className={`mini-player${listenAlong ? ' listen-along' : ''}`}
+      className={`mini-player${listenAlong ? ' mini-player--listen-along' : ''}`}
       data-testid="mini-player"
     >
       <ProgressBar store={store} durationSec={durationSec} compact />
@@ -1015,6 +1018,7 @@ const SearchPane = memo(function SearchPane({
   const goBackFromDepth = useCallback(() => {
     const current = viewRef.current
     if (current.kind === 'album') {
+      noteSearchDepthPop()
       if (current.back === 'artist' && artistCacheRef.current) {
         setView({ kind: 'artist', detail: artistCacheRef.current })
       } else {
@@ -1024,6 +1028,7 @@ const SearchPane = memo(function SearchPane({
       return
     }
     if (current.kind === 'artist') {
+      noteSearchDepthPop()
       setView({ kind: 'results' })
       replaceSearchResults()
     }
@@ -1031,6 +1036,7 @@ const SearchPane = memo(function SearchPane({
 
   useEffect(() => {
     const onPop = (ev: PopStateEvent) => {
+      if (isFlatteningSearchDepth()) return
       const kind = viewRef.current.kind
       if (!shouldHandleSearchPopstate(ev.state, kind)) return
       goBackFromDepth()
@@ -1044,7 +1050,7 @@ const SearchPane = memo(function SearchPane({
       setResult(null)
       setView({ kind: 'results' })
       setArtistCache(null)
-      replaceSearchResults()
+      flattenSearchDepth()
       return
     }
     const t = window.setTimeout(async () => {
@@ -1055,7 +1061,7 @@ const SearchPane = memo(function SearchPane({
         setResult(res)
         setView({ kind: 'results' })
         setArtistCache(null)
-        replaceSearchResults()
+        flattenSearchDepth()
       } catch (e) {
         setErr((e as Error).message)
       } finally {

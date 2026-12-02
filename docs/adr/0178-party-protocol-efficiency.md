@@ -25,4 +25,7 @@ replace Subsonic to Navidrome.
 
 - SPA and Android must ship with the gateway (monorepo cutover).
 - Mutators still receive full session JSON on HTTP 200/409.
+- `queue_add` changes carry a required insert `index` so PRIORITY mid-inserts
+  stay consistent for non-mutators (append-only apply was incorrect).
+- Clients ignore SSE deltas with `revision <= local` (mutator HTTP echo).
 - Future Android-only binary or WS push mirrors remain optional pass-2 work.

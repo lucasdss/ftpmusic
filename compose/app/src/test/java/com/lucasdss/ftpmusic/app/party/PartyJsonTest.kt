@@ -89,7 +89,7 @@ class PartyJsonTest {
             {
               "revision": 4,
               "changes": [
-                {"type":"queue_add","data":{"entryId":"e2","trackId":"t2","title":"B","band":"PRIORITY"}},
+                {"type":"queue_add","data":{"entryId":"e2","trackId":"t2","title":"B","band":"PRIORITY","index":1}},
                 {"type":"transport","data":{"state":"paused","entryId":"e1","trackId":"t1","positionMs":50}}
               ]
             }
@@ -100,6 +100,64 @@ class PartyJsonTest {
         assertEquals("e2", next.queue[1].entryId)
         assertEquals("paused", next.transport.state)
         assertEquals(50L, next.transport.positionMs)
+    }
+
+    @Test
+    fun applyCompactDeltaQueueAddMidIndex() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = listOf(
+                PartyQueueEntry(entryId = "e0", trackId = "cur"),
+                PartyQueueEntry(entryId = "eC", trackId = "later"),
+            ),
+            transport = PartyTransport(state = "playing", entryId = "e0", trackId = "cur"),
+        )
+        val data = """
+            {
+              "revision": 4,
+              "changes": [
+                {"type":"queue_add","data":{"entryId":"eP","trackId":"p1","band":"PRIORITY","index":1}}
+              ]
+            }
+        """.trimIndent()
+        val next = PartyJson.applyCompactDelta(prev, data)!!
+        assertEquals(listOf("e0", "eP", "eC"), next.queue.map { it.entryId })
+    }
+
+    @Test
+    fun applyCompactDeltaQueueAddMissingIndexReturnsNull() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = listOf(PartyQueueEntry(entryId = "e1", trackId = "t1")),
+            transport = PartyTransport(state = "playing", entryId = "e1", trackId = "t1"),
+        )
+        val data = """
+            {
+              "revision": 4,
+              "changes": [
+                {"type":"queue_add","data":{"entryId":"e2","trackId":"t2","band":"PRIORITY"}}
+              ]
+            }
+        """.trimIndent()
+        assertEquals(null, PartyJson.applyCompactDelta(prev, data))
+    }
+
+    @Test
+    fun applyCompactDeltaSameRevisionReturnsNull() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 4,
+            queue = emptyList(),
+            transport = PartyTransport(state = "stopped"),
+        )
+        // Same-rev SSE echo must not apply; caller treats null as ignore-or-resync.
+        val data = """{"revision":4,"changes":[{"type":"transport","data":{"state":"playing"}}]}"""
+        assertEquals(null, PartyJson.applyCompactDelta(prev, data))
     }
 
     @Test

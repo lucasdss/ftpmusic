@@ -31,7 +31,8 @@ input {
 }
 
 .shell {
-  --bottom-nav-h: 56px;
+  /* Nav: 8+8 padding + 48px button min-height; mini: progress + ~56px row. */
+  --bottom-nav-h: 64px;
   --mini-player-h: 72px;
   --chrome-stack: calc(var(--bottom-nav-h) + var(--mini-player-h) + env(safe-area-inset-bottom));
   min-height: 100dvh;
@@ -44,7 +45,7 @@ input {
 }
 
 .shell.mobile.mode-b {
-  --mini-player-h: 64px;
+  --mini-player-h: 70px;
 }
 
 .shell.desktop {
@@ -533,10 +534,24 @@ button.primary,
   right: 0;
   bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
   z-index: 15;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
   background: rgba(22, 22, 31, 0.96);
   border-top: 1px solid var(--border);
+  border-radius: 0;
   backdrop-filter: blur(12px);
   overflow: hidden;
+}
+
+/* Mode B status chrome — never reuse .listen-along card layout. */
+.mini-player.mini-player--listen-along {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
 }
 
 .mini-player-row {

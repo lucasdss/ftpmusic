@@ -30,12 +30,20 @@ export function applyChanges(
 function applyOne(session: SessionDocument, ch: SessionChange): SessionDocument | null {
   switch (ch.type) {
     case 'queue_add': {
-      const entry = ch.data as QueueEntry | undefined
-      if (!entry?.entryId || !entry.trackId) return null
+      const data = ch.data as (QueueEntry & { index?: number }) | undefined
+      if (!data?.entryId || !data.trackId) return null
+      if (typeof data.index !== 'number' || data.index < 0 || !Number.isFinite(data.index)) {
+        return null
+      }
+      const { index, ...entryFields } = data
+      const entry = entryFields as QueueEntry
       if (session.queue.some((q) => q.entryId === entry.entryId)) {
         return { ...session, queue: session.queue.map((q) => (q.entryId === entry.entryId ? entry : q)) }
       }
-      return { ...session, queue: [...session.queue, entry] }
+      const queue = [...session.queue]
+      const at = Math.min(index, queue.length)
+      queue.splice(at, 0, entry)
+      return { ...session, queue }
     }
     case 'queue_remove': {
       const entryId = (ch.data as { entryId?: string } | undefined)?.entryId

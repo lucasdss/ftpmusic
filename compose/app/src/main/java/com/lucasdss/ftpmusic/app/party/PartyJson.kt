@@ -105,10 +105,19 @@ internal object PartyJson {
     private fun applyChange(session: PartySessionDocument, ch: JSONObject): PartySessionDocument? {
         return when (ch.optString("type")) {
             "queue_add" -> {
-                val entry = parseQueueEntry(ch.optJSONObject("data") ?: return null) ?: return null
+                val data = ch.optJSONObject("data") ?: return null
+                val entry = parseQueueEntry(data) ?: return null
+                // Compact v2 requires insert index (PRIORITY may mid-insert).
+                if (!data.has("index")) return null
+                val index = data.optInt("index", -1)
+                if (index < 0) return null
                 val queue = session.queue.toMutableList()
-                val idx = queue.indexOfFirst { it.entryId == entry.entryId }
-                if (idx >= 0) queue[idx] = entry else queue += entry
+                val existing = queue.indexOfFirst { it.entryId == entry.entryId }
+                if (existing >= 0) {
+                    queue[existing] = entry
+                } else {
+                    queue.add(index.coerceAtMost(queue.size), entry)
+                }
                 session.copy(queue = queue)
             }
             "queue_remove" -> {
