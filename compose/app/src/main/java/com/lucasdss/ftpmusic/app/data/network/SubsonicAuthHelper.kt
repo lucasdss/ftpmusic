@@ -141,10 +141,12 @@ class SubsonicAuthHelper @Inject constructor() {
      * Subsonic returns HTTP 200 even for auth failures — the truth is in
      * `subsonic-response.status`. Throw when status is failed so callers
      * (Connect / Settings Test) never treat a rejected login as success.
+     * On ok, marks the server reachable (validated JSON path, not raw HTTP).
      */
     fun requireOk(response: Map<String, Any>) {
         if (!checkResponseStatus(response)) {
             throw IllegalStateException(getResponseError(response))
         }
+        com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder.onApiSuccess()
     }
 }

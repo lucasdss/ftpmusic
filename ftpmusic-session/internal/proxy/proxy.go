@@ -40,6 +40,9 @@ func New(ndBaseURL string) (*Gateway, error) {
 			req.URL.Host = u.Host
 			req.Host = u.Host
 			// Preserve path/query as-is (already /rest/...).
+			// Drop client Accept-Encoding so Transport may fetch+decompress ND.
+			// Outer GzipJSON then compresses once for the client (avoids double-gzip).
+			req.Header.Del("Accept-Encoding")
 		},
 		Transport: g.client.Transport,
 		FlushInterval: -1, // flush immediately for streams

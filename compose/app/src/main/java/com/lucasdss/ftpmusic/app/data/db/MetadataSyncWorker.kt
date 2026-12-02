@@ -720,7 +720,22 @@ class MetadataSyncWorker(
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Metadata sync failed: ${e.message}")
-                DiagnosticLog.e(TAG, "sync failed: ${e.message}", e)
+                val jsonParse = generateSequence(e as Throwable?) { it?.cause }
+                    .filterNotNull()
+                    .any {
+                        it is com.google.gson.JsonSyntaxException ||
+                            it is com.google.gson.stream.MalformedJsonException ||
+                            (it.message?.contains("MalformedJson", ignoreCase = true) == true)
+                    }
+                if (jsonParse) {
+                    DiagnosticLog.e(
+                        TAG,
+                        "sync failed json-parse: ${e.message} (see ftpmusic-http non-json rest body)",
+                        e,
+                    )
+                } else {
+                    DiagnosticLog.e(TAG, "sync failed: ${e.message}", e)
+                }
                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(PREF_LAST_SYNC_OUTCOME, SYNC_OUTCOME_ERROR)
                     .apply()

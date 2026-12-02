@@ -34,9 +34,10 @@ import kotlinx.coroutines.withTimeout
 /**
  * Keeps [ReachabilityStateHolder] honest when the UI is idle.
  *
- * Stuck-offline root cause: BaseUrlInterceptor only clears `isReachable=false`
- * on the next successful API call. No traffic → Offline chip/banner linger after
- * the server/network recover. This monitor:
+ * Stuck-offline root cause: transport failures flip unreachable, and recovery
+ * needs a Subsonic-validated success (probe or requireOk) — raw HTTP proceed
+ * alone does not clear the flag. Idle UI would linger Offline without this
+ * keepalive. This monitor:
  *  - pings Subsonic on a keepalive timer (15s unreachable / 60s reachable)
  *  - probes immediately (debounced) when OS reports INTERNET via NetworkCallback
  *  - mirrors OS network up/down into [NetworkAvailabilityHolder] (airplane gate)

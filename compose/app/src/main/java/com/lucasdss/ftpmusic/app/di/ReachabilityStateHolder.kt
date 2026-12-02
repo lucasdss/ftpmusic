@@ -7,10 +7,14 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Tracks whether the Navidrome server is reachable.
  *
- * Updated by `BaseUrlInterceptor` on every OkHttp API call (hysteresis: N8), and
- * by [com.lucasdss.ftpmusic.app.data.repository.ServerReachabilityMonitor] via
- * [onProbeSuccess]/[onProbeFailure] (trusted single-flight probe — the only
- * signal when the app is idle).
+ * - Transport failures: [onApiFailure] from `BaseUrlInterceptor` (N8 hysteresis).
+ * - Validated ups: [onApiSuccess] from Subsonic-OK helpers, and
+ *   [onProbeSuccess]/[onProbeFailure] from
+ *   [com.lucasdss.ftpmusic.app.data.repository.ServerReachabilityMonitor]
+ *   (trusted single-flight probe — primary signal when the app is idle).
+ *
+ * Raw HTTP proceed must not call [onApiSuccess] — a 200 with non-JSON or
+ * `status=failed` used to flap reachable↔unreachable in milliseconds.
  */
 object ReachabilityStateHolder {
     private val _isReachable = MutableStateFlow(true)
@@ -18,7 +22,10 @@ object ReachabilityStateHolder {
 
     private var policy = ReachabilityPolicyState()
 
-    /** Any successful API response — instant recovery, clears the failure run. */
+    /**
+     * Subsonic-validated success (parsed JSON + status ok) — instant recovery,
+     * clears the failure run. Not for raw HTTP proceed.
+     */
     @Synchronized
     internal fun onApiSuccess() {
         policy = policy.onSuccess()

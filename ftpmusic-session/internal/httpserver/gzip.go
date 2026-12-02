@@ -33,7 +33,10 @@ func (w *gzipResponseWriter) WriteHeader(status int) {
 	}
 	w.wroteHeader = true
 	ct := w.Header().Get("Content-Type")
-	if strings.HasPrefix(ct, "application/json") {
+	// Already-encoded upstream (e.g. ND pass-through that kept Content-Encoding)
+	// must not be wrapped again — OkHttp gunzips once and Gson would see binary.
+	alreadyEncoded := w.Header().Get("Content-Encoding") != ""
+	if !alreadyEncoded && strings.HasPrefix(ct, "application/json") {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Del("Content-Length")
 		w.Header().Add("Vary", "Accept-Encoding")

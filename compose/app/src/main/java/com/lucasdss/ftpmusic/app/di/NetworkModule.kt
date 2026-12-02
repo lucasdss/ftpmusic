@@ -154,10 +154,11 @@ class BaseUrlInterceptor : okhttp3.Interceptor {
                 )
                 .build()
         }
+        // Do NOT mark reachable on raw HTTP proceed — Gson/Subsonic status may
+        // still fail (HTML, double-gzip, status=failed). Ups come from probe /
+        // SubsonicAuthHelper.requireOk after a validated Subsonic response.
         return try {
-            val response = chain.proceed(request)
-            ReachabilityStateHolder.onApiSuccess()
-            response
+            chain.proceed(request)
         } catch (e: java.net.ConnectException) {
             ReachabilityStateHolder.onApiFailure()
             throw e
@@ -201,6 +202,7 @@ object NetworkModule {
         .addInterceptor(SubsonicAuthInterceptor())
         .addInterceptor(BaseUrlInterceptor())
         .addInterceptor(CustomHeadersInterceptor())
+        .addInterceptor(com.lucasdss.ftpmusic.app.data.network.JsonBodyFingerprintInterceptor())
         .apply {
             if (BuildConfig.DEBUG) {
                 // BASIC logs the full request line including auth query
