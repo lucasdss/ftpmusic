@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverResolver
 import com.lucasdss.ftpmusic.app.ui.textHeadingL
@@ -36,6 +37,8 @@ fun CollectionCoverArt(
     decodeSize: Dp = 120.dp,
     contentDescription: String? = name,
     lettermarkLarge: Boolean = false,
+    /** Overrides the lettermark type size. Null keeps the card scale. */
+    lettermarkFontSize: TextUnit? = null,
     subject: CollectionCoverSubject = CollectionCoverSubject.MIX,
     stylePackId: String? = null,
     /** Pack-first for GENRE / MIX / PLAYLIST (ADR 0151 amendment). */
@@ -57,6 +60,7 @@ fun CollectionCoverArt(
         dominantGenre = dominantGenre,
     )
 
+    val lettermarkSize = lettermarkFontSize ?: if (lettermarkLarge) textHeadingL() else textHeadingS()
     Box(
         modifier = modifier.background(Color(0xFF1E1E1E)),
         contentAlignment = Alignment.Center,
@@ -79,7 +83,7 @@ fun CollectionCoverArt(
                     CollectionLettermark(
                         name = name,
                         modifier = Modifier.fillMaxSize(),
-                        fontSize = if (lettermarkLarge) textHeadingL() else textHeadingS(),
+                        fontSize = lettermarkSize,
                     )
                 }
             }
@@ -88,7 +92,7 @@ fun CollectionCoverArt(
                 CollectionLettermark(
                     name = r.name,
                     modifier = Modifier.fillMaxSize(),
-                    fontSize = if (lettermarkLarge) textHeadingL() else textHeadingS(),
+                    fontSize = lettermarkSize,
                 )
             }
         }

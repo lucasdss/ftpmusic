@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -108,8 +109,14 @@ data class GenreMixTrack(
     val coverArt: String?,
 )
 
-/** Cover item + sticky Play/Shuffle/⋮ precede track rows in Mix detail LazyColumn. */
+/**
+ * Cover item + sticky Play/Shuffle/⋮ precede track rows.
+ * [mixDetailLazyHeaderCount] adds the update banner when it is in the list.
+ */
 internal const val MIX_DETAIL_LAZY_HEADER_COUNT = 2
+
+internal fun mixDetailLazyHeaderCount(updateAvailable: Boolean): Int =
+    MIX_DETAIL_LAZY_HEADER_COUNT + if (updateAvailable) 1 else 0
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -169,9 +176,10 @@ fun MixDetailScreen(
     var stickyActionsHeightPx by remember { mutableIntStateOf(0) }
     val autoCenter = LocalListChromePrefs.current.autoCenterNowPlaying
     val trackIds = remember(state.tracks) { state.tracks.map { it.id } }
-    val nowPlayingLazyIndex = remember(trackIds, currentTrackId) {
+    val lazyHeaderCount = mixDetailLazyHeaderCount(updateAvailable)
+    val nowPlayingLazyIndex = remember(trackIds, currentTrackId, lazyHeaderCount) {
         resolveLazyIndex(
-            headerCount = MIX_DETAIL_LAZY_HEADER_COUNT,
+            headerCount = lazyHeaderCount,
             trackIndex = indexOfTrackId(trackIds, currentTrackId),
         )
     }
@@ -289,135 +297,104 @@ fun MixDetailScreen(
         serverScope = serverScope,
         tileImageModels = if (displayedTileCount > 1) tileModels else emptyList(),
     )
+    val heroDecode = LocalConfiguration.current.screenWidthDp.dp
     ArtBackdrop(scheme = coverScheme) {
         Column(Modifier.fillMaxSize()) {
-            // Top bar
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DetailBackButton(onBack = leaveAndBack, inset = false)
-                FittingText(
-                    text = mixName,
-                    color = coverScheme.onBg,
-                    fontSize = textHeadingL(),
-                    minFontSize = textMicro(),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            if (updateAvailable) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(cornerM()))
-                        .background(Color(0xFF1A2330))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "New mix ready",
-                        color = Color.White,
-                        fontSize = textBodyM(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = { viewModel.ignorePendingUpdate() },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFAAAAAA)),
-                    ) { Text("Ignore") }
-                    TextButton(
-                        onClick = { viewModel.adoptPendingUpdate() },
-                        colors = ButtonDefaults.textButtonColors(contentColor = BrandTeal),
-                    ) { Text("Update") }
-                }
-            }
-
             // ADR-0173: Material PTR → refreshMix; keep list visible while isRefreshing.
+            // The shell Scaffold already applies the status-bar inset once.
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = { onRefresh?.invoke() },
-                modifier = Modifier.fillMaxSize().weight(1f),
+                modifier = Modifier.fillMaxSize(),
             ) {
             if (state.isLoading && !state.isRefreshing) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandTeal)
+                Box(Modifier.fillMaxSize()) {
+                    DetailBackButton(onBack = leaveAndBack)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = BrandTeal)
+                    }
                 }
             } else if (state.tracks.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = state.error ?: "No tracks cached for $mixName",
-                            color = if (state.error != null) Color(0xFFFF6B6B) else Color(0xFF888888),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 32.dp),
+                Column(Modifier.fillMaxSize()) {
+                    DetailBackButton(onBack = leaveAndBack)
+                    if (updateAvailable) {
+                        MixUpdateBanner(
+                            onIgnore = { viewModel.ignorePendingUpdate() },
+                            onUpdate = { viewModel.adoptPendingUpdate() },
                         )
-                        // The empty state MUST offer the refresh action — the ⋮
-                        // sheet (the other refresh entry point) only renders when
-                        // tracks exist, so without this button the screen is a
-                        // dead-end ("tap refresh" with nothing to tap).
-                        if (onRefresh != null) {
-                            Spacer(Modifier.height(20.dp))
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(cornerM()))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(BrandTeal, BrandPurple),
-                                            start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                                            end = androidx.compose.ui.geometry.Offset(
-                                                Float.POSITIVE_INFINITY,
-                                                Float.POSITIVE_INFINITY,
+                    }
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = state.error ?: "No tracks cached for $mixName",
+                                color = if (state.error != null) Color(0xFFFF6B6B) else Color(0xFF888888),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = spacing3XL()),
+                            )
+                            // The empty state MUST offer the refresh action — the ⋮
+                            // sheet (the other refresh entry point) only renders when
+                            // tracks exist, so without this button the screen is a
+                            // dead-end ("tap refresh" with nothing to tap).
+                            if (onRefresh != null) {
+                                Spacer(Modifier.height(spacingXL()))
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(cornerM()))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(BrandTeal, BrandPurple),
+                                                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                                end = androidx.compose.ui.geometry.Offset(
+                                                    Float.POSITIVE_INFINITY,
+                                                    Float.POSITIVE_INFINITY,
+                                                ),
                                             ),
-                                        ),
-                                    )
-                                    .clickable { onRefresh?.invoke() }
-                                    .padding(horizontal = 28.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(knobSize()),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Refresh Mix",
-                                        color = Color.White,
-                                        fontSize = textBodyM(),
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                        )
+                                        .clickable { onRefresh?.invoke() }
+                                        .padding(horizontal = spacing2XL(), vertical = spacingM()),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(knobSize()),
+                                        )
+                                        Spacer(Modifier.width(spacingS()))
+                                        Text(
+                                            "Refresh Mix",
+                                            color = Color.White,
+                                            fontSize = textBodyM(),
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(bottom = 100.dp),
-                ) {
-                    // Cover scrolls away; Play/Shuffle/⋮ stick under the fixed title.
+                LazyColumn(state = listState) {
+                    // Full-bleed square. Title sits on the art; Play/Shuffle/⋮ stick below it.
                     item(key = "mix_detail_cover", contentType = "mix_cover") {
-                        Column(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .background(Color(0xFF1E1E3E))
+                                .semantics { testTag = "mix_detail_cover_art" },
                         ) {
-                            // Fixed cover (usable), else montage (1–4 tiles), else lettermark.
                             Box(
                                 Modifier
-                                    .size(200.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFF1E1E3E))
+                                    .fillMaxSize()
                                     .combinedClickable(
                                         onClick = { coverEdit.openSheet() },
                                         onLongClick = { coverEdit.openSheet() },
-                                    )
-                                    .semantics { testTag = "mix_detail_cover_art" },
-                                contentAlignment = Alignment.Center,
+                                    ),
                             ) {
                                 when {
                                     // Pack/lettermark path must match ArtBackdrop (skipDerived MIX).
@@ -430,8 +407,9 @@ fun MixDetailScreen(
                                             derivedCoverArtIds = covers,
                                             primaryArtist = state.tracks.firstOrNull()?.artist,
                                             primaryAlbum = null,
-                                            decodeSize = 200.dp,
+                                            decodeSize = heroDecode,
                                             lettermarkLarge = true,
+                                            lettermarkFontSize = asp(64f, TextRole.Heading),
                                             subject = CollectionCoverSubject.MIX,
                                             dominantGenre = dominantGenre,
                                             contentDescription = "Mix cover. Long-press to edit.",
@@ -464,14 +442,47 @@ fun MixDetailScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "${state.tracks.size} tracks",
-                                color = coverScheme.onBgSecondary,
-                                fontSize = textLabelM(),
+                            // Bottom band only, so the square stays visible and the title stays readable.
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Transparent,
+                                            0.62f to Color.Transparent,
+                                            1.0f to Background.copy(alpha = 0.94f),
+                                        ),
+                                    ),
+                                ),
                             )
-                            // Parity with pre-sticky layout gap before Play/Shuffle.
-                            Spacer(Modifier.height(16.dp))
+                            DetailBackButton(onBack = leaveAndBack)
+                            Column(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = spacingXL(), vertical = spacingL()),
+                            ) {
+                                Text(
+                                    mixName,
+                                    color = Color.White,
+                                    fontSize = textDisplay(),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${state.tracks.size} tracks",
+                                    color = coverScheme.onBgSecondary,
+                                    fontSize = textLabelM(),
+                                    modifier = Modifier.padding(top = spacingXS()),
+                                )
+                            }
+                        }
+                    }
+                    if (updateAvailable) {
+                        item(key = "mix_detail_update", contentType = "mix_update") {
+                            MixUpdateBanner(
+                                onIgnore = { viewModel.ignorePendingUpdate() },
+                                onUpdate = { viewModel.adoptPendingUpdate() },
+                            )
                         }
                     }
 
@@ -533,7 +544,7 @@ fun MixDetailScreen(
                             onMore = { showTrackSheet = track },
                             onClick = { viewModel.playTrack(index) },
                             onLongClick = { showTrackSheet = track },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingM()),
                             leadingContent = when {
                                 isActive -> {
                                     {
@@ -564,7 +575,7 @@ fun MixDetailScreen(
                         )
                         HorizontalDivider(
                             color = Color.White.copy(alpha = 0.04f),
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = spacingXL()),
                         )
                     }
                 }
@@ -715,6 +726,34 @@ fun MixDetailScreen(
 
             // Loading spinner is rendered once above (empty/content branches).
         }
+    }
+}
+
+@Composable
+private fun MixUpdateBanner(onIgnore: () -> Unit, onUpdate: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacingL(), vertical = spacingS())
+            .clip(RoundedCornerShape(cornerM()))
+            .background(Color(0xFF1A2330))
+            .padding(horizontal = spacingM(), vertical = spacingS()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "New mix ready",
+            color = Color.White,
+            fontSize = textBodyM(),
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onIgnore,
+            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFAAAAAA)),
+        ) { Text("Ignore") }
+        TextButton(
+            onClick = onUpdate,
+            colors = ButtonDefaults.textButtonColors(contentColor = BrandTeal),
+        ) { Text("Update") }
     }
 }
 

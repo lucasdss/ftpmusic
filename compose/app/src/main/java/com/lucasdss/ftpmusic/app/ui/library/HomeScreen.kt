@@ -1032,14 +1032,14 @@ private fun GenreMixCard(
     }
 }
 
-/** Detail-screen 2×2 tile helper (Home LazyRow uses a single primary cover). */
+/** Detail-screen tile. [size] is the server decode edge; the hero is full-bleed. */
 @Composable
-internal fun GenreMixCoverImage(coverArtId: String, modifier: Modifier) {
+internal fun GenreMixCoverImage(coverArtId: String, modifier: Modifier, size: Int = 480) {
     val url = rememberPreferredCoverArt(
         coverArtId = coverArtId,
         artist = null,
         album = null,
-        size = 150,
+        size = size,
     )
     if (url != null) {
         CoverArtImage(

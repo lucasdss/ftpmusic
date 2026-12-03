@@ -13,6 +13,8 @@ class MixDetailStickyActionsTest {
     @Test
     fun `lazy header count is cover plus sticky actions`() {
         assertEquals(2, MIX_DETAIL_LAZY_HEADER_COUNT)
+        assertEquals(2, mixDetailLazyHeaderCount(updateAvailable = false))
+        assertEquals(3, mixDetailLazyHeaderCount(updateAvailable = true))
     }
 
     @Test
