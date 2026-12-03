@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             FtpmusicTheme(
                 typographyPrefs = settingsState.typographyPrefs,
                 listChromePrefs = settingsState.listChromePrefs,
+                playerChromePrefs = settingsState.playerChromePrefs,
             ) {
                 // Macrobenchmark / UiAutomator: testTag → resource-id (ADR-0107).
                 Box(

@@ -56,12 +56,14 @@ fun FtpmusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     typographyPrefs: TypographyPrefs = TypographyPrefs.DEFAULT,
     listChromePrefs: ListChromePrefs = ListChromePrefs.DEFAULT,
+    playerChromePrefs: PlayerChromePrefs = PlayerChromePrefs.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = DarkColorScheme // always dark per design spec
     CompositionLocalProvider(
         LocalTypographyPrefs provides typographyPrefs,
         LocalListChromePrefs provides listChromePrefs,
+        LocalPlayerChromePrefs provides playerChromePrefs,
     ) {
         val typography = ftpTypography()
         ProvideReduceMotion {

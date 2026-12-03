@@ -78,6 +78,9 @@
     <string name="player_cast_flatten_notice">Cast plays one timeline — Next in Queue and Next from merge in phone order.</string>
     <string name="player_sleep_timer">Sleep timer</string>
     <string name="player_sleep_timer_remaining">Sleep timer — %1$s</string>
+    <string name="player_sleep_timer_minutes">%1$d minutes</string>
+    <string name="player_sleep_timer_cancel">Cancel timer</string>
+    <string name="player_sleep_timer_close">Close</string>
     <string name="player_lyrics">Lyrics</string>
     <string name="player_lyrics_chip">LYRICS</string>
     <string name="player_synced_lyrics">Synced lyrics</string>

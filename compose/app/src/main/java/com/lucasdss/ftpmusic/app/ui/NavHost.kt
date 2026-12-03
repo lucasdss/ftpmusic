@@ -1365,7 +1365,6 @@ fun FtpmusicNavHost() {
                                 volume = playbackState.volume,
                                 repeatMode = playbackState.repeatMode,
                                 shuffleModeEnabled = playbackState.shuffleModeEnabled,
-                                playbackSpeed = playbackState.playbackSpeed,
                                 sleepTimerEndMs = playbackState.sleepTimerEndMs,
                                 isStarred = playbackState.isStarred,
                                 isDisliked = playbackState.isDisliked,
@@ -1586,7 +1585,7 @@ fun FtpmusicNavHost() {
                         if (showSleepTimerDialog) {
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { showSleepTimerDialog = false },
-                                title = { Text("Sleep timer") },
+                                title = { Text(stringResource(R.string.player_sleep_timer)) },
                                 text = {
                                     Column {
                                         listOf(15, 30, 45, 60, 90).forEach { minutes ->
@@ -1596,7 +1595,14 @@ fun FtpmusicNavHost() {
                                                     showSleepTimerDialog = false
                                                 },
                                                 modifier = Modifier.fillMaxWidth(),
-                                            ) { Text("$minutes minutes") }
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.player_sleep_timer_minutes,
+                                                        minutes,
+                                                    ),
+                                                )
+                                            }
                                         }
                                         if (playbackState.sleepTimerEndMs > 0L) {
                                             TextButton(
@@ -1605,12 +1611,19 @@ fun FtpmusicNavHost() {
                                                     showSleepTimerDialog = false
                                                 },
                                                 modifier = Modifier.fillMaxWidth(),
-                                            ) { Text("Cancel timer", color = Color(0xFFE84040)) }
+                                            ) {
+                                                Text(
+                                                    stringResource(R.string.player_sleep_timer_cancel),
+                                                    color = Color(0xFFE84040),
+                                                )
+                                            }
                                         }
                                     }
                                 },
                                 confirmButton = {
-                                    TextButton(onClick = { showSleepTimerDialog = false }) { Text("Close") }
+                                    TextButton(onClick = { showSleepTimerDialog = false }) {
+                                        Text(stringResource(R.string.player_sleep_timer_close))
+                                    }
                                 },
                             )
                         }

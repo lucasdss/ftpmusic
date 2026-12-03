@@ -11,7 +11,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.lucasdss.ftpmusic.app.playback.PlaybackState
 import com.lucasdss.ftpmusic.app.playback.UpcomingTrack
+import androidx.compose.runtime.CompositionLocalProvider
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
+import com.lucasdss.ftpmusic.app.ui.LocalPlayerChromePrefs
+import com.lucasdss.ftpmusic.app.ui.PlayerChromePrefs
+import com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle
 import com.lucasdss.ftpmusic.app.ui.SurfaceElevated
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +82,95 @@ class PlayerSurfacesUxTest {
         }
         composeRule.onNodeWithTag("sleep_timer_entry").assertIsDisplayed().performClick()
         assertTrue(opened)
+    }
+
+    @Test
+    fun `sleep timer entry hidden when chrome pref off`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPlayerChromePrefs provides PlayerChromePrefs(showSleepTimer = false),
+            ) {
+                PlayerBar(
+                    state = PlayerBarState(
+                        title = "Song",
+                        artist = "Artist",
+                        expanded = true,
+                        sleepTimerEndMs = System.currentTimeMillis() + 60_000L,
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithTag("sleep_timer_entry").assertDoesNotExist()
+    }
+
+    @Test
+    fun `lyrics and reactions hidden when chrome prefs off`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPlayerChromePrefs provides PlayerChromePrefs(
+                    showLyricsChip = false,
+                    showReactionsAndRating = false,
+                ),
+            ) {
+                PlayerBar(
+                    state = PlayerBarState(
+                        title = "Song",
+                        artist = "Artist",
+                        expanded = true,
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithText("LYRICS").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Like").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Dislike").assertDoesNotExist()
+    }
+
+    @Test
+    fun `gradient seek style shows gradient tag without waveform bars`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPlayerChromePrefs provides PlayerChromePrefs(
+                    seekStyle = PlayerSeekStyle.GradientLinear,
+                ),
+            ) {
+                PlayerBar(
+                    state = PlayerBarState(
+                        title = "Song",
+                        artist = "Artist",
+                        expanded = true,
+                        waveformBars = emptyList(),
+                    ),
+                    position = 30_000L,
+                    duration = 120_000L,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player_seek_gradient").assertExists()
+        composeRule.onNodeWithTag("player_seek_waveform").assertDoesNotExist()
+    }
+
+    @Test
+    fun `waveform style with empty peaks falls back to gradient tag`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPlayerChromePrefs provides PlayerChromePrefs(
+                    seekStyle = PlayerSeekStyle.Waveform,
+                ),
+            ) {
+                PlayerBar(
+                    state = PlayerBarState(
+                        title = "Song",
+                        artist = "Artist",
+                        expanded = true,
+                        waveformBars = emptyList(),
+                    ),
+                    position = 10_000L,
+                    duration = 100_000L,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player_seek_gradient").assertExists()
     }
 
     @Test

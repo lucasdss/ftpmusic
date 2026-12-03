@@ -660,6 +660,60 @@ class SettingsViewModelTest {
         assertFalse(vm.state.value.listChromePrefs.autoCenterNowPlaying)
     }
 
+    // ── ADR-0183: Player chrome prefs ───────────────────────────────────
+
+    @Test
+    fun `player chrome prefs default on with waveform`() {
+        val prefs = viewModel.state.value.playerChromePrefs
+        assertEquals(com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle.Waveform, prefs.seekStyle)
+        assertTrue(prefs.showSleepTimer)
+        assertTrue(prefs.showLyricsChip)
+        assertTrue(prefs.showReactionsAndRating)
+    }
+
+    @Test
+    fun `setPlayerSeekStyle persists key`() {
+        viewModel.setPlayerSeekStyle(com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle.AppleCapsule)
+        assertEquals(
+            com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle.AppleCapsule,
+            viewModel.state.value.playerChromePrefs.seekStyle,
+        )
+        verify { storage.put(SecureStorage.KEY_PLAYER_SEEK_STYLE, "apple_capsule") }
+    }
+
+    @Test
+    fun `setShowSleepTimer persists to storage`() {
+        viewModel.setShowSleepTimer(false)
+        assertFalse(viewModel.state.value.playerChromePrefs.showSleepTimer)
+        verify { storage.put(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER, "false") }
+    }
+
+    @Test
+    fun `setShowLyricsChip and reactions persist`() {
+        viewModel.setShowLyricsChip(false)
+        viewModel.setShowReactionsAndRating(false)
+        assertFalse(viewModel.state.value.playerChromePrefs.showLyricsChip)
+        assertFalse(viewModel.state.value.playerChromePrefs.showReactionsAndRating)
+        verify { storage.put(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP, "false") }
+        verify { storage.put(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING, "false") }
+    }
+
+    @Test
+    fun `stored player chrome prefs restored on init`() {
+        every { storage.get(SecureStorage.KEY_PLAYER_SEEK_STYLE) } returns "capsule_thin"
+        every { storage.get(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER) } returns "false"
+        every { storage.get(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP) } returns "false"
+        every { storage.get(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING) } returns "false"
+        val vm = createViewModel()
+        assertEquals(
+            com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle.CapsuleThin,
+            vm.state.value.playerChromePrefs.seekStyle,
+        )
+        assertFalse(vm.state.value.playerChromePrefs.showSleepTimer)
+        assertFalse(vm.state.value.playerChromePrefs.showLyricsChip)
+        assertFalse(vm.state.value.playerChromePrefs.showReactionsAndRating)
+    }
+
     // ── ADR-0099: Typography preferences ────────────────────────────────
 
     @Test

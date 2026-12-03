@@ -34,6 +34,8 @@ import com.lucasdss.ftpmusic.app.playback.OverwriteBehavior
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.ui.CaptionFontPreset
 import com.lucasdss.ftpmusic.app.ui.ListChromePrefs
+import com.lucasdss.ftpmusic.app.ui.PlayerChromePrefs
+import com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle
 import com.lucasdss.ftpmusic.app.ui.PrimaryWeightBias
 import com.lucasdss.ftpmusic.app.ui.TypographyPrefs
 import com.lucasdss.ftpmusic.app.ui.UiDensityPreset
@@ -129,6 +131,8 @@ data class SettingsUiState(
     val typographyPrefs: TypographyPrefs = TypographyPrefs.DEFAULT,
     // ADR-0104: Track list chrome (reactions + duration); defaults ON
     val listChromePrefs: ListChromePrefs = ListChromePrefs.DEFAULT,
+    // ADR-0183: Now Playing chrome + seek style; defaults ON / Waveform
+    val playerChromePrefs: PlayerChromePrefs = PlayerChromePrefs.DEFAULT,
     // Last.fm API key (masked in UI when non-blank after save)
     val lastFmApiKey: String = "",
     val lastFmKeySaved: Boolean = false,
@@ -244,6 +248,7 @@ class SettingsViewModel @Inject constructor(
             storage.get(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED)?.toBooleanStrictOrNull() ?: true
         val savedTypographyPrefs = loadTypographyPrefs()
         val savedListChromePrefs = loadListChromePrefs()
+        val savedPlayerChromePrefs = loadPlayerChromePrefs()
         // ADR-0105: cellular media + sync Wi-Fi-only (holder already initialized at app start).
         val savedCellularPolicy = networkPolicyHolder.cellularMediaPolicy.value
         val savedSyncWifiOnly = networkPolicyHolder.librarySyncWifiOnly.value
@@ -291,6 +296,7 @@ class SettingsViewModel @Inject constructor(
             playerHapticsEnabled = savedPlayerHaptics,
             typographyPrefs = savedTypographyPrefs,
             listChromePrefs = savedListChromePrefs,
+            playerChromePrefs = savedPlayerChromePrefs,
             castDeviceName = com.lucasdss.ftpmusic.app.playback.PlayerHolder.castDeviceName,
             lastFmApiKey = storage.get(SecureStorage.KEY_LASTFM_API_KEY).orEmpty(),
             lastFmKeySaved = !storage.get(SecureStorage.KEY_LASTFM_API_KEY).isNullOrBlank(),
@@ -576,6 +582,45 @@ class SettingsViewModel @Inject constructor(
         storage.put(SecureStorage.KEY_LIST_AUTO_CENTER_NOW_PLAYING, enabled.toString())
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(autoCenterNowPlaying = enabled),
+        )
+    }
+
+    private fun loadPlayerChromePrefs(): PlayerChromePrefs = PlayerChromePrefs(
+        seekStyle = PlayerSeekStyle.fromKey(storage.get(SecureStorage.KEY_PLAYER_SEEK_STYLE)),
+        showSleepTimer =
+            storage.get(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER)?.toBooleanStrictOrNull() ?: true,
+        showLyricsChip =
+            storage.get(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP)?.toBooleanStrictOrNull() ?: true,
+        showReactionsAndRating =
+            storage.get(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING)?.toBooleanStrictOrNull()
+                ?: true,
+    )
+
+    fun setPlayerSeekStyle(style: PlayerSeekStyle) {
+        storage.put(SecureStorage.KEY_PLAYER_SEEK_STYLE, style.key)
+        _state.value = _state.value.copy(
+            playerChromePrefs = _state.value.playerChromePrefs.copy(seekStyle = style),
+        )
+    }
+
+    fun setShowSleepTimer(enabled: Boolean) {
+        storage.put(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER, enabled.toString())
+        _state.value = _state.value.copy(
+            playerChromePrefs = _state.value.playerChromePrefs.copy(showSleepTimer = enabled),
+        )
+    }
+
+    fun setShowLyricsChip(enabled: Boolean) {
+        storage.put(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP, enabled.toString())
+        _state.value = _state.value.copy(
+            playerChromePrefs = _state.value.playerChromePrefs.copy(showLyricsChip = enabled),
+        )
+    }
+
+    fun setShowReactionsAndRating(enabled: Boolean) {
+        storage.put(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING, enabled.toString())
+        _state.value = _state.value.copy(
+            playerChromePrefs = _state.value.playerChromePrefs.copy(showReactionsAndRating = enabled),
         )
     }
 

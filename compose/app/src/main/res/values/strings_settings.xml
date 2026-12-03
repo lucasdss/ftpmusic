@@ -91,6 +91,24 @@
     <string name="settings_page_storage">Storage</string>
     <string name="settings_page_network">Network &amp; data</string>
     <string name="settings_page_appearance">Appearance</string>
+    <!-- ADR-0183: Now Playing chrome + seek style -->
+    <string name="settings_player_chrome_title">Now Playing chrome</string>
+    <string name="settings_player_chrome_sleep">Sleep timer</string>
+    <string name="settings_player_chrome_sleep_sub">Timer entry on Now Playing and queue; turning off cancels an active timer</string>
+    <string name="settings_player_chrome_lyrics">Lyrics chip</string>
+    <string name="settings_player_chrome_lyrics_sub">Show the lyrics shortcut on the Now Playing title row</string>
+    <string name="settings_player_chrome_reactions">Likes, dislikes, and rating</string>
+    <string name="settings_player_chrome_reactions_sub">Hide thumbs and stars on Now Playing; playlist and share stay</string>
+    <string name="settings_player_seek_style_title">Position bar style</string>
+    <string name="settings_player_seek_style_sub">Now Playing scrubber look. Mini player mirrors thickness only (no seek).</string>
+    <string name="settings_player_seek_waveform">Waveform</string>
+    <string name="settings_player_seek_waveform_sub">Amplitude bars when peaks are ready; otherwise gradient</string>
+    <string name="settings_player_seek_gradient">Gradient linear</string>
+    <string name="settings_player_seek_gradient_sub">Teal-to-purple track with a scrub knob</string>
+    <string name="settings_player_seek_capsule">Capsule thin</string>
+    <string name="settings_player_seek_capsule_sub">Slim rounded brand fill without a knob</string>
+    <string name="settings_player_seek_apple">Apple capsule</string>
+    <string name="settings_player_seek_apple_sub">Taller soft track with solid fill, no knob</string>
     <string name="settings_page_notifications">Notifications</string>
     <string name="settings_page_home">Home sections</string>
     <string name="settings_page_lastfm">Last.fm</string>

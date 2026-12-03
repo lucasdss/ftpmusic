@@ -439,30 +439,16 @@ private fun PlayerMiniBar(
                 .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(cornerL()))
                 .clickable { onClick() },
         ) {
-            // Progress bar at TOP of mini player (Item 6)
+            // Progress strip at TOP of mini player (display-only; style from prefs).
             if (duration > 0) {
-                val rawMiniProgress = (position.toFloat() / duration).coerceIn(0f, 1f)
-                val miniProgress by animateFloatAsState(
-                    rawMiniProgress,
-                    tween(200, easing = LinearEasing),
-                    label = "miniFrac",
+                val chrome = LocalPlayerChromePrefs.current
+                val accent = colors.vibrant ?: BrandTeal
+                MiniProgressStrip(
+                    style = chrome.seekStyle,
+                    fraction = (position.toFloat() / duration).coerceIn(0f, 1f),
+                    accent = accent,
+                    modifier = Modifier.align(Alignment.TopCenter),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
-                ) {
-                    if (miniProgress > 0f) {
-                        Box(
-                            Modifier.weight(miniProgress).fillMaxHeight()
-                                .background(Brush.horizontalGradient(listOf(BrandTeal, BrandPurple))),
-                        )
-                    }
-                    if (miniProgress < 1f) {
-                        Box(
-                            Modifier.weight((1f - miniProgress).coerceAtLeast(0.001f)).fillMaxHeight()
-                                .background(Color.White.copy(alpha = 0.08f)),
-                        )
-                    }
-                }
             }
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = spacingS()),
@@ -602,7 +588,7 @@ private fun PlayerMiniBar(
                                 ) {
                                     Text(
                                         if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
-                                        fontSize = 9.sp,
+                                        fontSize = textMicro(),
                                     )
                                 }
                             },
@@ -864,8 +850,9 @@ private fun PlayerFullHeader(
                 }
             }
         }
+        val playerChrome = LocalPlayerChromePrefs.current
         // Sleep timer countdown strip (teal, mirrors the cast banner).
-        if (sleepTimerEndMs > 0L) {
+        if (playerChrome.showSleepTimer && sleepTimerEndMs > 0L) {
             val remainingSec by produceSleepCountdown(sleepTimerEndMs)
             if (remainingSec > 0L) {
                 Row(
@@ -960,19 +947,21 @@ private fun PlayerFullHeader(
                     }
                 }
             }
-            Box(
-                Modifier.size(adp(48f))
-                    .clip(CircleShape)
-                    .clickable { onSleepTimer() }
-                    .testTag("sleep_timer_entry"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Timer,
-                    stringResource(R.string.player_sleep_timer),
-                    tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.size(iconSmall()),
-                )
+            if (playerChrome.showSleepTimer) {
+                Box(
+                    Modifier.size(adp(48f))
+                        .clip(CircleShape)
+                        .clickable { onSleepTimer() }
+                        .testTag("sleep_timer_entry"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Timer,
+                        stringResource(R.string.player_sleep_timer),
+                        tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(iconSmall()),
+                    )
+                }
             }
             if (partyAvailable || partyActive || partyStarting) {
                 Box(
@@ -1099,6 +1088,7 @@ private fun ColumnScope.PlayerMainBody(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    val playerChrome = LocalPlayerChromePrefs.current
                     Row(Modifier.padding(top = spacingXS()), verticalAlignment = Alignment.CenterVertically) {
                         FittingText(
                             text = artist ?: "",
@@ -1108,59 +1098,63 @@ private fun ColumnScope.PlayerMainBody(
                             modifier = Modifier.weight(1f),
                             fillMaxWidth = false,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = BrandTeal.copy(alpha = 0.1f),
-                            border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.25f)),
-                            modifier = Modifier.padding(start = spacingXS()).clickable { onShowLyrics() },
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = spacingS(), vertical = adp(2f)),
-                                verticalAlignment = Alignment.CenterVertically,
+                        if (playerChrome.showLyricsChip) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BrandTeal.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.25f)),
+                                modifier = Modifier.padding(start = spacingXS()).clickable { onShowLyrics() },
                             ) {
-                                Icon(
-                                    Icons.Filled.Mic,
-                                    null,
-                                    tint = BrandTeal,
-                                    modifier = Modifier.size(adp(10f)),
-                                )
-                                Spacer(Modifier.width(adp(3f)))
-                                Text(
-                                    stringResource(R.string.player_lyrics_chip),
-                                    color = BrandTeal,
-                                    fontSize = textMicro(),
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(
+                                    Modifier.padding(horizontal = spacingS(), vertical = adp(2f)),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Mic,
+                                        null,
+                                        tint = BrandTeal,
+                                        modifier = Modifier.size(adp(10f)),
+                                    )
+                                    Spacer(Modifier.width(adp(3f)))
+                                    Text(
+                                        stringResource(R.string.player_lyrics_chip),
+                                        color = BrandTeal,
+                                        fontSize = textMicro(),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
-                        ReactionCircle(
-                            active = isStarred,
-                            activeColor = BrandTeal,
-                            icon = { tint ->
-                                Icon(
-                                    Icons.Filled.ThumbUp,
-                                    if (isStarred) "Unlike" else "Like",
-                                    tint = tint,
-                                    modifier = Modifier.size(reactionGlyphSize()),
-                                )
-                            },
-                            onClick = onToggleLike,
-                            modifier = Modifier.padding(start = spacingXS()),
-                        )
-                        ReactionCircle(
-                            active = isDisliked,
-                            activeColor = Color(0xFFE84040),
-                            icon = { tint ->
-                                Icon(
-                                    Icons.Filled.ThumbDown,
-                                    if (isDisliked) "Remove dislike" else "Dislike",
-                                    tint = tint,
-                                    modifier = Modifier.size(reactionGlyphSize()),
-                                )
-                            },
-                            onClick = onToggleDislike,
-                            modifier = Modifier.padding(start = spacingXS()),
-                        )
+                        if (playerChrome.showReactionsAndRating) {
+                            ReactionCircle(
+                                active = isStarred,
+                                activeColor = BrandTeal,
+                                icon = { tint ->
+                                    Icon(
+                                        Icons.Filled.ThumbUp,
+                                        if (isStarred) "Unlike" else "Like",
+                                        tint = tint,
+                                        modifier = Modifier.size(reactionGlyphSize()),
+                                    )
+                                },
+                                onClick = onToggleLike,
+                                modifier = Modifier.padding(start = spacingXS()),
+                            )
+                            ReactionCircle(
+                                active = isDisliked,
+                                activeColor = Color(0xFFE84040),
+                                icon = { tint ->
+                                    Icon(
+                                        Icons.Filled.ThumbDown,
+                                        if (isDisliked) "Remove dislike" else "Dislike",
+                                        tint = tint,
+                                        modifier = Modifier.size(reactionGlyphSize()),
+                                    )
+                                },
+                                onClick = onToggleDislike,
+                                modifier = Modifier.padding(start = spacingXS()),
+                            )
+                        }
                         Icon(
                             Icons.Default.PlaylistAdd,
                             contentDescription = "Save to playlist",
@@ -1184,131 +1178,35 @@ private fun ColumnScope.PlayerMainBody(
                                 .testTag("player_share_track"),
                         )
                     }
-                    // Interactive 0-5 star rating
-                    InteractiveStarRating(
-                        rating = trackRating,
-                        onRate = onRate,
-                        modifier = Modifier.padding(top = spacingS()),
-                    )
+                    if (playerChrome.showReactionsAndRating) {
+                        InteractiveStarRating(
+                            rating = trackRating,
+                            onRate = onRate,
+                            modifier = Modifier.padding(top = spacingS()),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(adp(16f)))
 
             // Seek bar: only for tracks with known duration (skip live/radio)
             if (duration > 0) {
-                // Waveform scrubber (if bars available) or fallback progress bar
-                if (waveformBars.isNotEmpty() && duration > 0) {
-                    val rawFraction = (position.toFloat() / duration).coerceIn(0f, 1f)
-                    // Fraction animation lives inside WaveformScrubber so the whole
-                    // PlayerBar body doesn't recompose at animation frame rate.
-                    val accent = com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
-                        colors.vibrant,
-                        colors.coverScheme.bgTop,
-                    )
-                    WaveformScrubber(
-                        bars = waveformBars,
-                        fraction = rawFraction,
-                        position = position,
-                        duration = duration,
-                        onSeek = onSeek,
-                        modifier = Modifier.padding(horizontal = spacing2XL()),
-                        playedStart = accent,
-                        playedEnd = BrandPurple,
-                        hapticsEnabled = playerHapticsEnabled,
-                    )
-                } else {
-                    var isDragging by remember { mutableStateOf(false) }
-                    var dragFraction by remember { mutableFloatStateOf(0f) }
-                    val rawFraction = if (isDragging) {
-                        dragFraction
-                    } else if (duration > 0) {
-                        position.toFloat() / duration
-                    } else {
-                        0f
-                    }
-                    val displayFraction by animateFloatAsState(
-                        rawFraction,
-                        tween(200, easing = LinearEasing),
-                        label = "barFrac",
-                    )
-                    Column(Modifier.padding(horizontal = spacing2XL())) {
-                        Box(
-                            Modifier.fillMaxWidth().height(adp(24f))
-                                .pointerInput(Unit) {
-                                    detectTapGestures { offset ->
-                                        if (duration > 0) {
-                                            val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                                            onSeek(frac)
-                                        }
-                                    }
-                                }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            if (duration > 0) {
-                                                isDragging = true
-                                                dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            if (isDragging && duration > 0) onSeek(dragFraction)
-                                            isDragging = false
-                                        },
-                                        onDragCancel = { isDragging = false },
-                                        onHorizontalDrag = { _, dragAmount ->
-                                            if (duration > 0 && isDragging) {
-                                                val delta = dragAmount / size.width
-                                                dragFraction = (dragFraction + delta).coerceIn(0f, 1f)
-                                            }
-                                        },
-                                    )
-                                },
-                        )
-                        val trackColor = Color.White.copy(alpha = 0.15f)
-                        val gradientBrush = Brush.horizontalGradient(listOf(BrandTeal, BrandPurple))
-                        Box(Modifier.fillMaxWidth().height(adp(16f))) {
-                            Box(
-                                Modifier.fillMaxWidth().height(
-                                    4.dp,
-                                ).align(Alignment.Center).clip(RoundedCornerShape(adp(2f))).background(trackColor),
-                            )
-                            val clampedFraction = displayFraction.coerceIn(0.001f, 0.999f)
-                            Row(Modifier.fillMaxWidth().height(4.dp).align(Alignment.Center)) {
-                                Box(
-                                    Modifier.weight(
-                                        clampedFraction,
-                                    ).fillMaxHeight().clip(RoundedCornerShape(adp(2f))).background(gradientBrush),
-                                )
-                                Box(Modifier.weight(1f - clampedFraction).fillMaxHeight())
-                            }
-                            BoxWithConstraints(Modifier.fillMaxSize()) {
-                                val knobX = (maxWidth - 14.dp) * displayFraction.coerceIn(0f, 1f)
-                                Box(
-                                    Modifier
-                                        .offset(x = knobX, y = 1.dp)
-                                        .size(knobSize())
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(spacingXS()))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                formatPlayerBarTime(position),
-                                color = NavUnselected,
-                                fontSize = textBodyM(),
-                                fontFamily = interFontFamily(),
-                            )
-                            Text(
-                                "-${formatPlayerBarTime((duration - position).coerceAtLeast(0))}",
-                                color = NavUnselected,
-                                fontSize = textBodyM(),
-                                fontFamily = interFontFamily(),
-                            )
-                        }
-                    }
-                }
+                val seekStyle = LocalPlayerChromePrefs.current.seekStyle
+                val accent = com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
+                    colors.vibrant,
+                    colors.coverScheme.bgTop,
+                )
+                PlayerSeekBar(
+                    style = seekStyle,
+                    waveformBars = waveformBars,
+                    position = position,
+                    duration = duration,
+                    onSeek = onSeek,
+                    modifier = Modifier.padding(horizontal = spacing2XL()),
+                    accent = accent,
+                    playedEnd = BrandPurple,
+                    hapticsEnabled = playerHapticsEnabled,
+                )
             }
             Spacer(Modifier.height(spacingM()))
             // Transport controls
@@ -1755,8 +1653,9 @@ private fun BoxScope.PlayerQueuePanel(
 
                     // Sleep / repeat strip (ADR-0076) — mirrors NP header; hide in selection.
                     if (!selectionMode) {
+                        val showSleep = LocalPlayerChromePrefs.current.showSleepTimer
                         val remainingSec by produceSleepCountdown(sleepTimerEndMs)
-                        val sleepActive = sleepTimerEndMs > 0L && remainingSec > 0L
+                        val sleepActive = showSleep && sleepTimerEndMs > 0L && remainingSec > 0L
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -1764,29 +1663,31 @@ private fun BoxScope.PlayerQueuePanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacingS()),
                         ) {
-                            Row(
-                                Modifier
-                                    .heightIn(min = adp(48f))
-                                    .clip(RoundedCornerShape(cornerM()))
-                                    .clickable(onClick = onSleepTimer)
-                                    .padding(horizontal = spacingS())
-                                    .testTag("queue_sheet_sleep"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Default.Timer,
-                                    stringResource(R.string.player_sleep_timer),
-                                    tint = if (sleepActive) BrandTeal else NavUnselected,
-                                    modifier = Modifier.size(adp(22f)),
-                                )
-                                if (sleepActive) {
-                                    Spacer(Modifier.width(spacingXS()))
-                                    Text(
-                                        formatPlayerBarTime(remainingSec * 1000),
-                                        color = BrandTeal,
-                                        fontSize = textLabelS(),
-                                        fontFamily = interFontFamily(),
+                            if (showSleep) {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = adp(48f))
+                                        .clip(RoundedCornerShape(cornerM()))
+                                        .clickable(onClick = onSleepTimer)
+                                        .padding(horizontal = spacingS())
+                                        .testTag("queue_sheet_sleep"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Timer,
+                                        stringResource(R.string.player_sleep_timer),
+                                        tint = if (sleepActive) BrandTeal else NavUnselected,
+                                        modifier = Modifier.size(adp(22f)),
                                     )
+                                    if (sleepActive) {
+                                        Spacer(Modifier.width(spacingXS()))
+                                        Text(
+                                            formatPlayerBarTime(remainingSec * 1000),
+                                            color = BrandTeal,
+                                            fontSize = textLabelS(),
+                                            fontFamily = interFontFamily(),
+                                        )
+                                    }
                                 }
                             }
                             val repeatIcon = if (repeatMode ==
@@ -2800,7 +2701,6 @@ data class PlayerBarState(
     val volume: Float = 1.0f,
     val repeatMode: Int = 0,
     val shuffleModeEnabled: Boolean = false,
-    val playbackSpeed: Float = 1.0f,
     val sleepTimerEndMs: Long = 0L,
     val isStarred: Boolean = false,
     /** v41: local thumbs-down. Mutually exclusive with isStarred (like). */

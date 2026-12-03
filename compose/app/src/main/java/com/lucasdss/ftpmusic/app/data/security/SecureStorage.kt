@@ -252,6 +252,12 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         /** Appearance: player scrub / transport haptics (default ON). */
         const val KEY_PLAYER_HAPTICS_ENABLED = "player_haptics_enabled"
 
+        // ADR-0183: Settings → Appearance — Now Playing chrome + seek style
+        const val KEY_PLAYER_SEEK_STYLE = "player_seek_style"
+        const val KEY_PLAYER_SHOW_SLEEP_TIMER = "player_show_sleep_timer"
+        const val KEY_PLAYER_SHOW_LYRICS_CHIP = "player_show_lyrics_chip"
+        const val KEY_PLAYER_SHOW_REACTIONS_RATING = "player_show_reactions_rating"
+
         /** ADR-0158: phone alert when Android Auto first connects (default ON). */
         const val KEY_AA_CONNECT_ALERT_ENABLED = "aa_connect_alert_enabled"
         /** Comma-separated Auto controller package fingerprints already notified. */

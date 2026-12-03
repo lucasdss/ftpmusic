@@ -1,124 +1,37 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort
-import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
-import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
-import com.lucasdss.ftpmusic.app.ui.adp
-import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
-import com.lucasdss.ftpmusic.app.ui.components.MetricRow
+import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
+import com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle
 import com.lucasdss.ftpmusic.app.ui.components.OverwriteBehaviorOption
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
 import com.lucasdss.ftpmusic.app.ui.components.SectionLabel
-import com.lucasdss.ftpmusic.app.ui.components.SectionRow
 import com.lucasdss.ftpmusic.app.ui.components.SectionToggleRow
-import com.lucasdss.ftpmusic.app.ui.components.SegmentedChip
-import com.lucasdss.ftpmusic.app.ui.components.SegmentedChipRow
 import com.lucasdss.ftpmusic.app.ui.components.SettingsPageScaffold
-import com.lucasdss.ftpmusic.app.ui.components.SystemStatusRow
-import com.lucasdss.ftpmusic.app.ui.components.UpdateCheckRow
-import com.lucasdss.ftpmusic.app.ui.components.formatBytes
-import com.lucasdss.ftpmusic.app.ui.components.formatDurationMs
-import com.lucasdss.ftpmusic.app.ui.components.openPlayStoreListing
-import com.lucasdss.ftpmusic.app.ui.components.settingsTextFieldColors
-import com.lucasdss.ftpmusic.app.ui.components.timeAgo
-import com.lucasdss.ftpmusic.app.ui.cornerL
-import com.lucasdss.ftpmusic.app.ui.cornerS
-import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
-import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.spacingXL
-import com.lucasdss.ftpmusic.app.ui.spacingXS
-import com.lucasdss.ftpmusic.app.ui.textBodyM
-import com.lucasdss.ftpmusic.app.ui.textHeadingL
-import com.lucasdss.ftpmusic.app.ui.textHeadingM
-import com.lucasdss.ftpmusic.app.ui.textHeadingS
-import com.lucasdss.ftpmusic.app.ui.textLabelL
-import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textLabelS
 
 @Composable
@@ -126,6 +39,9 @@ fun AppearanceSettingsScreen(
     onBack: () -> Unit = {},
     scrollToAnchor: String? = null,
     viewModel: SettingsViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    ),
+    playbackViewModel: PlaybackViewModel = hiltViewModel(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
     ),
 ) {
@@ -209,6 +125,82 @@ fun AppearanceSettingsScreen(
                         if (index < packs.lastIndex) SectionDivider()
                     }
                 }
+            }
+
+            Spacer(Modifier.height(spacingXL()))
+
+            SectionLabel(stringResource(R.string.settings_player_chrome_title))
+            SectionCard {
+                SectionToggleRow(
+                    label = stringResource(R.string.settings_player_chrome_sleep),
+                    subtitle = stringResource(R.string.settings_player_chrome_sleep_sub),
+                    checked = state.playerChromePrefs.showSleepTimer,
+                    onToggle = { enabled ->
+                        if (!enabled) playbackViewModel.cancelSleepTimer()
+                        viewModel.setShowSleepTimer(enabled)
+                    },
+                    testTagId = "settings_player_show_sleep",
+                )
+                SectionDivider()
+                SectionToggleRow(
+                    label = stringResource(R.string.settings_player_chrome_lyrics),
+                    subtitle = stringResource(R.string.settings_player_chrome_lyrics_sub),
+                    checked = state.playerChromePrefs.showLyricsChip,
+                    onToggle = { viewModel.setShowLyricsChip(it) },
+                    testTagId = "settings_player_show_lyrics",
+                )
+                SectionDivider()
+                SectionToggleRow(
+                    label = stringResource(R.string.settings_player_chrome_reactions),
+                    subtitle = stringResource(R.string.settings_player_chrome_reactions_sub),
+                    checked = state.playerChromePrefs.showReactionsAndRating,
+                    onToggle = { viewModel.setShowReactionsAndRating(it) },
+                    testTagId = "settings_player_show_reactions",
+                )
+            }
+
+            Spacer(Modifier.height(spacingXL()))
+
+            SectionLabel(stringResource(R.string.settings_player_seek_style_title))
+            SectionCard {
+                Text(
+                    stringResource(R.string.settings_player_seek_style_sub),
+                    color = Color(0xFF888888),
+                    fontSize = textLabelS(),
+                    modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
+                )
+                val seekStyle = state.playerChromePrefs.seekStyle
+                PlayerSeekStyleOption(
+                    style = PlayerSeekStyle.Waveform,
+                    label = stringResource(R.string.settings_player_seek_waveform),
+                    subtitle = stringResource(R.string.settings_player_seek_waveform_sub),
+                    selected = seekStyle == PlayerSeekStyle.Waveform,
+                    onClick = { viewModel.setPlayerSeekStyle(PlayerSeekStyle.Waveform) },
+                )
+                SectionDivider()
+                PlayerSeekStyleOption(
+                    style = PlayerSeekStyle.GradientLinear,
+                    label = stringResource(R.string.settings_player_seek_gradient),
+                    subtitle = stringResource(R.string.settings_player_seek_gradient_sub),
+                    selected = seekStyle == PlayerSeekStyle.GradientLinear,
+                    onClick = { viewModel.setPlayerSeekStyle(PlayerSeekStyle.GradientLinear) },
+                )
+                SectionDivider()
+                PlayerSeekStyleOption(
+                    style = PlayerSeekStyle.CapsuleThin,
+                    label = stringResource(R.string.settings_player_seek_capsule),
+                    subtitle = stringResource(R.string.settings_player_seek_capsule_sub),
+                    selected = seekStyle == PlayerSeekStyle.CapsuleThin,
+                    onClick = { viewModel.setPlayerSeekStyle(PlayerSeekStyle.CapsuleThin) },
+                )
+                SectionDivider()
+                PlayerSeekStyleOption(
+                    style = PlayerSeekStyle.AppleCapsule,
+                    label = stringResource(R.string.settings_player_seek_apple),
+                    subtitle = stringResource(R.string.settings_player_seek_apple_sub),
+                    selected = seekStyle == PlayerSeekStyle.AppleCapsule,
+                    onClick = { viewModel.setPlayerSeekStyle(PlayerSeekStyle.AppleCapsule) },
+                )
             }
 
             Spacer(Modifier.height(spacingXL()))
@@ -311,6 +303,25 @@ private fun CoverStylePackOption(
     onClick: () -> Unit,
 ) {
     Box(Modifier.testTag("settings_cover_pack_$packId")) {
+        OverwriteBehaviorOption(
+            label = label,
+            subtitle = subtitle,
+            selected = selected,
+            onClick = onClick,
+        )
+    }
+}
+
+/** Exclusive seek-style radio (ADR-0183). */
+@Composable
+private fun PlayerSeekStyleOption(
+    style: PlayerSeekStyle,
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.testTag("settings_player_seek_${style.key}")) {
         OverwriteBehaviorOption(
             label = label,
             subtitle = subtitle,
