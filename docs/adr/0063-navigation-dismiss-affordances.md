@@ -22,33 +22,36 @@ so Back while a sheet was open popped Now Playing instead of closing the sheet.
 ## Decision
 
 1. **Taxonomy (locked):**
-   - **PUSH_WITH_BACK** — `DetailBackButton` (ChevronLeft) + system Back → `popBackStack`.
-   - **PLAYER_SWIPE_MINIMIZE** — swipe-down **and** ↓ chevron → same `onBack` → pop
-     `nowplaying` → mini bar. Chrome always visible; gesture is acceleration.
+   - **PUSH_WITH_BACK** — `DetailBackButton` (ChevronLeft, TalkBack “Back”) + system
+     Back → `popBackStack`.
+   - **PLAYER_SWIPE_MINIMIZE** — swipe-down **and** ↓ chevron (TalkBack “Minimize”) →
+     same `onBack` → pop `nowplaying` → mini bar. Chrome always visible.
    - **SHEET** — in-player Queue / Lyrics and M3 action sheets: swipe/handle/scrim
-     **and** chrome share one `onDismiss`; not nav destinations. Physics may differ
-     (custom fraction sheet vs M3); semantics must match.
+     **and** chrome share one `onDismiss`; not nav destinations.
    - **TAB** — no back chrome.
-2. **Nested system back (player):** Lyrics → Queue → NP pop. Each layer’s
-   `BackHandler` closes only that layer; bare NP uses default Nav pop.
-3. **Settings chrome:** treat as PUSH_WITH_BACK. Hide `AppHeader` on `settings`
-   (`HEADER_HIDDEN_EXACT`). Title row = `DetailBackButton` + "Settings".
-   Entry still `navigateToSettings()` / ADR-0056 stack policy.
-4. **Shared dismiss contract:** player vertical drag and ↓ chrome call the same
-   lambda (`PlayerDragDismissBox` / sheet helpers). Gesture ≡ chrome within a class.
-5. **Non-goals:**
+2. **Nested system back (player):** Lyrics → Queue selection → Queue sheet → NP pop.
+   Party history detail → list before sheet dismiss. Share / Cast / Party M3 sheets
+   use framework dismiss (also gate NP drag while Share is open).
+3. **Settings chrome:** PUSH_WITH_BACK. Hide `AppHeader` on `settings`.
+4. **Shared dismiss contract:** `PlayerDragDismissBox` / sheet helpers; gesture ≡ chrome.
+   Axis-lock after touch slop so album-art horizontal skip and NP vertical minimize
+   do not fight.
+5. **SHEET physics (documented split):**
+   - Queue custom sheet: close when open fraction &lt; 0.5.
+   - Lyrics handle: close past 48dp vertical drag (same threshold as NP).
+   - M3 sheets: Material defaults (`skipPartiallyExpanded` where full-height).
+6. **Motion:** `LocalReduceMotion` gates NP spring-back, Queue open/close snaps,
+   Lyrics enter/exit slide.
+7. **Predictive Back:** `MainActivity` sets `android:enableOnBackInvokedCallback="true"`.
+8. **Non-goals:**
    - Do not replace player ↓ with ChevronLeft.
-   - Do not add swipe-dismiss on album/artist/playlist/mix (`PUSH_WITH_BACK`).
-   - Do **not** ship a user preference for “gestures / arrows / both” — always
-     both where the class supports gestures; chrome + system back on push details.
-   - Motion intensity stays on `LocalReduceMotion` only.
+   - Do not add swipe-dismiss on album/artist/playlist/mix.
+   - Do **not** ship a user preference for “gestures / arrows / both”.
+   - Queue ↔ Lyrics are mutually exclusive (opening one closes the other).
 
 ## Consequences
 
-- Dual dismiss documented as intentional, market-aligned (consistency by class).
-- Settings visually matches Profile; no stacked logo+gear+back.
-- Gear remains entry from primary-tab AppHeader only.
-- Queue/Lyrics system back closes the sheet first; NP minimize only when topmost.
-- Lyrics SHEET parity: handle swipe + ↓ chrome (+ Close secondary) share dismiss.
-- Supersedes ADR-0054/0055 implication that Settings keeps AppHeader while
-  visible on that route.
+- Dual dismiss intentional, market-aligned (consistency by class).
+- TalkBack distinguishes Minimize (NP) vs Back (stack).
+- Nested back covers player sheets, queue selection, party history detail.
+- Edge insets: NP header uses `statusBarsPadding`; queue peek uses `navigationBarsPadding`.

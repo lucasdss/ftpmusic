@@ -1,6 +1,8 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +32,18 @@ class PlayerDismissTest {
     fun `sheet fraction at or above midpoint stays open`() {
         assertFalse(shouldCloseSheetFraction(0.5f))
         assertFalse(shouldCloseSheetFraction(1f))
+    }
+
+    @Test
+    fun `dominant axis prefers larger absolute component`() {
+        assertTrue(dominantAxisIsVertical(10f, 20f))
+        assertFalse(dominantAxisIsVertical(20f, 10f))
+    }
+
+    @Test
+    fun `axis claim waits for touch slop then locks`() {
+        assertNull(shouldClaimVerticalDismiss(Offset(4f, 5f), touchSlop = 18f))
+        assertTrue(shouldClaimVerticalDismiss(Offset(5f, 30f), touchSlop = 18f) == true)
+        assertTrue(shouldClaimVerticalDismiss(Offset(30f, 5f), touchSlop = 18f) == false)
     }
 }

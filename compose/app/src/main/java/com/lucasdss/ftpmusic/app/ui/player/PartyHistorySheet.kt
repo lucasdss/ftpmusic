@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,8 @@ fun PartyHistoryContent(
     onBackToList: () -> Unit,
     onRetry: () -> Unit = {},
 ) {
+    // Nested dismiss: detail → list before sheet dismiss (ADR-0063).
+    BackHandler(enabled = detail != null) { onBackToList() }
     Column(
         Modifier
             .fillMaxWidth()

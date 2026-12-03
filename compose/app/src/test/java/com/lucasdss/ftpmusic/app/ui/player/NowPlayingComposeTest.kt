@@ -268,12 +268,12 @@ class NowPlayingComposeTest {
     }
 
     @Test
-    fun `back button invokes onBack`() {
+    fun `minimize button invokes onBack`() {
         var invoked = false
         composeRule.setContent {
             PlayerBar(state = fullState(), onBack = { invoked = true })
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithContentDescription("Minimize").performClick()
         assertTrue(invoked)
     }
 
@@ -355,6 +355,34 @@ class NowPlayingComposeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
         assertFalse("System back must close lyrics before minimizing NP", minimized)
+    }
+
+    @Test
+    fun `queue down chrome closes sheet`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        composeRule.onNodeWithTag("queue_dismiss_down").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun `opening queue closes lyrics overlay`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(lyricsText = "Hello"))
+        }
+        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertExists()
+        // Peek strip sits above lyrics in z-order for open gesture
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
     }
 
     @Test

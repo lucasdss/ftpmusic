@@ -4,7 +4,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -14,11 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.theme.LocalReduceMotion
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlinx.coroutines.launch
 
 /**
@@ -39,9 +45,21 @@ internal fun shouldCloseSheetFraction(openFraction: Float): Boolean =
     openFraction < 0.5f
 
 /**
- * Full-screen drag-to-dismiss wrapper. Finger-follow translate; release past
- * threshold calls [onDismiss] (same path as ↓ chrome). Disabled when
- * [enabled] is false (e.g. nested sheet/lyrics open).
+ * After touch-slop, lock to the dominant axis so horizontal art skip and
+ * vertical NP minimize do not fight on diagonal drags.
+ */
+@VisibleForTesting
+internal fun dominantAxisIsVertical(totalX: Float, totalY: Float): Boolean =
+    abs(totalY) > abs(totalX)
+
+@VisibleForTesting
+internal fun pastTouchSlop(totalX: Float, totalY: Float, touchSlop: Float): Boolean =
+    hypot(totalX.toDouble(), totalY.toDouble()) > touchSlop
+
+/**
+ * Full-screen drag-to-dismiss wrapper. Axis-locks to vertical after touch
+ * slop; release past threshold calls [onDismiss] (same path as ↓ chrome).
+ * Disabled when [enabled] is false (nested sheet/lyrics/share open).
  */
 @Composable
 internal fun PlayerDragDismissBox(
@@ -56,52 +74,93 @@ internal fun PlayerDragDismissBox(
     val dismissThresholdPx = with(density) { adp(thresholdDp).toPx() }
     val maxDismissPx = with(density) { adp(maxDragDp).toPx() }
     val reduceMotion = LocalReduceMotion.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
     var dismissOffset by remember { mutableFloatStateOf(0f) }
     val dismissAnim = remember { Animatable(0f) }
     val dismissScope = rememberCoroutineScope()
+
+    fun settleBack() {
+        dismissScope.launch {
+            dismissAnim.snapTo(dismissOffset)
+            dismissOffset = 0f
+            if (!reduceMotion) {
+                dismissAnim.animateTo(
+                    0f,
+                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                )
+            }
+        }
+    }
 
     Box(
         modifier
             .graphicsLayer {
                 translationY = if (dismissAnim.isRunning) dismissAnim.value else dismissOffset
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, touchSlop, dismissThresholdPx, maxDismissPx) {
                 if (!enabled) return@pointerInput
-                detectVerticalDragGestures(
-                    onDragEnd = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalX = 0f
+                    var totalY = 0f
+                    var lockedVertical: Boolean? = null
+                    var dragging = true
+                    while (dragging) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            dragging = false
+                            break
+                        }
+                        val delta = change.positionChange()
+                        when (lockedVertical) {
+                            null -> {
+                                totalX += delta.x
+                                totalY += delta.y
+                                if (pastTouchSlop(totalX, totalY, touchSlop)) {
+                                    lockedVertical = dominantAxisIsVertical(totalX, totalY)
+                                    if (lockedVertical == true) {
+                                        change.consume()
+                                        val downAmount = totalY.coerceAtLeast(0f)
+                                        dismissOffset = downAmount.coerceIn(0f, maxDismissPx)
+                                    } else {
+                                        // Horizontal wins — leave events for album-art skip.
+                                        dragging = false
+                                        break
+                                    }
+                                }
+                            }
+                            true -> {
+                                change.consume()
+                                if (delta.y != 0f) {
+                                    dismissOffset =
+                                        (dismissOffset + delta.y).coerceIn(0f, maxDismissPx)
+                                }
+                            }
+                            false -> {
+                                dragging = false
+                                break
+                            }
+                        }
+                    }
+                    if (lockedVertical == true) {
                         if (shouldDismissVerticalDrag(dismissOffset, dismissThresholdPx)) {
                             onDismiss()
                         }
-                        dismissScope.launch {
-                            dismissAnim.snapTo(dismissOffset)
-                            dismissOffset = 0f
-                            if (!reduceMotion) {
-                                dismissAnim.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        dismissScope.launch {
-                            dismissAnim.snapTo(dismissOffset)
-                            dismissOffset = 0f
-                            if (!reduceMotion) {
-                                dismissAnim.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
-                        }
-                    },
-                    onVerticalDrag = { _, dragAmount ->
-                        if (dragAmount > 0) {
-                            dismissOffset = (dismissOffset + dragAmount).coerceIn(0f, maxDismissPx)
-                        }
-                    },
-                )
+                        settleBack()
+                    }
+                }
             },
         content = content,
     )
+}
+
+/** Pure helper for tests — vertical lock decision after accumulated deltas. */
+@VisibleForTesting
+internal fun shouldClaimVerticalDismiss(
+    totalDelta: Offset,
+    touchSlop: Float,
+): Boolean? {
+    if (!pastTouchSlop(totalDelta.x, totalDelta.y, touchSlop)) return null
+    return dominantAxisIsVertical(totalDelta.x, totalDelta.y)
 }

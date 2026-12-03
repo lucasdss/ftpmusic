@@ -21,11 +21,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -216,15 +221,35 @@ fun PlayerBar(
 
             // Nested dismiss (ADR-0063): Lyrics → Queue → NP pop. Last-registered
             // BackHandler wins when enabled, so lyrics is registered after queue.
+            val reduceMotion = LocalReduceMotion.current
             fun closeQueueSheet() {
                 queueScope.launch {
                     queueOffset.stop()
-                    queueOffset.animateTo(
-                        0f,
-                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                    )
+                    if (reduceMotion) {
+                        queueOffset.snapTo(0f)
+                    } else {
+                        queueOffset.animateTo(
+                            0f,
+                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                        )
+                    }
                     showQueue = false
                 }
+            }
+            fun openQueueSheet() {
+                if (showLyrics) showLyrics = false
+                showQueue = true
+                onQueueSheetOpened()
+            }
+            fun openLyrics() {
+                if (showQueue) {
+                    queueScope.launch {
+                        queueOffset.stop()
+                        queueOffset.snapTo(0f)
+                    }
+                    showQueue = false
+                }
+                showLyrics = true
             }
             androidx.activity.compose.BackHandler(enabled = showQueue) { closeQueueSheet() }
             androidx.activity.compose.BackHandler(enabled = showLyrics) { showLyrics = false }
@@ -235,13 +260,17 @@ fun PlayerBar(
                 modifier = modifier.fillMaxSize(),
             ) {
                 // Swipe-down + ↓ chrome share onBack (PlayerDragDismissBox).
-                // Disabled while queue / lyrics is open so nested sheets own the gesture.
+                // Disabled while queue / lyrics / share sheet is open.
                 PlayerDragDismissBox(
-                    enabled = !showQueue && !showLyrics,
+                    enabled = !showQueue && !showLyrics && !showShareTrack,
                     onDismiss = onBack,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding(),
+                    ) {
                         PlayerFullHeader(
                             state = state,
                             onBack = onBack,
@@ -282,7 +311,7 @@ fun PlayerBar(
                                 if (!state.trackId.isNullOrBlank()) showShareTrack = true
                             },
                             onRate = onRate,
-                            onShowLyrics = { showLyrics = true },
+                            onShowLyrics = { openLyrics() },
                             onDismissPlaybackError = onDismissPlaybackError,
                         )
                     }
@@ -306,6 +335,18 @@ fun PlayerBar(
                         }
                     }
 
+                    // Lyrics under queue peek so peek remains tappable to open
+                    // queue (mutual exclusion closes lyrics). Full queue sheet
+                    // still covers lyrics when open.
+                    PlayerLyricsOverlay(
+                        state = state,
+                        positionMs = position,
+                        durationMs = duration,
+                        visible = showLyrics,
+                        onDismiss = { showLyrics = false },
+                        onSeek = onSeek,
+                    )
+
                     PlayerQueuePanel(
                         state = state,
                         duration = duration,
@@ -314,8 +355,9 @@ fun PlayerBar(
                         queueScope = queueScope,
                         queueSheetHeightPx = queueSheetHeightPx,
                         onShowQueueChange = { open ->
-                            showQueue = open
-                            if (open) onQueueSheetOpened()
+                            if (open) openQueueSheet() else {
+                                showQueue = false
+                            }
                         },
                         onPlayQueueItem = onPlayQueueItem,
                         onRemoveFromQueue = onRemoveFromQueue,
@@ -344,16 +386,6 @@ fun PlayerBar(
                         onOpenPartyInvite = onOpenPartyInvite,
                         onOpenPartySuggestions = onOpenPartySuggestions,
                         partyQueuedByByTrackId = partyQueuedByByTrackId,
-                    )
-
-                    // ── Lyrics overlay — slides up over the player ──
-                    PlayerLyricsOverlay(
-                        state = state,
-                        positionMs = position,
-                        durationMs = duration,
-                        visible = showLyrics,
-                        onDismiss = { showLyrics = false },
-                        onSeek = onSeek,
                     )
                 } // closes PlayerDragDismissBox
             }
@@ -859,7 +891,7 @@ private fun PlayerFullHeader(
             ) {
                 Icon(
                     Icons.Default.KeyboardArrowDown,
-                    stringResource(R.string.player_back),
+                    stringResource(R.string.player_minimize),
                     tint = Color.White,
                     modifier = Modifier.size(adp(22f)),
                 )
@@ -1399,6 +1431,12 @@ private fun BoxScope.PlayerQueuePanel(
         /** Selection keyed by [queueRowKey] (entryId preferred) — ADR audit remediation. */
         var selectedKeys by remember { mutableStateOf(setOf<Any>()) }
         var showSaveDialog by remember { mutableStateOf(false) }
+        val reduceMotion = LocalReduceMotion.current
+        // Selection is a nested back layer above sheet dismiss (ADR-0063).
+        androidx.activity.compose.BackHandler(enabled = showQueue && selectionMode) {
+            selectionMode = false
+            selectedKeys = emptySet()
+        }
         LaunchedEffect(showQueue) {
             if (!showQueue) {
                 selectionMode = false
@@ -1420,17 +1458,28 @@ private fun BoxScope.PlayerQueuePanel(
         // open). Swipe up with finger-follow: the sheet translates live
         // during the drag and springs to an anchor on release. ──
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("queue_peek_strip")
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .testTag("queue_peek_strip")
                 .clickable {
                     // Tap to open — settle fully open
                     queueScope.launch {
                         onShowQueueChange(true)
                         queueOffset.stop()
                         queueOffset.snapTo(0f)
-                        queueOffset.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+                        if (reduceMotion) {
+                            queueOffset.snapTo(1f)
+                        } else {
+                            queueOffset.animateTo(
+                                1f,
+                                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                            )
+                        }
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(reduceMotion) {
                     detectVerticalDragGestures(
                         onDragStart = {
                             // Compose the sheet immediately so it tracks the
@@ -1443,25 +1492,37 @@ private fun BoxScope.PlayerQueuePanel(
                         onDragEnd = {
                             queueScope.launch {
                                 if (queueOffset.value > 0.05f) {
-                                    queueOffset.animateTo(
-                                        1f,
-                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                    )
+                                    if (reduceMotion) {
+                                        queueOffset.snapTo(1f)
+                                    } else {
+                                        queueOffset.animateTo(
+                                            1f,
+                                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                    }
                                 } else {
-                                    queueOffset.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                    )
+                                    if (reduceMotion) {
+                                        queueOffset.snapTo(0f)
+                                    } else {
+                                        queueOffset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                    }
                                     onShowQueueChange(false)
                                 }
                             }
                         },
                         onDragCancel = {
                             queueScope.launch {
-                                queueOffset.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                )
+                                if (reduceMotion) {
+                                    queueOffset.snapTo(0f)
+                                } else {
+                                    queueOffset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
                                 onShowQueueChange(false)
                             }
                         },
@@ -1550,72 +1611,129 @@ private fun BoxScope.PlayerQueuePanel(
                     .offset { IntOffset(0, ((1f - queueOffset.value) * queueSheetHeightPx).roundToInt()) },
             ) {
                 Column(
-                    Modifier.fillMaxSize().testTag("queue_sheet")
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("queue_sheet")
                         .background(SurfaceElevated)
                         .clip(RoundedCornerShape(topStart = cornerL(), topEnd = cornerL()))
                         .border(
                             1.dp,
                             Color.White.copy(alpha = 0.07f),
                             RoundedCornerShape(topStart = cornerL(), topEnd = cornerL()),
-                        ),
+                        )
+                        .navigationBarsPadding(),
                 ) {
-                    // Drag handle — tap or swipe down → same onShowQueueChange(false) path
-                    Column(
-                        Modifier.fillMaxWidth().testTag("queue_sheet_handle").height(adp(40f))
-                            .clickable {
-                                queueScope.launch {
-                                    queueOffset.stop()
-                                    queueOffset.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                    onShowQueueChange(false)
-                                }
+                    // Drag handle + ↓ — tap/swipe share onShowQueueChange(false)
+                    val closeQueueCd = stringResource(R.string.player_close_queue)
+                    fun dismissQueueAnimated() {
+                        queueScope.launch {
+                            queueOffset.stop()
+                            if (reduceMotion) {
+                                queueOffset.snapTo(0f)
+                            } else {
+                                queueOffset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                )
                             }
-                            .pointerInput(Unit) {
+                            onShowQueueChange(false)
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag("queue_sheet_handle")
+                            .height(adp(48f))
+                            .clickable(
+                                onClick = { dismissQueueAnimated() },
+                                onClickLabel = closeQueueCd,
+                            )
+                            .pointerInput(reduceMotion) {
                                 detectVerticalDragGestures(
                                     onDragEnd = {
                                         queueScope.launch {
                                             if (shouldCloseSheetFraction(queueOffset.value)) {
-                                                queueOffset.animateTo(
-                                                    0f,
-                                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                                )
+                                                if (reduceMotion) {
+                                                    queueOffset.snapTo(0f)
+                                                } else {
+                                                    queueOffset.animateTo(
+                                                        0f,
+                                                        spring(
+                                                            dampingRatio = 0.8f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                    )
+                                                }
                                                 onShowQueueChange(false)
                                             } else {
-                                                queueOffset.animateTo(
-                                                    1f,
-                                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                                )
+                                                if (reduceMotion) {
+                                                    queueOffset.snapTo(1f)
+                                                } else {
+                                                    queueOffset.animateTo(
+                                                        1f,
+                                                        spring(
+                                                            dampingRatio = 0.8f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                    )
+                                                }
                                             }
                                         }
                                     },
                                     onDragCancel = {
                                         queueScope.launch {
-                                            queueOffset.animateTo(
-                                                1f,
-                                                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                            )
+                                            if (reduceMotion) {
+                                                queueOffset.snapTo(1f)
+                                            } else {
+                                                queueOffset.animateTo(
+                                                    1f,
+                                                    spring(
+                                                        dampingRatio = 0.8f,
+                                                        stiffness = Spring.StiffnessMediumLow,
+                                                    ),
+                                                )
+                                            }
                                         }
                                     },
                                     onVerticalDrag = { _, dragAmount ->
-                                        // dragAmount > 0 = finger down (closing) → fraction shrinks
                                         queueScope.launch {
                                             queueOffset.snapTo(
-                                                (queueOffset.value - dragAmount / queueSheetHeightPx).coerceIn(0f, 1f),
+                                                (queueOffset.value - dragAmount / queueSheetHeightPx)
+                                                    .coerceIn(0f, 1f),
                                             )
                                         }
                                     },
                                 )
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            }
+                            .padding(horizontal = spacingL()),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.width(
-                                adp(40f),
-                            ).height(adp(4f)).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)),
+                            Modifier
+                                .size(adp(40f))
+                                .clip(RoundedCornerShape(cornerL()))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .testTag("queue_dismiss_down")
+                                .clickable(onClick = { dismissQueueAnimated() }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                closeQueueCd,
+                                tint = Color.White,
+                                modifier = Modifier.size(adp(22f)),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .width(adp(40f))
+                                .height(adp(4f))
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF444444)),
                         )
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.size(adp(40f)))
                     }
 
                     // Sleep / repeat strip (ADR-0076) — mirrors NP header; hide in selection.
@@ -2584,7 +2702,7 @@ private fun BoxScope.PlayerQueuePanel(
     }
 }
 
-/** Lyrics overlay — SHEET class: handle swipe + ↓/Close chrome share [onDismiss]. */
+/** Lyrics overlay — SHEET class: handle swipe + ↓ chrome share [onDismiss]. */
 @Composable
 private fun PlayerLyricsOverlay(
     state: PlayerBarState,
@@ -2597,11 +2715,12 @@ private fun PlayerLyricsOverlay(
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { adp(48f).toPx() }
     var handleDragPx by remember { mutableFloatStateOf(0f) }
+    val reduceMotion = LocalReduceMotion.current
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = if (reduceMotion) fadeIn() else slideInVertically { it } + fadeIn(),
+        exit = if (reduceMotion) fadeOut() else slideOutVertically { it } + fadeOut(),
         modifier = Modifier.fillMaxSize(),
     ) {
         with(state) {
@@ -2611,7 +2730,7 @@ private fun PlayerLyricsOverlay(
                     .testTag("lyrics_overlay")
                     .background(Color(0xFF0A0A12).copy(alpha = 0.97f)),
             ) {
-                // Handle — tap or swipe-down past NP threshold → same onDismiss as ↓/Close
+                // Handle — tap or swipe-down past NP threshold → same onDismiss as ↓
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -2677,21 +2796,6 @@ private fun PlayerLyricsOverlay(
                             color = Color.White,
                             fontSize = textHeadingM(),
                             fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Box(
-                        Modifier
-                            .size(adp(32f))
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            stringResource(R.string.player_close_lyrics),
-                            tint = NavUnselected,
-                            modifier = Modifier.size(adp(16f)),
                         )
                     }
                 }
@@ -2917,6 +3021,7 @@ private fun SwipeableAlbumArt(
         ImageRequest.Builder(context).data(nextCoverArtUrl).size(artPx).build(),
     )
     val reduceMotion = LocalReduceMotion.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         // Prev art peek — screen-left edge, drawn behind the current card.
@@ -2969,46 +3074,77 @@ private fun SwipeableAlbumArt(
                     spotColor = albumArtGlowColor,
                 )
                 .clip(albumArtShape)
-                .pointerInput(canSwipe) {
-                    // Swipe works the same during Cast — onNext/onPrev route to
-                    // the Cast skip (queueNext/queuePrev) via the existing flow.
-                    if (canSwipe) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                when (swipeDecision(offset.value, thresholdPx)) {
-                                    SwipeDecision.NEXT -> onNext()
-                                    SwipeDecision.PREV -> onPrev()
-                                    SwipeDecision.NONE -> {}
+                .pointerInput(canSwipe, touchSlop, thresholdPx, maxDragPx, reduceMotion) {
+                    // Axis-lock horizontal after touch slop so NP vertical dismiss
+                    // wins diagonal-down gestures (ADR-0063).
+                    if (!canSwipe) return@pointerInput
+                    fun settleArt() {
+                        scope.launch {
+                            if (reduceMotion) {
+                                offset.snapTo(0f)
+                            } else {
+                                offset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                        }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var totalX = 0f
+                        var totalY = 0f
+                        var lockedHorizontal: Boolean? = null
+                        var dragging = true
+                        while (dragging) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                dragging = false
+                                break
+                            }
+                            val delta = change.positionChange()
+                            when (lockedHorizontal) {
+                                null -> {
+                                    totalX += delta.x
+                                    totalY += delta.y
+                                    if (pastTouchSlop(totalX, totalY, touchSlop)) {
+                                        lockedHorizontal = !dominantAxisIsVertical(totalX, totalY)
+                                        if (lockedHorizontal == true) {
+                                            change.consume()
+                                            scope.launch {
+                                                offset.snapTo(
+                                                    totalX.coerceIn(-maxDragPx, maxDragPx),
+                                                )
+                                            }
+                                        } else {
+                                            dragging = false
+                                            break
+                                        }
+                                    }
                                 }
-                                scope.launch {
-                                    if (reduceMotion) {
-                                        offset.snapTo(0f)
-                                    } else {
-                                        offset.animateTo(
-                                            0f,
-                                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                                true -> {
+                                    change.consume()
+                                    scope.launch {
+                                        offset.snapTo(
+                                            (offset.value + delta.x).coerceIn(-maxDragPx, maxDragPx),
                                         )
                                     }
                                 }
-                            },
-                            onDragCancel = {
-                                scope.launch {
-                                    if (reduceMotion) {
-                                        offset.snapTo(0f)
-                                    } else {
-                                        offset.animateTo(
-                                            0f,
-                                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
+                                false -> {
+                                    dragging = false
+                                    break
                                 }
-                            },
-                            onHorizontalDrag = { _, dragAmount ->
-                                scope.launch {
-                                    offset.snapTo((offset.value + dragAmount).coerceIn(-maxDragPx, maxDragPx))
-                                }
-                            },
-                        )
+                            }
+                        }
+                        if (lockedHorizontal == true) {
+                            when (swipeDecision(offset.value, thresholdPx)) {
+                                SwipeDecision.NEXT -> onNext()
+                                SwipeDecision.PREV -> onPrev()
+                                SwipeDecision.NONE -> {}
+                            }
+                            settleArt()
+                        }
                     }
                 },
         ) {
