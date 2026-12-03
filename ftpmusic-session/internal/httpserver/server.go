@@ -24,12 +24,12 @@ import (
 
 // Server wires HTTP routes for the gateway.
 type Server struct {
-	cfg    config.Config
-	gw     *proxy.Gateway
-	svc    *party.Service
-	hub    *sse.Hub
-	log    *slog.Logger
-	mux    *http.ServeMux
+	cfg config.Config
+	gw  *proxy.Gateway
+	svc *party.Service
+	hub *sse.Hub
+	log *slog.Logger
+	mux *http.ServeMux
 }
 
 // New builds the HTTP server.
@@ -45,7 +45,7 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("GET /metrics", metrics.Handler())
 	root.Handle("/", GzipJSON(MetricsMiddleware(s.mux)))
-	return root
+	return SecurityHeaders(root)
 }
 
 func (s *Server) routes() {
@@ -739,6 +739,8 @@ func (s *Server) handleSPAIndex(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveSPAIndex(w http.ResponseWriter, r *http.Request) {
 	index := filepath.Join(s.cfg.StaticDir, "index.html")
+	// The HTML shell must revalidate. Hashed assets can stay cached.
+	w.Header().Set("Cache-Control", "no-store")
 	if _, err := os.Stat(index); err != nil {
 		// Dev fallback: minimal shell so /party/{code} is reachable before SPA build.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

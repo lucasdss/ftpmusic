@@ -18,6 +18,12 @@ describe('suggestedGuestDisplayName', () => {
     sessionStorage.clear()
   })
 
+  it('is empty and stores nothing when there is no join code', () => {
+    expect(suggestedGuestDisplayName('')).toBe('')
+    expect(suggestedGuestDisplayName('   ')).toBe('')
+    expect(sessionStorage.length).toBe(0)
+  })
+
   it('is stable for the same join code', () => {
     const a = suggestedGuestDisplayName('aabbccddee')
     const b = suggestedGuestDisplayName('aabbccddee')

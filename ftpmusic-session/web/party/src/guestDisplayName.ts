@@ -52,14 +52,15 @@ export function randomGuestDisplayName(): string {
 
 const storageKey = (joinCode: string) => `party.guestName.${joinCode}`
 
-/** Stable suggestion per join code for the pre-join form. */
+/** Stable suggestion per join code. Empty when there is no party link. */
 export function suggestedGuestDisplayName(joinCode: string): string {
-  if (!joinCode) return randomGuestDisplayName()
+  const code = joinCode.trim()
+  if (!code) return ''
   try {
-    const existing = sessionStorage.getItem(storageKey(joinCode))
+    const existing = sessionStorage.getItem(storageKey(code))
     if (existing && existing.trim()) return existing.trim()
     const next = randomGuestDisplayName()
-    sessionStorage.setItem(storageKey(joinCode), next)
+    sessionStorage.setItem(storageKey(code), next)
     return next
   } catch {
     return randomGuestDisplayName()

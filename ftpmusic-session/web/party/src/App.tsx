@@ -67,7 +67,7 @@ export default function App() {
   const [state, setState] = useState<SessionState>(store.getState())
   const [joined, setJoined] = useState(false)
   const [memberId, setMemberId] = useState(() => getStoredMemberId())
-  const [displayName, setDisplayName] = useState(() => suggestedGuestDisplayName(joinCode))
+  const [displayName, setDisplayName] = useState('')
   const [pin, setPin] = useState('')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
@@ -114,6 +114,7 @@ export default function App() {
         const r = await resolve(joinCode)
         if (cancelled) return
         setSessionId(r.sessionId)
+        setDisplayName(suggestedGuestDisplayName(joinCode))
         if (r.pinRequired) setPinRequired(true)
         try {
           const snap = await getSession(r.sessionId)
@@ -298,6 +299,17 @@ export default function App() {
   const canPlay = transportOk && canControl(session, isHostUser)
   const canNav = transportOk && canSkip(session, isHostUser)
 
+  if (!joinCode) {
+    return (
+      <div className="shell join">
+        <h1>No party</h1>
+        <p className="muted" role="status">
+          This link does not open a party.
+        </p>
+      </div>
+    )
+  }
+
   if (state.ended) {
     return (
       <div className="shell ended">
@@ -307,11 +319,30 @@ export default function App() {
     )
   }
 
+  if (!joined && !sessionId) {
+    return (
+      <div className="shell join">
+        <h1>{resolvingParty ? 'Join party' : 'No party'}</h1>
+        {resolvingParty ? (
+          <p className="muted" role="status" data-testid="join-resolving">
+            Looking up party…
+          </p>
+        ) : (
+          <p className="error" role="alert">
+            {joinError.trim() && !/not found/i.test(joinError)
+              ? joinError.trim()
+              : 'This party is not open.'}
+          </p>
+        )}
+      </div>
+    )
+  }
+
   if (!joined) {
     return (
       <div className="shell join">
         <h1>Join party</h1>
-        <p className="muted">Code · {joinCode || '—'}</p>
+        <p className="muted">Code · {joinCode}</p>
         {resolvingParty && !joinError && (
           <p className="muted" role="status" data-testid="join-resolving">
             Looking up party…

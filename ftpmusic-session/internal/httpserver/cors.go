@@ -59,6 +59,7 @@ func originAllowed(origin string, allowlist []string) bool {
 // CORSMiddleware echoes ACAO only for allowlisted Origins (with credentials).
 func CORSMiddleware(allowlist []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSecurityHeaders(w, r)
 		origin := r.Header.Get("Origin")
 		if originAllowed(origin, allowlist) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
