@@ -1,0 +1,5 @@
+ADR-0180 on-device library / READ_MEDIA_AUDIO                                                                                                                                                                                              │
+Cast multi-move LCS unit coverage                                                                                                                                                                                                          │
+CORS Vary: Origin always-on                                                                                                                                                                                                                │
+ProtocolVersion health gate (document pin only this cut)
+Integrate the Desired List with the backend to automatize the library improvement

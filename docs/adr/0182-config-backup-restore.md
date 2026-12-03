@@ -1,0 +1,32 @@
+# ADR 0182: Config backup & restore via SAF
+
+Date: 2026-12-03  
+Status: Accepted  
+Related: ADR-0018 (Auto Backup excludes secure prefs), ADR-0033 (server config),
+ADR-0149 (settings IA),
+[`specs/config-backup-restore-spec.md`](../../specs/config-backup-restore-spec.md)
+
+## Context
+
+`ftpmusic_secure` EncryptedSharedPreferences is excluded from Android Auto
+Backup because the Keystore master key is not restored. Users need an explicit
+portable backup of settings + Room user data that works with local storage,
+Google Drive, and other SAF providers. Audio downloads live in Media3
+SimpleCache with absolute span paths and cannot be safely zip-copied.
+
+## Decision
+
+1. Ship Settings → Backup & restore (`settings/backup`) exporting/importing a
+   versioned zip via SAF.
+2. Include full checkpointed `ftpmusic.db`, non-secret prefs, cast prefs, and
+   `collection_covers/`. Secrets are opt-in and passphrase-encrypted.
+3. Persist download intent as `downloadedTrackIds` in the manifest; on restore,
+   after cache initialize, re-mark downloads and re-queue with fresh stream URLs.
+4. Replace DB then process-restart so Room/Hilt remount; refuse newer DB
+   versions than the running app.
+
+## Consequences
+
+- Restored offline library metadata is immediate; audio bytes refill when online.
+- Drive/cloud copies of backups without passphrase contain no passwords.
+- Auto Backup rules unchanged; this feature fills the secure-prefs gap.

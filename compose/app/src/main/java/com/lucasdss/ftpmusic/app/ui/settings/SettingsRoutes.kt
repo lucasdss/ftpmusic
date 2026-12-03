@@ -22,6 +22,7 @@ object SettingsRoutes {
     const val LASTFM = "settings/lastfm"
     const val ADVANCED = "settings/advanced"
     const val ABOUT = "settings/about"
+    const val BACKUP = "settings/backup"
     const val TYPOGRAPHY = "settings/typography"
 
     /** Nav graph pattern with optional search scroll anchor. */
@@ -54,6 +55,7 @@ object SettingsRoutes {
         LASTFM,
         ADVANCED,
         ABOUT,
+        BACKUP,
         TYPOGRAPHY,
     )
 }

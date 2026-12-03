@@ -12,6 +12,7 @@ import com.lucasdss.ftpmusic.app.R
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Rule
@@ -145,5 +146,21 @@ class SettingsLeavesSmokeComposeTest {
         composeRule.onNodeWithTag("settings_privacy_policy").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.settings_about_privacy_title))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `backup leaf shows export and include-secrets toggle`() {
+        val backupVm = mockk<BackupViewModel>(relaxed = true)
+        every { backupVm.state } returns MutableStateFlow(BackupUiState())
+        every { backupVm.toastEvents } returns MutableSharedFlow()
+        every { backupVm.suggestedFileName() } returns "ftpmusic-backup-test.zip"
+        composeRule.setContent { BackupSettingsScreen(viewModel = backupVm) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_page_backup)).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_backup_export").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_backup_include_secrets")
+            .performScrollTo()
+            .performClick()
+        verify { backupVm.setIncludeSecrets(true) }
     }
 }

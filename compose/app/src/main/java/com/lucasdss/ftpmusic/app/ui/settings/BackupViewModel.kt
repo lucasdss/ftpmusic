@@ -1,0 +1,124 @@
+package com.lucasdss.ftpmusic.app.ui.settings
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.lucasdss.ftpmusic.app.data.backup.BackupExportResult
+import com.lucasdss.ftpmusic.app.data.backup.BackupRestoreResult
+import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
+import com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class BackupUiState(
+    val includeSecrets: Boolean = false,
+    val passphrase: String = "",
+    val passphraseConfirm: String = "",
+    val busy: Boolean = false,
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class BackupViewModel @Inject constructor(
+    private val backupService: ConfigBackupService,
+    private val restoreService: ConfigRestoreService,
+) : ViewModel() {
+    private val _state = MutableStateFlow(BackupUiState())
+    val state: StateFlow<BackupUiState> = _state.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    fun suggestedFileName(): String = backupService.suggestedFileName()
+
+    fun setIncludeSecrets(value: Boolean) {
+        _state.update { it.copy(includeSecrets = value, statusMessage = null) }
+    }
+
+    fun setPassphrase(value: String) {
+        _state.update { it.copy(passphrase = value) }
+    }
+
+    fun setPassphraseConfirm(value: String) {
+        _state.update { it.copy(passphraseConfirm = value) }
+    }
+
+    fun clearStatus() {
+        _state.update { it.copy(statusMessage = null) }
+    }
+
+    fun exportTo(uri: Uri) {
+        val s = _state.value
+        if (s.busy) return
+        if (s.includeSecrets) {
+            if (s.passphrase.isEmpty()) {
+                emitToast("Enter a passphrase to protect secrets")
+                return
+            }
+            if (s.passphrase != s.passphraseConfirm) {
+                emitToast("Passphrases do not match")
+                return
+            }
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, statusMessage = "Exporting…") }
+            when (
+                val result = backupService.exportToUri(
+                    uri = uri,
+                    includeSecrets = s.includeSecrets,
+                    passphrase = s.passphrase.takeIf { s.includeSecrets },
+                )
+            ) {
+                is BackupExportResult.Ok -> {
+                    val msg = "Backup saved" +
+                        if (result.downloadedCount > 0) {
+                            " (${result.downloadedCount} downloads will re-fetch on restore)"
+                        } else {
+                            ""
+                        }
+                    _state.update { it.copy(busy = false, statusMessage = msg) }
+                    emitToast(msg)
+                }
+                is BackupExportResult.Failed -> {
+                    _state.update { it.copy(busy = false, statusMessage = result.message) }
+                    emitToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun restoreFrom(uri: Uri) {
+        val s = _state.value
+        if (s.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, statusMessage = "Restoring…") }
+            when (
+                val result = restoreService.restoreFromUri(
+                    uri = uri,
+                    passphrase = s.passphrase.takeIf { it.isNotEmpty() },
+                )
+            ) {
+                BackupRestoreResult.Restarting -> {
+                    _state.update { it.copy(statusMessage = "Restarting…") }
+                    // Process exits; no further UI.
+                }
+                is BackupRestoreResult.Failed -> {
+                    _state.update { it.copy(busy = false, statusMessage = result.message) }
+                    emitToast(result.message)
+                }
+            }
+        }
+    }
+
+    private fun emitToast(msg: String) {
+        _toastEvents.tryEmit(msg)
+    }
+}

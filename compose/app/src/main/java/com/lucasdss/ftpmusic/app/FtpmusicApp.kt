@@ -68,6 +68,8 @@ class FtpmusicApp :
 
     @Inject lateinit var dailyMixRepository: com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
 
+    @Inject lateinit var configRestoreService: com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
+
     override fun onCreate() {
         super.onCreate()
         // N7: a process boundary in the ring. Without it a process death reads
@@ -192,13 +194,21 @@ class FtpmusicApp :
                 Log.w("ftpmusic-update", "[App] update probe failed: ${e.message}")
             }
         }
-        // Initialize auto-cache byte counters for LRU eviction
+        // Initialize auto-cache byte counters for LRU eviction; then heal
+        // download intent from a prior config restore (ADR-0182).
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 cacheService.initialize()
                 Log.d("ftpmusic-cache", "[App] CacheService initialized")
             } catch (e: Exception) {
                 Log.w("ftpmusic-cache", "[App] CacheService init failed: ${e.message}")
+            }
+            try {
+                configRestoreService.healPendingDownloadsAfterInit()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ftpmusic-backup", "[App] download heal failed: ${e.message}")
             }
         }
         // DM-16: rescue orphan ready→pending and drop stale building rows after

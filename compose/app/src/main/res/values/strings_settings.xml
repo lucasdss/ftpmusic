@@ -34,6 +34,7 @@
     <string name="settings_row_lastfm">Last.fm</string>
     <string name="settings_row_advanced">Custom HTTP headers</string>
     <string name="settings_row_about">About &amp; diagnostics</string>
+    <string name="settings_row_backup">Backup &amp; restore</string>
 
     <!-- Hub summaries -->
     <string name="settings_summary_profile">Listening stats &amp; recently played</string>
@@ -80,6 +81,7 @@
     <string name="settings_summary_lastfm_empty">No API key</string>
     <string name="settings_summary_headers">%1$d headers</string>
     <string name="settings_summary_about">Version, updates, diagnostics</string>
+    <string name="settings_summary_backup">Export settings and library data</string>
 
     <!-- Sub-page titles -->
     <string name="settings_page_server">Server</string>
@@ -94,6 +96,21 @@
     <string name="settings_page_lastfm">Last.fm</string>
     <string name="settings_page_advanced">Advanced</string>
     <string name="settings_page_about">About</string>
+    <string name="settings_page_backup">Backup &amp; restore</string>
+    <string name="settings_backup_section_export">Export</string>
+    <string name="settings_backup_section_restore">Restore</string>
+    <string name="settings_backup_export_hint">Save a zip to local storage, Google Drive, or another provider. Includes settings, your library database, and collection covers. Audio files are not copied.</string>
+    <string name="settings_backup_restore_hint">Replace this device\'s settings and database with a backup zip. The app restarts after restore.</string>
+    <string name="settings_backup_downloads_note">Downloaded tracks are re-queued after restore (bytes refill when online).</string>
+    <string name="settings_backup_include_secrets">Include secrets</string>
+    <string name="settings_backup_include_secrets_sub">Server password, Last.fm key, custom headers, and party tokens — encrypted with your passphrase</string>
+    <string name="settings_backup_passphrase">Passphrase</string>
+    <string name="settings_backup_passphrase_confirm">Confirm passphrase</string>
+    <string name="settings_backup_passphrase_restore">Passphrase (if backup includes secrets)</string>
+    <string name="settings_backup_export">Export backup</string>
+    <string name="settings_backup_restore">Restore backup</string>
+    <string name="settings_backup_restore_confirm_title">Restore backup?</string>
+    <string name="settings_backup_restore_confirm_body">This replaces local settings and the library database. Downloaded audio will re-download. The app will restart.</string>
     <string name="settings_about_privacy_title">Privacy policy</string>
     <string name="settings_about_privacy_subtitle">How FTP Music handles credentials, library data, and diagnostics</string>
 

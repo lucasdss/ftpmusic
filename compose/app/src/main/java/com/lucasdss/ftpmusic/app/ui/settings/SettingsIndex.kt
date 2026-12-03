@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TextFields
@@ -372,6 +373,25 @@ object SettingsIndex {
             ),
             testTag = "settings_nav_about",
             summaryProvider = { _, ctx -> ctx.getString(R.string.settings_summary_about) },
+        ),
+        SettingNode(
+            id = "backup",
+            titleRes = R.string.settings_row_backup,
+            groupRes = R.string.settings_group_about,
+            route = SettingsRoutes.BACKUP,
+            icon = Icons.Default.SettingsBackupRestore,
+            keywords = listOf(
+                "backup",
+                "restore",
+                "export",
+                "import",
+                "google drive",
+                "saf",
+                "settings backup",
+                "secrets",
+            ),
+            testTag = "settings_nav_backup",
+            summaryProvider = { _, ctx -> ctx.getString(R.string.settings_summary_backup) },
         ),
     )
 

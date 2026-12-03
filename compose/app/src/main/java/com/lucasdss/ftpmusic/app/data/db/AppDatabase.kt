@@ -71,6 +71,9 @@ abstract class AppDatabase : RoomDatabase() {
     // search_fts via SearchFtsDao @Singleton (not Room @Dao) — ADR 0084
 
     companion object {
+        /** Keep in sync with `@Database(version = …)`. Used by config backup/restore. */
+        const val VERSION = 73
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(

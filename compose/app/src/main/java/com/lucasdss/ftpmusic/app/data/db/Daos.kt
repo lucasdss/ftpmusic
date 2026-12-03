@@ -711,6 +711,10 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE is_downloaded = 1")
     suspend fun getDownloadedCount(): Int
 
+    /** Explicit download track ids — config backup manifest download intent. */
+    @Query("SELECT id FROM tracks WHERE is_downloaded = 1")
+    suspend fun getDownloadedTrackIds(): List<String>
+
     /** Explicit downloads (never-evicted) — Downloads screen + Auto Offline node. */
     @Query(
         "SELECT * FROM tracks WHERE is_downloaded = 1 ORDER BY title ASC LIMIT :limit OFFSET :offset",
@@ -723,6 +727,16 @@ interface TrackDao {
             "is_auto_cached = 0 WHERE id = :trackId",
     )
     suspend fun clearStaleCachePath(trackId: String)
+
+    /**
+     * Restore download intent after backup import (spans missing).
+     * Nulls absolute paths so Cast/offline heal re-queue can refill SimpleCache.
+     */
+    @Query(
+        "UPDATE tracks SET is_downloaded = 1, is_auto_cached = 0, " +
+            "cached_file_path = NULL, cache_size_bytes = NULL WHERE id = :trackId",
+    )
+    suspend fun markDownloadIntent(trackId: String)
 
     // ── MET-9: targeted cache-column writes ─────────────────────────────────
     // CacheService must never read-copy the whole TrackEntity: a concurrent

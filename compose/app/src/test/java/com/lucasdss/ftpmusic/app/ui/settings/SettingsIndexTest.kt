@@ -61,6 +61,16 @@ class SettingsIndexTest {
     }
 
     @Test
+    fun `backup is indexed under about with restore keyword`() {
+        assertTrue(SettingsRoutes.BACKUP in SettingsIndex.requiredIndexedRoutes())
+        val node = SettingsIndex.nodes.first { it.route == SettingsRoutes.BACKUP }
+        assertEquals(R.string.settings_group_about, node.groupRes)
+        assertTrue(node.keywords.any { it.contains("restore", ignoreCase = true) })
+        val hits = SettingsIndex.filter("google drive", SettingsUiState(), context)
+        assertTrue(hits.any { it.route == SettingsRoutes.BACKUP })
+    }
+
+    @Test
     fun `filter daily mix hits custom mixes node`() {
         val hits = SettingsIndex.filter("daily mix", SettingsUiState(), context)
         assertTrue(hits.any { it.route == SettingsRoutes.CUSTOM_MIXES })
