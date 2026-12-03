@@ -1,8 +1,8 @@
 # Play policy compliance — October 29, 2026
 
 **Announcement:** [Policy announcement: October 29, 2026](https://support.google.com/googleplay/android-developer/answer/18100766)  
-**App under review:** FTP Music **2.1.8** (`versionCode` 35), `targetSdk` **36**  
-**Recorded:** 2026-11-03 · **Updated:** 2026-11-30 (Android vitals research + Console ops runbook)
+**App under review:** FTP Music **2.3.2** (`versionCode` 41), `targetSdk` **36**  
+**Recorded:** 2026-11-03 · **Updated:** 2026-12-03 (2.3.2 Closed Testing cut; still no READ_MEDIA_*)
 
 ## Verdict
 

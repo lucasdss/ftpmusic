@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
+import android.util.Log
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -9,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PartyHostState(
@@ -24,6 +27,8 @@ data class PartyHostState(
 
 /**
  * Host-facing Web Jam session lifecycle: create → seat playhead → register node → SSE → end.
+ *
+ * Persists host creds so process death can rebind the playback node (or clear orphans).
  */
 @Singleton
 class PartySessionController @Inject constructor(
@@ -33,14 +38,78 @@ class PartySessionController @Inject constructor(
     private val fence: PartyActiveFence,
     private val playbackManager: PlaybackManager,
     private val mirror: PartySessionMirror,
+    private val creds: PartyCredentialStore,
 ) {
     private val _state = MutableStateFlow(PartyHostState())
     val state: StateFlow<PartyHostState> = _state.asStateFlow()
 
     private var memberToken: String? = null
     private val startInFlight = AtomicBoolean(false)
+    private val restoreMutex = Mutex()
 
     fun isPartyActive(): Boolean = fence.isActive()
+
+    /**
+     * Cold-start: if durable party creds exist, re-register the playback node and
+     * resume SSE/heartbeat. Gone sessions clear storage; transient errors leave
+     * creds for a later retry.
+     */
+    suspend fun tryRestoreParty(): Boolean = withContext(Dispatchers.IO) {
+        restoreMutex.withLock {
+            if (_state.value.active || fence.isActive()) return@withLock true
+            val persisted = creds.load() ?: return@withLock false
+            when (val fetch = api.fetchSession(persisted.sessionId, persisted.memberToken)) {
+                is PartySessionFetch.Gone -> {
+                    Log.i(TAG, "party restore gone sid=${persisted.sessionId}")
+                    runCatching { api.endSession(persisted.sessionId, persisted.memberToken) }
+                    abandonLocal(restorePersistedQueue = true)
+                    false
+                }
+                PartySessionFetch.Transient -> {
+                    Log.w(TAG, "party restore transient sid=${persisted.sessionId}")
+                    false
+                }
+                is PartySessionFetch.Ok -> {
+                    try {
+                        api.registerPlaybackNode(
+                            persisted.sessionId,
+                            persisted.memberToken,
+                            persisted.deviceId,
+                        )
+                        memberToken = persisted.memberToken
+                        mirror.setCreds(persisted.sessionId, persisted.memberToken)
+                        mirror.updateSession(fetch.session)
+                        node.start(
+                            sessionId = persisted.sessionId,
+                            memberToken = persisted.memberToken,
+                            deviceId = persisted.deviceId,
+                        )
+                        val relative = fetch.session.spaUrl.ifBlank {
+                            "/party/${fetch.session.joinCode}"
+                        }
+                        _state.value = PartyHostState(
+                            active = true,
+                            sessionId = fetch.session.id,
+                            joinCode = fetch.session.joinCode,
+                            spaUrl = PartyApiClient.absoluteSpaUrl(relative),
+                            listeningMode = fetch.session.listeningMode,
+                        )
+                        Log.i(TAG, "party restored sid=${persisted.sessionId}")
+                        true
+                    } catch (e: Exception) {
+                        Log.w(TAG, "party restore register failed: ${e.message}")
+                        // Auth-ish failures → orphan clear; others keep creds.
+                        val msg = e.message.orEmpty()
+                        if (msg.contains("401") || msg.contains("403") || msg.contains("404")) {
+                            runCatching { api.endSession(persisted.sessionId, persisted.memberToken) }
+                            abandonLocal(restorePersistedQueue = true)
+                        }
+                        false
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun startParty(
         displayName: String = "Host",
@@ -81,17 +150,19 @@ class PartySessionController @Inject constructor(
                 seedPlaying = snap.playing,
                 listeningMode = listeningMode,
             )
-            val deviceId = api.newDeviceId()
+            val deviceId = creds.stableDeviceId()
             try {
                 api.registerPlaybackNode(created.session.id, created.memberToken, deviceId)
                 memberToken = created.memberToken
+                creds.save(created.session.id, created.memberToken, deviceId)
                 mirror.setCreds(created.session.id, created.memberToken)
                 mirror.updateSession(created.session)
-                node.start(created.session.id, created.memberToken)
+                node.start(created.session.id, created.memberToken, deviceId)
             } catch (e: Exception) {
                 runCatching { api.endSession(created.session.id, created.memberToken) }
                 node.stop()
                 memberToken = null
+                creds.clearSession()
                 mirror.clear()
                 throw e
             }
@@ -111,6 +182,7 @@ class PartySessionController @Inject constructor(
         } catch (e: Exception) {
             node.stop()
             memberToken = null
+            creds.clearSession()
             mirror.clear()
             val err = PartyHostState(error = e.message ?: "Failed to start party")
             _state.value = err
@@ -121,22 +193,43 @@ class PartySessionController @Inject constructor(
     }
 
     suspend fun endParty() = withContext(Dispatchers.IO) {
-        val sid = _state.value.sessionId
-        val token = memberToken
+        val sid = _state.value.sessionId ?: creds.load()?.sessionId
+        val token = memberToken ?: creds.load()?.memberToken
         try {
             if (sid != null && token != null) {
                 api.endSession(sid, token)
             }
         } finally {
-            withContext(Dispatchers.Main) {
-                // C1: reseed Dual from Room pre-party queue; never wipe persistence.
-                playbackManager.clearPartyPlayback(restorePersistedQueue = true)
-                node.stop()
-            }
-            memberToken = null
-            mirror.clear()
-            _state.value = PartyHostState()
+            abandonLocal(restorePersistedQueue = true)
         }
+    }
+
+    /**
+     * Server credentials changed — abandon any live or persisted party so the
+     * old token cannot outlive the account bind.
+     */
+    suspend fun endPartyForCredentialChange() = withContext(Dispatchers.IO) {
+        val sid = _state.value.sessionId ?: creds.load()?.sessionId
+        val token = memberToken ?: creds.load()?.memberToken
+        try {
+            if (sid != null && token != null) {
+                runCatching { api.endSession(sid, token) }
+            }
+        } finally {
+            abandonLocal(restorePersistedQueue = true)
+            creds.clearAll()
+        }
+    }
+
+    private suspend fun abandonLocal(restorePersistedQueue: Boolean) {
+        withContext(Dispatchers.Main) {
+            playbackManager.clearPartyPlayback(restorePersistedQueue = restorePersistedQueue)
+            node.stop()
+        }
+        memberToken = null
+        creds.clearSession()
+        mirror.clear()
+        _state.value = PartyHostState()
     }
 
     private data class SeedSnap(
@@ -145,4 +238,8 @@ class PartySessionController @Inject constructor(
         val positionMs: Long,
         val playing: Boolean,
     )
+
+    companion object {
+        private const val TAG = "PartySessionController"
+    }
 }

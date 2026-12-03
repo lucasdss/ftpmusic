@@ -193,6 +193,7 @@ class SettingsViewModel @Inject constructor(
     private val coverStylePackPreference: CoverStylePackPreference,
     private val coverCatalog: DefaultCollectionCoverCatalog,
     private val partyHealthProbe: PartyHealthProbe,
+    private val partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -849,6 +850,8 @@ class SettingsViewModel @Inject constructor(
         // Persist atomically + publish so the UI recomposes with the new config.
         serverConfigStore.set(input.url, input.username, input.password)
         viewModelScope.launch(Dispatchers.IO) {
+            // Old party memberToken must not outlive a server/account bind change.
+            runCatching { partySessionController.endPartyForCredentialChange() }
             runCatching { partyHealthProbe.probe() }
         }
         _state.value = _state.value.copy(

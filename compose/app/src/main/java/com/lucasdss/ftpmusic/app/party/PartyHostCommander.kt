@@ -31,12 +31,12 @@ class PartyHostCommander @Inject constructor(
     @Volatile private var lastAutoAdvanceEntryId: String? = null
 
     /**
-     * Invoked on Main after a successful transport **or queue** CAS so the
-     * hosting device does not wait solely on SSE echo (C6b Dual≡SoT). Set from
-     * [PartyPlaybackNode].
+     * Invoked after a successful transport **or queue** CAS so the hosting
+     * device does not wait solely on SSE echo (C6b Dual≡SoT). Suspend so the
+     * node can serialize with SSE apply off-Main. Set from [PartyPlaybackNode].
      */
     @Volatile
-    var localTransportApplier: ((PartySessionDocument) -> Unit)? = null
+    var localTransportApplier: (suspend (PartySessionDocument) -> Unit)? = null
 
     fun isPartyActive(): Boolean = fence.isActive()
 
@@ -73,12 +73,7 @@ class PartyHostCommander @Inject constructor(
                 mirror.markSuggestionStatus(suggestionId, status, action.wire)
                 if (action != PartySuggestionAction.Decline) {
                     val session = mirror.sessionOrNull() ?: return@launch
-                    val applier = localTransportApplier
-                    if (applier != null) {
-                        withContext(Dispatchers.Main) {
-                            applier.invoke(session)
-                        }
-                    }
+                    localTransportApplier?.invoke(session)
                 }
             } else if (pending != null) {
                 // Restore inbox item so a failed/exhausted CAS is not lost.
@@ -220,12 +215,7 @@ class PartyHostCommander @Inject constructor(
             return false
         }
         val session = applied ?: mirror.sessionOrNull() ?: return true
-        val applier = localTransportApplier
-        if (applier != null) {
-            withContext(Dispatchers.Main) {
-                applier.invoke(session)
-            }
-        }
+        localTransportApplier?.invoke(session)
         return true
     }
 
@@ -280,11 +270,9 @@ class PartyHostCommander @Inject constructor(
                 return@launch
             }
             // C6b: host-immediate apply (skip for volume — already local / SSE).
-            val applier = localTransportApplier
-            if (op != "setVolume" && applier != null) {
-                withContext(Dispatchers.Main) {
-                    applier.invoke(session)
-                }
+            // Applier serializes with SSE on IO; hops Main internally for Dual/player.
+            if (op != "setVolume") {
+                localTransportApplier?.invoke(session)
             }
         }
     }

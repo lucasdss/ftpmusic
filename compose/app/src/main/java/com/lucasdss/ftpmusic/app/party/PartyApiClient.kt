@@ -121,7 +121,7 @@ class PartyApiClient @Inject constructor(
         transportState: String,
         trackId: String,
         entryId: String,
-    ) {
+    ): PartyHeartbeatResult {
         val base = baseUrl()
         val body = JSONObject()
             .put("positionMs", positionMs)
@@ -135,9 +135,11 @@ class PartyApiClient @Inject constructor(
             .header("Authorization", "Bearer $memberToken")
             .post(body)
             .build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful && resp.code != 204) {
-                // Soft-fail; node will retry.
+        return http.newCall(req).execute().use { resp ->
+            when {
+                resp.isSuccessful -> PartyHeartbeatResult.Ok
+                resp.code == 409 -> PartyHeartbeatResult.NeedsReregister
+                else -> PartyHeartbeatResult.Failed(resp.code)
             }
         }
     }
@@ -153,9 +155,18 @@ class PartyApiClient @Inject constructor(
     }
 
     /** Full session snapshot for compact-delta revision gap resync. */
-    fun getSession(sessionId: String, memberToken: String): PartySessionDocument? {
+    fun getSession(sessionId: String, memberToken: String): PartySessionDocument? =
+        when (val fetch = fetchSession(sessionId, memberToken)) {
+            is PartySessionFetch.Ok -> fetch.session
+            else -> null
+        }
+
+    /**
+     * Cold-start rebind probe: Gone → clear persisted party; Transient → retry later.
+     */
+    fun fetchSession(sessionId: String, memberToken: String): PartySessionFetch {
         val base = baseUrl()
-        if (base.isBlank()) return null
+        if (base.isBlank()) return PartySessionFetch.Transient
         val req = Request.Builder()
             .url("$base/rest/ext/party/sessions/$sessionId")
             .header("Authorization", "Bearer $memberToken")
@@ -163,12 +174,18 @@ class PartyApiClient @Inject constructor(
             .build()
         return try {
             http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val raw = resp.body?.string().orEmpty()
-                PartyJson.parseSession(JSONObject(raw))
+                when (resp.code) {
+                    401, 403, 404 -> PartySessionFetch.Gone
+                    in 200..299 -> {
+                        val raw = resp.body?.string().orEmpty()
+                        val session = runCatching { PartyJson.parseSession(JSONObject(raw)) }.getOrNull()
+                        if (session != null) PartySessionFetch.Ok(session) else PartySessionFetch.Transient
+                    }
+                    else -> PartySessionFetch.Transient
+                }
             }
         } catch (_: Exception) {
-            null
+            PartySessionFetch.Transient
         }
     }
 

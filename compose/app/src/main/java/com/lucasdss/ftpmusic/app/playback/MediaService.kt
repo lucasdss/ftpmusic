@@ -465,6 +465,8 @@ class MediaService : MediaLibraryService() {
 
     @Inject lateinit var partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander
 
+    @Inject lateinit var partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController
+
     // Cached CastContext — avoids repeated getSharedInstance() calls
     private val castCtx: CastContext? by lazy {
         try {
@@ -2862,6 +2864,16 @@ class MediaService : MediaLibraryService() {
 
             // Fallback if early seat path was skipped (e.g. player not ready yet).
             launchQueueRestoreIfNeeded()
+            // Process-death rebind: restore host party node/SSE if durable creds exist.
+            scope.launch(Dispatchers.IO) {
+                runCatching { partySessionController.tryRestoreParty() }
+                    .onFailure {
+                        android.util.Log.w(
+                            "ftpmusic-party",
+                            "tryRestoreParty failed: ${it.message}",
+                        )
+                    }
+            }
         } catch (e: Exception) {
             android.util.Log.e("ftpmusic", "[MediaService] onCreate FAILED: ${e.message}", e)
             // Never survive half-wired: a running service with PlayerHolder.player

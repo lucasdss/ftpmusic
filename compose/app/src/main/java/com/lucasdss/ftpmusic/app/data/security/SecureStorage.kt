@@ -262,5 +262,12 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
          * completed for this install/account bind ("true" when done).
          */
         const val KEY_LISTEN_HISTORY_SEEDED = "listen_history_seeded"
+
+        /** Active Web Jam host session id (survive process death for rebind). */
+        const val KEY_PARTY_SESSION_ID = "party_session_id"
+        /** Host member token for the active party session. */
+        const val KEY_PARTY_MEMBER_TOKEN = "party_member_token"
+        /** Stable playback-node device id (lease continuity across rebind). */
+        const val KEY_PARTY_DEVICE_ID = "party_device_id"
     }
 }

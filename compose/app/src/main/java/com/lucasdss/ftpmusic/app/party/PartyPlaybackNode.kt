@@ -47,15 +47,18 @@ class PartyPlaybackNode @Inject constructor(
     private var heartbeatJob: Job? = null
     private var sessionId: String? = null
     private var memberToken: String? = null
+    private var deviceId: String? = null
     private var lastSession: PartySessionDocument? = null
     @Volatile private var heartbeatNow: Boolean = false
 
-    fun start(sessionId: String, memberToken: String) {
+    fun start(sessionId: String, memberToken: String, deviceId: String? = null) {
         stopInternal(clearFence = false)
         this.sessionId = sessionId
         this.memberToken = memberToken
+        this.deviceId = deviceId
         fence.setActive(true)
         // C6b: host NP CAS Ok → apply locally without waiting for SSE echo.
+        // Applier is suspend + mutex-serialized with SSE apply (off-Main).
         commander.localTransportApplier = { session -> applyHostCasSession(session) }
         sseJob = scope.launch { runSseLoop(sessionId, memberToken) }
         heartbeatJob = scope.launch { runHeartbeatLoop(sessionId, memberToken) }
@@ -66,13 +69,13 @@ class PartyPlaybackNode @Inject constructor(
     }
 
     /**
-     * Host-immediate transport apply after CAS (Main thread). Updates
-     * [lastSession] so the SSE echo is a no-op when identical.
+     * Host-immediate transport/queue apply after CAS. Serialized with SSE
+     * [applySession] via [applyMutex] on IO; Dual/player mutations hop to Main.
      *
-     * Drops stale revisions: a late CAS Ok for N+1 must not overwrite an SSE
-     * apply that already advanced to N+2 (wrong Dual seat / SoT rewind).
+     * Drops stale revisions after wait: a late CAS Ok for N+1 must not overwrite
+     * an SSE apply that already advanced to N+2.
      */
-    fun applyHostCasSession(session: PartySessionDocument) {
+    suspend fun applyHostCasSession(session: PartySessionDocument) = applyMutex.withLock {
         val prev = lastSession
         if (!PartyApplyPolicy.shouldApplyHostCasSession(prev, session)) {
             if (prev != null && session.revision < prev.revision) {
@@ -81,57 +84,59 @@ class PartyPlaybackNode @Inject constructor(
                     "drop stale host CAS rev=${session.revision} have=${prev.revision}",
                 )
             }
-            return
+            return@withLock
         }
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
         val transportChanged = PartyQueueApplier.transportChanged(prev, session)
         val intent = PartyQueueApplier.toIntent(session)
         // Apply Dual queue before publishing lastSession so SSE echo does not
         // see queueChanged=false while Exo still has the old order (Mode B resolve).
-        fence.runAsNode {
-            val dualIds = playbackManager.currentQueueMediaIdList()
-            val localIndex = playbackManager.currentQueueIndex()
-            val entryChanged = prev?.transport?.entryId != session.transport.entryId
-            val startIndex = PartyApplyPolicy.effectiveStartIndex(
-                localIndex = localIndex,
-                intentStartIndex = intent.startIndex,
-                transportEntryChanged = entryChanged,
-            )
-            val seated = if (startIndex == intent.startIndex) {
-                intent
-            } else {
-                intent.copy(startIndex = startIndex)
-            }
-            val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
-                queueChanged = queueChanged,
-                dualTrackIds = dualIds,
-                sessionTrackIds = seated.trackIds,
-                prevEntryIds = prev?.queue?.map { it.entryId },
-                sessionEntryIds = session.queue.map { it.entryId },
-            )
-            if (queueChanged && !skipQueueRebuild) {
-                applyQueue(seated, session, prev)
-                playbackManager.noteLocalQueueMutation(3_000L)
-            }
-            ensureDualMatchesSession(session, seated, prev)
-            val player = PlayerHolder.player
-            val sameEntry = prev?.transport?.entryId == session.transport.entryId
-            val needTransport = PartyApplyPolicy.shouldApplyTransport(
-                queueChanged = queueChanged,
-                transportChanged = transportChanged,
-                sameTransportEntry = sameEntry,
-                skipQueueRebuild = skipQueueRebuild,
-                localIndex = playbackManager.currentQueueIndex(),
-                intentStartIndex = seated.startIndex,
-                localPlaying = player?.isPlaying,
-                intentPlaying = seated.playing,
-                localPositionMs = player?.currentPosition,
-                intentPositionMs = seated.positionMs,
-            )
-            if (needTransport) {
-                applyTransport(seated)
-                if (!queueChanged || skipQueueRebuild) {
-                    playbackManager.noteLocalQueueMutation(500L)
+        withContext(Dispatchers.Main) {
+            fence.runAsNode {
+                val dualIds = playbackManager.currentQueueMediaIdList()
+                val localIndex = playbackManager.currentQueueIndex()
+                val entryChanged = prev?.transport?.entryId != session.transport.entryId
+                val startIndex = PartyApplyPolicy.effectiveStartIndex(
+                    localIndex = localIndex,
+                    intentStartIndex = intent.startIndex,
+                    transportEntryChanged = entryChanged,
+                )
+                val seated = if (startIndex == intent.startIndex) {
+                    intent
+                } else {
+                    intent.copy(startIndex = startIndex)
+                }
+                val skipQueueRebuild = PartyApplyPolicy.shouldSkipQueueRebuild(
+                    queueChanged = queueChanged,
+                    dualTrackIds = dualIds,
+                    sessionTrackIds = seated.trackIds,
+                    prevEntryIds = prev?.queue?.map { it.entryId },
+                    sessionEntryIds = session.queue.map { it.entryId },
+                )
+                if (queueChanged && !skipQueueRebuild) {
+                    applyQueue(seated, session, prev)
+                    playbackManager.noteLocalQueueMutation(3_000L)
+                }
+                ensureDualMatchesSession(session, seated, prev)
+                val player = PlayerHolder.player
+                val sameEntry = prev?.transport?.entryId == session.transport.entryId
+                val needTransport = PartyApplyPolicy.shouldApplyTransport(
+                    queueChanged = queueChanged,
+                    transportChanged = transportChanged,
+                    sameTransportEntry = sameEntry,
+                    skipQueueRebuild = skipQueueRebuild,
+                    localIndex = playbackManager.currentQueueIndex(),
+                    intentStartIndex = seated.startIndex,
+                    localPlaying = player?.isPlaying,
+                    intentPlaying = seated.playing,
+                    localPositionMs = player?.currentPosition,
+                    intentPositionMs = seated.positionMs,
+                )
+                if (needTransport) {
+                    applyTransport(seated)
+                    if (!queueChanged || skipQueueRebuild) {
+                        playbackManager.noteLocalQueueMutation(500L)
+                    }
                 }
             }
         }
@@ -147,6 +152,7 @@ class PartyPlaybackNode @Inject constructor(
         heartbeatJob = null
         sessionId = null
         memberToken = null
+        deviceId = null
         lastSession = null
         heartbeatNow = false
         commander.localTransportApplier = null
@@ -440,14 +446,34 @@ class PartyPlaybackNode @Inject constructor(
                 } else {
                     HEARTBEAT_PAUSED_INTERVAL_MS
                 }
-                api.heartbeat(
-                    sessionId = sessionId,
-                    memberToken = memberToken,
-                    positionMs = snap.positionMs,
-                    transportState = snap.state,
-                    trackId = snap.trackId,
-                    entryId = snap.entryId,
-                )
+                when (
+                    val result = api.heartbeat(
+                        sessionId = sessionId,
+                        memberToken = memberToken,
+                        positionMs = snap.positionMs,
+                        transportState = snap.state,
+                        trackId = snap.trackId,
+                        entryId = snap.entryId,
+                    )
+                ) {
+                    PartyHeartbeatResult.Ok -> Unit
+                    PartyHeartbeatResult.NeedsReregister -> {
+                        val did = deviceId
+                        if (did.isNullOrBlank()) {
+                            Log.w(TAG, "heartbeat 409 without deviceId; will retry")
+                        } else {
+                            Log.w(TAG, "heartbeat 409 → re-register deviceId=$did")
+                            runCatching {
+                                api.registerPlaybackNode(sessionId, memberToken, did)
+                            }.onFailure { e ->
+                                Log.w(TAG, "re-register after 409 failed: ${e.message}")
+                            }
+                        }
+                    }
+                    is PartyHeartbeatResult.Failed -> {
+                        Log.w(TAG, "heartbeat soft-fail code=${result.code}")
+                    }
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "heartbeat: ${e.message}")
             }

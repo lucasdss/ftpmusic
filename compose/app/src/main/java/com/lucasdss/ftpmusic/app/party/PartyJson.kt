@@ -38,6 +38,7 @@ internal object PartyJson {
                 coverId = e.optString("coverId"),
                 duration = e.optInt("duration"),
                 band = e.optString("band", "CONTEXT"),
+                queuedBy = e.optString("queuedBy").ifBlank { null },
             )
         }
         val t = o.optJSONObject("transport") ?: JSONObject()
@@ -202,6 +203,7 @@ internal object PartyJson {
             coverId = e.optString("coverId"),
             duration = e.optInt("duration"),
             band = e.optString("band", "CONTEXT"),
+            queuedBy = e.optString("queuedBy").ifBlank { null },
         )
     }
 

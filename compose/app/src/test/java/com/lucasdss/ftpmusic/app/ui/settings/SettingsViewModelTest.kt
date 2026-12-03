@@ -121,6 +121,7 @@ class SettingsViewModelTest {
         mockk(relaxed = true), // coverStylePackPreference
         mockk(relaxed = true), // coverCatalog
         mockk(relaxed = true), // partyHealthProbe
+        mockk(relaxed = true), // partySessionController
     )
 
     @Test

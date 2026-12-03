@@ -23,7 +23,7 @@ class PartyJsonTest {
                 "joinCode": "aabbccddee",
                 "revision": 2,
                 "listeningMode": "listen_along",
-                "queue": [{"entryId":"e1","trackId":"t1","title":"Song","artist":"Art","band":"PRIORITY"}],
+                "queue": [{"entryId":"e1","trackId":"t1","title":"Song","artist":"Art","band":"PRIORITY","queuedBy":"alice"}],
                 "transport": {"state":"paused","trackId":"t1","entryId":"e1","positionMs":12}
               },
               "memberToken": "tok",
@@ -38,8 +38,19 @@ class PartyJsonTest {
         assertEquals("/party/aabbccddee", created.spaUrl)
         assertEquals(1, created.session.queue.size)
         assertEquals("PRIORITY", created.session.queue[0].band)
+        assertEquals("alice", created.session.queue[0].queuedBy)
         assertEquals("paused", created.session.transport.state)
         assertEquals(PartyListeningMode.ListenAlong, created.session.listeningMode)
+    }
+
+    @Test
+    fun parseQueueEntryQueuedByBlankBecomesNull() {
+        val s = PartyJson.parseSession(
+            JSONObject(
+                """{"id":"s","joinCode":"c","revision":1,"queue":[{"entryId":"e1","trackId":"t1","queuedBy":""}],"transport":{"state":"stopped"}}""",
+            ),
+        )
+        assertEquals(null, s.queue[0].queuedBy)
     }
 
     @Test

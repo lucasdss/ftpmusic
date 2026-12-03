@@ -42,6 +42,8 @@ data class PartyQueueEntry(
     val coverId: String = "",
     val duration: Int = 0,
     val band: String = "CONTEXT",
+    /** Username of the member who queued this entry (wire `queuedBy`). */
+    val queuedBy: String? = null,
 )
 
 data class PartyTransport(
@@ -128,6 +130,22 @@ enum class PartySuggestionAction(val wire: String) {
     PlayNext("play_next"),
     Add("add"),
     Decline("decline"),
+}
+
+/** Playback-node heartbeat outcome (Go fails-closed on missing lease → 409). */
+sealed class PartyHeartbeatResult {
+    data object Ok : PartyHeartbeatResult()
+    /** Lease missing — caller should re-register the playback node. */
+    data object NeedsReregister : PartyHeartbeatResult()
+    data class Failed(val code: Int) : PartyHeartbeatResult()
+}
+
+/** Session GET for cold-start rebind (distinguish gone vs transient). */
+sealed class PartySessionFetch {
+    data class Ok(val session: PartySessionDocument) : PartySessionFetch()
+    /** 401/403/404 — clear persisted party creds. */
+    data object Gone : PartySessionFetch()
+    data object Transient : PartySessionFetch()
 }
 
 /** Intent derived from a session snapshot for Dual/player apply. */
