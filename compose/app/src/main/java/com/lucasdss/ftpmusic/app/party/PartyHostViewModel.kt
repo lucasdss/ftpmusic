@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.ui.player.PartyHubTab
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,23 +43,28 @@ class PartyHostViewModel @Inject constructor(
     val members: StateFlow<List<PartyMember>> = mirror.members
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** trackId → queuedBy display label for host queue attribution. */
+    val queuedByByTrackId: StateFlow<Map<String, String>> = mirror.queuedByByTrackId
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     private val _showConfirm = MutableStateFlow(false)
     val showConfirm: StateFlow<Boolean> = _showConfirm.asStateFlow()
 
     private val _showEndConfirm = MutableStateFlow(false)
     val showEndConfirm: StateFlow<Boolean> = _showEndConfirm.asStateFlow()
 
-    private val _showInvite = MutableStateFlow(false)
-    val showInvite: StateFlow<Boolean> = _showInvite.asStateFlow()
+    private val _showHub = MutableStateFlow(false)
+    val showHub: StateFlow<Boolean> = _showHub.asStateFlow()
 
-    private val _showSuggestionInbox = MutableStateFlow(false)
-    val showSuggestionInbox: StateFlow<Boolean> = _showSuggestionInbox.asStateFlow()
+    private val _hubTab = MutableStateFlow(PartyHubTab.Invite)
+    val hubTab: StateFlow<PartyHubTab> = _hubTab.asStateFlow()
 
-    private val _showMembers = MutableStateFlow(false)
-    val showMembers: StateFlow<Boolean> = _showMembers.asStateFlow()
+    /** Pre-start history sheet (from confirm dialog) — not the live hub. */
+    private val _showHistoryStandalone = MutableStateFlow(false)
+    val showHistoryStandalone: StateFlow<Boolean> = _showHistoryStandalone.asStateFlow()
 
-    private val _showHistory = MutableStateFlow(false)
-    val showHistory: StateFlow<Boolean> = _showHistory.asStateFlow()
+    private val _resolvingSuggestionIds = MutableStateFlow<Set<String>>(emptySet())
+    val resolvingSuggestionIds: StateFlow<Set<String>> = _resolvingSuggestionIds.asStateFlow()
 
     private val _historyItems = MutableStateFlow<List<PartyHistorySummary>>(emptyList())
     val historyItems: StateFlow<List<PartyHistorySummary>> = _historyItems.asStateFlow()
@@ -75,17 +82,12 @@ class PartyHostViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { health.probe() }
         }
-        viewModelScope.launch {
-            mirror.suggestions.collect { list ->
-                if (list.isEmpty()) _showSuggestionInbox.value = false
-            }
-        }
     }
 
     /** User tapped Start Party — ask confirm unless already live (re-open invite). */
     fun onStartPartyClicked() {
         if (partyState.value.active) {
-            _showInvite.value = true
+            openHub(PartyHubTab.Invite)
             return
         }
         if (partyState.value.starting) return
@@ -104,7 +106,9 @@ class PartyHostViewModel @Inject constructor(
         viewModelScope.launch {
             val result = controller.startParty(listeningMode = listeningMode)
             if (result.active && !result.spaUrl.isNullOrBlank()) {
-                _showInvite.value = true
+                openHub(PartyHubTab.Invite)
+            } else if (result.active) {
+                openHub(PartyHubTab.Invite)
             } else if (!result.error.isNullOrBlank()) {
                 android.widget.Toast.makeText(
                     context,
@@ -115,14 +119,29 @@ class PartyHostViewModel @Inject constructor(
         }
     }
 
-    fun dismissInvite() {
-        _showInvite.value = false
+    fun openHub(tab: PartyHubTab) {
+        if (!partyState.value.active) return
+        if (tab == PartyHubTab.History) {
+            loadHistoryList(contextMessageUnavailable = true)
+        }
+        _hubTab.value = tab
+        _showHub.value = true
+        _showHistoryStandalone.value = false
+    }
+
+    fun setHubTab(tab: PartyHubTab) {
+        if (tab == PartyHubTab.History) {
+            loadHistoryList(contextMessageUnavailable = true)
+        }
+        _hubTab.value = tab
+    }
+
+    fun dismissHub() {
+        _showHub.value = false
     }
 
     fun openInvite() {
-        if (partyState.value.active) {
-            _showInvite.value = true
-        }
+        if (partyState.value.active) openHub(PartyHubTab.Invite)
     }
 
     /** User tapped End Party — ask confirm before tearing down the session. */
@@ -137,7 +156,7 @@ class PartyHostViewModel @Inject constructor(
 
     fun confirmEndParty(context: Context) {
         _showEndConfirm.value = false
-        _showInvite.value = false
+        _showHub.value = false
         viewModelScope.launch {
             controller.endParty()
             android.widget.Toast.makeText(
@@ -173,39 +192,34 @@ class PartyHostViewModel @Inject constructor(
         ).show()
     }
 
-    fun openSuggestionInbox() {
-        if (mirror.suggestions.value.isEmpty()) return
-        _showSuggestionInbox.value = true
+    fun copyJoinCode(context: Context) {
+        val code = partyState.value.joinCode?.takeIf { it.isNotBlank() } ?: return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Party join code", code))
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.player_party_join_code_copied),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
     }
 
-    fun dismissSuggestionInbox() {
-        _showSuggestionInbox.value = false
+    fun openSuggestionInbox() {
+        if (!partyState.value.active) return
+        openHub(PartyHubTab.Suggestions)
     }
 
     fun openMembers() {
         if (!partyState.value.active) return
-        _showMembers.value = true
-    }
-
-    fun dismissMembers() {
-        _showMembers.value = false
+        openHub(PartyHubTab.People)
     }
 
     fun openHistory() {
-        _showHistory.value = true
-        _historyDetail.value = null
-        _historyError.value = null
-        viewModelScope.launch {
-            _historyLoading.value = true
-            val items = withContext(Dispatchers.IO) {
-                runCatching { api.listHistory() }.getOrElse { emptyList() }
-            }
-            _historyItems.value = items
-            _historyLoading.value = false
-            if (items.isEmpty() && !health.isAvailable()) {
-                _historyError.value = "Web Jam unavailable"
-            }
+        if (partyState.value.active) {
+            openHub(PartyHubTab.History)
+            return
         }
+        _showHistoryStandalone.value = true
+        loadHistoryList(contextMessageUnavailable = true)
     }
 
     fun openHistoryDetail(id: String) {
@@ -218,7 +232,7 @@ class PartyHostViewModel @Inject constructor(
             _historyDetail.value = detail
             _historyLoading.value = false
             if (detail == null) {
-                _historyError.value = "Couldn’t load party history"
+                _historyError.value = "load_failed"
             }
         }
     }
@@ -228,14 +242,53 @@ class PartyHostViewModel @Inject constructor(
         _historyError.value = null
     }
 
-    fun dismissHistory() {
-        _showHistory.value = false
+    fun dismissHistoryStandalone() {
+        _showHistoryStandalone.value = false
         _historyDetail.value = null
         _historyError.value = null
     }
 
-    fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
-        // Keep inbox item until CAS succeeds; commander restores on failure.
-        commander.resolveSuggestion(suggestionId, action)
+    fun retryHistory() {
+        val detailId = _historyDetail.value?.summary?.id
+        if (detailId != null) {
+            openHistoryDetail(detailId)
+        } else {
+            loadHistoryList(contextMessageUnavailable = true)
+        }
+    }
+
+    fun resolveSuggestion(context: Context, suggestionId: String, action: PartySuggestionAction) {
+        _resolvingSuggestionIds.update { it + suggestionId }
+        commander.resolveSuggestion(suggestionId, action) { ok ->
+            _resolvingSuggestionIds.update { it - suggestionId }
+            if (!ok) {
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.player_party_cas_failed),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    private fun loadHistoryList(contextMessageUnavailable: Boolean) {
+        _historyDetail.value = null
+        _historyError.value = null
+        viewModelScope.launch {
+            _historyLoading.value = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching { api.listHistory() }
+            }
+            _historyLoading.value = false
+            result.onSuccess { items ->
+                _historyItems.value = items
+                if (items.isEmpty() && !health.isAvailable() && contextMessageUnavailable) {
+                    _historyError.value = "unavailable"
+                }
+            }.onFailure {
+                _historyItems.value = emptyList()
+                _historyError.value = if (!health.isAvailable()) "unavailable" else "load_failed"
+            }
+        }
     }
 }

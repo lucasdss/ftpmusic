@@ -19,4 +19,13 @@ describe('queueChangeToast', () => {
     expect(changed.toast).toBe(true)
     expect(changed.nextPrev).toBe('e1:t1,e2:t2')
   })
+
+  it('suppresses toast while suggestion resolve window is open', () => {
+    const suppressed = shouldToastQueueChange('a', 'b', 1000, 1500)
+    expect(suppressed.toast).toBe(false)
+    expect(suppressed.nextPrev).toBe('b')
+
+    const after = shouldToastQueueChange('a', 'b', 1600, 1500)
+    expect(after.toast).toBe(true)
+  })
 })

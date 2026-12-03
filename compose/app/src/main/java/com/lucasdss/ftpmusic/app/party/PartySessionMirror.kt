@@ -24,6 +24,9 @@ class PartySessionMirror @Inject constructor() {
     private val _members = MutableStateFlow<List<PartyMember>>(emptyList())
     val members: StateFlow<List<PartyMember>> = _members.asStateFlow()
 
+    private val _queuedByByTrackId = MutableStateFlow<Map<String, String>>(emptyMap())
+    val queuedByByTrackId: StateFlow<Map<String, String>> = _queuedByByTrackId.asStateFlow()
+
     data class Creds(val sessionId: String, val memberToken: String)
 
     fun setCreds(sessionId: String, memberToken: String) {
@@ -35,11 +38,19 @@ class PartySessionMirror @Inject constructor() {
         snapshot.set(null)
         publishSuggestions(emptyList())
         _members.value = emptyList()
+        _queuedByByTrackId.value = emptyMap()
     }
 
     fun updateSession(session: PartySessionDocument) {
         snapshot.set(session)
         _members.value = session.members
+        val labels = session.members.flatMap { m ->
+            listOf(m.memberId to m.label, m.username to m.label)
+        }.toMap()
+        _queuedByByTrackId.value = session.queue.mapNotNull { entry ->
+            val by = entry.queuedBy?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            entry.trackId to (labels[by] ?: by)
+        }.toMap()
     }
 
     /** Replace the full suggestion log (GET resync). */

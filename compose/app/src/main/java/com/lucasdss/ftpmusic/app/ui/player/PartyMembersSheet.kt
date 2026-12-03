@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,64 +35,95 @@ import com.lucasdss.ftpmusic.app.ui.spacingXL
 @Composable
 fun PartyMembersSheet(
     members: List<PartyMember>,
+    onInviteMore: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val ordered = members.sortedWith(
-        compareByDescending<PartyMember> { it.isHost }.thenBy { it.joinedAt },
-    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.testTag("party_members_sheet"),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacingXL(), vertical = spacingL()),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        PartyMembersContent(
+            members = members,
+            onInviteMore = onInviteMore,
+        )
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .testTag("party_members_done"),
         ) {
+            Text(stringResource(R.string.player_party_invite_done))
+        }
+        Spacer(Modifier.height(spacingM()))
+    }
+}
+
+@Composable
+fun PartyMembersContent(
+    members: List<PartyMember>,
+    onInviteMore: () -> Unit = {},
+) {
+    val ordered = members.sortedWith(
+        compareByDescending<PartyMember> { it.isHost }.thenBy { it.joinedAt },
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = spacingXL(), vertical = spacingL()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.player_party_people_title),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+            color = BrandPurple,
+        )
+        Spacer(Modifier.height(spacingS()))
+        Text(
+            stringResource(R.string.player_party_people_hint, members.size),
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(spacingL()))
+        if (members.size <= 1) {
             Text(
-                stringResource(R.string.player_party_people_title),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 18.sp,
-                color = BrandPurple,
-            )
-            Spacer(Modifier.height(spacingS()))
-            Text(
-                stringResource(R.string.player_party_people_hint, members.size),
+                stringResource(R.string.player_party_people_empty),
                 fontSize = 13.sp,
+                modifier = Modifier.testTag("party_members_empty"),
             )
-            Spacer(Modifier.height(spacingL()))
-            ordered.forEach { member ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = spacingS())
-                        .testTag("party_member_${member.memberId}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(member.label, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-                    }
-                    Text(
-                        if (member.isHost) {
-                            stringResource(R.string.player_party_role_host)
-                        } else {
-                            stringResource(R.string.player_party_role_guest)
-                        },
-                        fontSize = 13.sp,
-                    )
-                }
-                Spacer(Modifier.height(spacingM()))
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("party_members_done"),
+            Spacer(Modifier.height(spacingM()))
+            OutlinedButton(
+                onClick = onInviteMore,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("party_members_invite_more"),
             ) {
-                Text(stringResource(R.string.player_party_invite_done))
+                Text(stringResource(R.string.player_party_invite_more))
+            }
+            Spacer(Modifier.height(spacingL()))
+        }
+        ordered.forEach { member ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = spacingS())
+                    .testTag("party_member_${member.memberId}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(member.label, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                }
+                Text(
+                    if (member.isHost) {
+                        stringResource(R.string.player_party_role_host)
+                    } else {
+                        stringResource(R.string.player_party_role_guest)
+                    },
+                    fontSize = 13.sp,
+                )
             }
             Spacer(Modifier.height(spacingM()))
         }

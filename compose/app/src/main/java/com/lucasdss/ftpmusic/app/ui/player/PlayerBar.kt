@@ -174,6 +174,7 @@ fun PlayerBar(
     onOpenPartyInvite: () -> Unit = {},
     partySuggestionCount: Int = 0,
     onOpenPartySuggestions: () -> Unit = {},
+    partyQueuedByByTrackId: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     with(state) {
@@ -186,6 +187,11 @@ fun PlayerBar(
                 onSkipPrev = onSkipPrev,
                 onSkipNext = onSkipNext,
                 onClick = onClick,
+                partyActive = partyActive,
+                partyListeningMode = partyListeningMode,
+                partySuggestionCount = partySuggestionCount,
+                onOpenPartyInvite = onOpenPartyInvite,
+                onOpenPartySuggestions = onOpenPartySuggestions,
                 modifier = modifier,
             )
         } else {
@@ -362,10 +368,15 @@ fun PlayerBar(
                         defaultQueuePlaylistName = defaultQueuePlaylistName,
                         partyAvailable = partyAvailable,
                         partyActive = partyActive,
+                        partyListeningMode = partyListeningMode,
+                        partySuggestionCount = partySuggestionCount,
                         onStartParty = onStartParty,
                         onEndParty = onEndParty,
                         onCopyPartyLink = onCopyPartyLink,
                         onSharePartyLink = onSharePartyLink,
+                        onOpenPartyInvite = onOpenPartyInvite,
+                        onOpenPartySuggestions = onOpenPartySuggestions,
+                        partyQueuedByByTrackId = partyQueuedByByTrackId,
                     )
 
                     // ── Lyrics overlay — slides up over the player ──
@@ -399,6 +410,11 @@ private fun PlayerMiniBar(
     onSkipPrev: () -> Unit,
     onSkipNext: () -> Unit,
     onClick: () -> Unit,
+    partyActive: Boolean = false,
+    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    partySuggestionCount: Int = 0,
+    onOpenPartyInvite: () -> Unit = {},
+    onOpenPartySuggestions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     with(state) {
@@ -556,6 +572,56 @@ private fun PlayerMiniBar(
                         }
                     }
                 }
+                if (partyActive) {
+                    Spacer(Modifier.width(spacingXS()))
+                    val partyAccent = PartyModeChrome.accent(partyListeningMode)
+                    val modeCd = stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
+                    Box(
+                        Modifier
+                            .size(adp(36f))
+                            .clip(CircleShape)
+                            .background(partyAccent.copy(alpha = 0.22f))
+                            .clickable { onOpenPartyInvite() }
+                            .testTag("party_mini_invite"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            PartyModeChrome.icon(partyListeningMode),
+                            contentDescription = stringResource(R.string.player_party_mini_invite_cd, modeCd),
+                            tint = partyAccent,
+                            modifier = Modifier.size(adp(18f)),
+                        )
+                    }
+                    if (partySuggestionCount > 0) {
+                        Spacer(Modifier.width(spacingXS()))
+                        BadgedBox(
+                            badge = {
+                                Badge(
+                                    containerColor = partyAccent,
+                                    contentColor = Color.White,
+                                ) {
+                                    Text(
+                                        if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
+                                        fontSize = 9.sp,
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .clickable { onOpenPartySuggestions() }
+                                .testTag("party_mini_suggestions"),
+                        ) {
+                            Icon(
+                                Icons.Default.Notifications,
+                                stringResource(
+                                    R.string.player_party_suggestion_badge_cd,
+                                    partySuggestionCount,
+                                ),
+                                tint = partyAccent,
+                                modifier = Modifier.size(adp(28f)),
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(spacingS()))
                 // Controls — Play/Pause (+ buffering) + Skip Next
                 val miniHaptics = LocalHapticFeedback.current
@@ -657,30 +723,40 @@ private fun PlayerFullHeader(
                 Modifier.fillMaxWidth()
                     .background(partyAccent.copy(alpha = 0.14f))
                     .padding(horizontal = spacingXL(), vertical = spacingS())
-                    .clickable { onOpenPartyInvite() }
                     .testTag("party_live_banner"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    partyIcon,
-                    modeCd,
-                    tint = partyAccent,
-                    modifier = Modifier
-                        .size(adp(12f))
-                        .testTag("party_live_mode_icon"),
-                )
-                Spacer(Modifier.width(spacingS()))
-                FittingText(
-                    text = partyLiveBannerLabel(partyListeningMode, partyJoinCode),
-                    color = partyAccent,
-                    fontSize = textLabelS(),
-                    minFontSize = textMicro(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (partySuggestionCount > 0) {
-                    BadgedBox(
-                        badge = {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clickable(
+                            onClick = onOpenPartyInvite,
+                            onClickLabel = stringResource(R.string.player_party_open_invite_cd),
+                        )
+                        .testTag("party_live_banner_invite"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        partyIcon,
+                        modeCd,
+                        tint = partyAccent,
+                        modifier = Modifier
+                            .size(adp(12f))
+                            .testTag("party_live_mode_icon"),
+                    )
+                    Spacer(Modifier.width(spacingS()))
+                    FittingText(
+                        text = partyLiveBannerLabel(partyListeningMode, partyJoinCode),
+                        color = partyAccent,
+                        fontSize = textLabelS(),
+                        minFontSize = textMicro(),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                BadgedBox(
+                    badge = {
+                        if (partySuggestionCount > 0) {
                             Badge(
                                 containerColor = partyAccent,
                                 contentColor = Color.White,
@@ -690,24 +766,24 @@ private fun PlayerFullHeader(
                                     fontSize = 10.sp,
                                 )
                             }
-                        },
+                        }
+                    },
+                    modifier = Modifier
+                        .clickable { onOpenPartySuggestions() }
+                        .padding(end = spacingXS())
+                        .testTag("party_banner_suggestions"),
+                ) {
+                    Icon(
+                        Icons.Default.Notifications,
+                        stringResource(
+                            R.string.player_party_suggestion_badge_cd,
+                            partySuggestionCount,
+                        ),
+                        tint = partyAccent,
                         modifier = Modifier
-                            .clickable { onOpenPartySuggestions() }
-                            .padding(end = spacingXS())
-                            .testTag("party_banner_suggestions"),
-                    ) {
-                        Icon(
-                            Icons.Default.Notifications,
-                            stringResource(
-                                R.string.player_party_suggestion_badge_cd,
-                                partySuggestionCount,
-                            ),
-                            tint = partyAccent,
-                            modifier = Modifier
-                                .size(adp(28f))
-                                .padding(adp(4f)),
-                        )
-                    }
+                            .size(adp(28f))
+                            .padding(adp(4f)),
+                    )
                 }
                 Icon(
                     Icons.Default.ContentCopy,
@@ -731,7 +807,7 @@ private fun PlayerFullHeader(
                 )
                 Text(
                     stringResource(R.string.player_party_end),
-                    color = partyAccent,
+                    color = DestructiveRed,
                     fontSize = textLabelS(),
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -1442,10 +1518,15 @@ private fun BoxScope.PlayerQueuePanel(
     defaultQueuePlaylistName: String,
     partyAvailable: Boolean = false,
     partyActive: Boolean = false,
+    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    partySuggestionCount: Int = 0,
     onStartParty: () -> Unit = {},
     onEndParty: () -> Unit = {},
     onCopyPartyLink: () -> Unit = {},
     onSharePartyLink: () -> Unit = {},
+    onOpenPartyInvite: () -> Unit = {},
+    onOpenPartySuggestions: () -> Unit = {},
+    partyQueuedByByTrackId: Map<String, String> = emptyMap(),
 ) {
     with(state) {
         var selectionMode by remember { mutableStateOf(false) }
@@ -2085,10 +2166,54 @@ private fun BoxScope.PlayerQueuePanel(
                                     )
                                     if (partyAvailable || partyActive) {
                                         if (partyActive) {
+                                            val partyAccent = PartyModeChrome.accent(partyListeningMode)
+                                            Icon(
+                                                PartyModeChrome.icon(partyListeningMode),
+                                                stringResource(R.string.player_party_open_invite_cd),
+                                                tint = partyAccent,
+                                                modifier = Modifier
+                                                    .size(adp(48f))
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onOpenPartyInvite() }
+                                                    .testTag("queue_sheet_party_invite"),
+                                            )
+                                            BadgedBox(
+                                                badge = {
+                                                    if (partySuggestionCount > 0) {
+                                                        Badge(
+                                                            containerColor = partyAccent,
+                                                            contentColor = Color.White,
+                                                        ) {
+                                                            Text(
+                                                                if (partySuggestionCount > 9) {
+                                                                    "9+"
+                                                                } else {
+                                                                    partySuggestionCount.toString()
+                                                                },
+                                                                fontSize = 9.sp,
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .padding(end = spacingXS())
+                                                    .clickable { onOpenPartySuggestions() }
+                                                    .testTag("queue_sheet_party_suggestions"),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Notifications,
+                                                    stringResource(
+                                                        R.string.player_party_suggestion_badge_cd,
+                                                        partySuggestionCount,
+                                                    ),
+                                                    tint = partyAccent,
+                                                    modifier = Modifier.size(adp(40f)),
+                                                )
+                                            }
                                             Icon(
                                                 Icons.Default.ContentCopy,
                                                 stringResource(R.string.player_party_copy_link),
-                                                tint = BrandPurple,
+                                                tint = partyAccent,
                                                 modifier = Modifier
                                                     .size(adp(48f))
                                                     .padding(end = spacingXS())
@@ -2098,7 +2223,7 @@ private fun BoxScope.PlayerQueuePanel(
                                             Icon(
                                                 Icons.Default.Share,
                                                 stringResource(R.string.player_party_share_link),
-                                                tint = BrandPurple,
+                                                tint = partyAccent,
                                                 modifier = Modifier
                                                     .size(adp(48f))
                                                     .padding(end = spacingXS())
@@ -2108,7 +2233,7 @@ private fun BoxScope.PlayerQueuePanel(
                                             Icon(
                                                 Icons.Default.Close,
                                                 stringResource(R.string.player_party_end),
-                                                tint = BrandPurple,
+                                                tint = DestructiveRed,
                                                 modifier = Modifier
                                                     .size(adp(48f))
                                                     .padding(end = spacingXS())
@@ -2232,6 +2357,7 @@ private fun BoxScope.PlayerQueuePanel(
                                                 onDragStopped = { onCommitQueueReorder() },
                                             )
                                         },
+                                        queuedByLabel = track.trackId?.let { partyQueuedByByTrackId[it] },
                                     )
                                 }
                             }
@@ -2306,6 +2432,7 @@ private fun BoxScope.PlayerQueuePanel(
                                                 onDragStopped = { onCommitQueueReorder() },
                                             )
                                         },
+                                        queuedByLabel = track.trackId?.let { partyQueuedByByTrackId[it] },
                                     )
                                 }
                             }
@@ -2437,6 +2564,7 @@ private fun BoxScope.PlayerQueuePanel(
                                                 onDragStopped = { onCommitQueueReorder() },
                                             )
                                         },
+                                        queuedByLabel = track.trackId?.let { partyQueuedByByTrackId[it] },
                                     )
                                 }
                             }
@@ -2513,6 +2641,7 @@ private fun BoxScope.PlayerQueuePanel(
                                                 onDragStopped = { onCommitQueueReorder() },
                                             )
                                         },
+                                        queuedByLabel = track.trackId?.let { partyQueuedByByTrackId[it] },
                                     )
                                 }
                             }
@@ -3076,6 +3205,7 @@ private fun QueueDismissTrackRow(
     onToggleSelect: () -> Unit = {},
     onLongPressSelect: () -> Unit = {},
     dragHandleModifier: Modifier = Modifier,
+    queuedByLabel: String? = null,
 ) {
     if (selectionMode) {
         QueueTrackRow(
@@ -3091,6 +3221,7 @@ private fun QueueDismissTrackRow(
             onToggleSelect = onToggleSelect,
             onLongPressSelect = onLongPressSelect,
             dragHandleModifier = dragHandleModifier,
+            queuedByLabel = queuedByLabel,
         )
         return
     }
@@ -3133,6 +3264,7 @@ private fun QueueDismissTrackRow(
             onToggleSelect = onToggleSelect,
             onLongPressSelect = onLongPressSelect,
             dragHandleModifier = dragHandleModifier,
+            queuedByLabel = queuedByLabel,
         )
     }
 }
@@ -3153,6 +3285,7 @@ private fun QueueTrackRow(
     onToggleSelect: () -> Unit = {},
     onLongPressSelect: () -> Unit = {},
     dragHandleModifier: Modifier = Modifier,
+    queuedByLabel: String? = null,
 ) {
     val rowBg = when {
         selected -> MaterialTheme.colorScheme.surfaceVariant
@@ -3241,6 +3374,18 @@ private fun QueueTrackRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (!queuedByLabel.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.player_party_added_by, queuedByLabel),
+                    color = BrandPurple.copy(alpha = 0.9f),
+                    fontSize = textLabelS(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("queue_track_queued_by"),
                 )
             }
             if (track.durationMs > 0) {

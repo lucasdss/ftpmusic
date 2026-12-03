@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,7 +37,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -110,11 +113,18 @@ fun PartyModeConfirmDialog(
                     onSelect = { selectedMode = it.wire },
                 )
                 Spacer(Modifier.height(spacingS()))
+                val selectedHint = stringResource(hintRes(selected))
                 Text(
-                    stringResource(hintRes(selected)),
+                    selectedHint,
                     color = Muted,
                     fontSize = 12.sp,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = selectedHint
+                        }
+                        .testTag("party_mode_confirm_hint"),
                 )
                 Spacer(Modifier.height(spacingS()))
                 TextButton(
@@ -181,7 +191,10 @@ private fun PartyModePickerRow(
 ) {
     val modes = PartyModeConfirmSelection.modesInDisplayOrder()
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .testTag("party_mode_picker_group"),
         horizontalArrangement = Arrangement.spacedBy(spacingM()),
     ) {
         modes.forEach { mode ->

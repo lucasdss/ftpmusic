@@ -55,8 +55,15 @@ class PartyHostCommander @Inject constructor(
         enqueueTransport("setVolume", volume = volume.coerceIn(0f, 1f))
 
     /** Host resolves a Mode B suggestion (play_now / play_next / add / decline). */
-    fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {
-        if (!isPartyActive()) return
+    fun resolveSuggestion(
+        suggestionId: String,
+        action: PartySuggestionAction,
+        onDone: ((Boolean) -> Unit)? = null,
+    ) {
+        if (!isPartyActive()) {
+            onDone?.invoke(false)
+            return
+        }
         scope.launch {
             val pending = mirror.pendingSuggestions.value.firstOrNull { it.id == suggestionId }
             val ok = casOnce { rev, sid, token ->
@@ -72,13 +79,14 @@ class PartyHostCommander @Inject constructor(
                 val status = if (action == PartySuggestionAction.Decline) "declined" else "accepted"
                 mirror.markSuggestionStatus(suggestionId, status, action.wire)
                 if (action != PartySuggestionAction.Decline) {
-                    val session = mirror.sessionOrNull() ?: return@launch
-                    localTransportApplier?.invoke(session)
+                    val session = mirror.sessionOrNull()
+                    if (session != null) localTransportApplier?.invoke(session)
                 }
             } else if (pending != null) {
                 // Restore inbox item so a failed/exhausted CAS is not lost.
                 mirror.offerSuggestion(pending)
             }
+            onDone?.invoke(ok)
         }
     }
 

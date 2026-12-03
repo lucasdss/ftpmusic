@@ -165,6 +165,27 @@ export function suggestAlbum(sessionId: string, albumId: string) {
   })
 }
 
+export function listSuggestions(sessionId: string) {
+  return api<{ suggestions: Suggestion[] }>(
+    `/rest/ext/party/sessions/${sessionId}/suggestions`,
+  )
+}
+
+/** Guest-facing toast copy for host resolve actions. */
+export function suggestionResolvedToast(ev: SuggestionResolved): string {
+  if (ev.status === 'declined' || ev.action === 'decline') return 'Declined'
+  switch (ev.action) {
+    case 'play_now':
+      return 'Playing now'
+    case 'play_next':
+      return 'Queued next'
+    case 'add':
+      return 'Added to queue'
+    default:
+      return 'Suggestion accepted'
+  }
+}
+
 export function searchLibrary(sessionId: string, q: string) {
   return api<LibrarySearchResult>(
     `/rest/ext/party/sessions/${sessionId}/library/search?q=${encodeURIComponent(q)}`,

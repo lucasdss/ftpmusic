@@ -9,13 +9,16 @@ import {
   getSession,
   getStoredMemberId,
   join,
+  listSuggestions,
   queueOp,
   resolve,
   searchLibrary,
   setStoredMemberId,
   suggestAlbum,
+  suggestionResolvedToast,
   suggestTrack,
   transportOp,
+  type Suggestion,
 } from './api'
 import { CoverArt } from './CoverArt'
 import { suggestedGuestDisplayName } from './guestDisplayName'
@@ -68,10 +71,12 @@ export default function App() {
   const [pin, setPin] = useState('')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
+  const [resolvingParty, setResolvingParty] = useState(!!joinCode)
   const [pinRequired, setPinRequired] = useState(false)
   const [sessionId, setSessionId] = useState('')
   const [tab, setTab] = useState<Tab>('now')
   const [peopleOpen, setPeopleOpen] = useState(false)
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false)
   const [queueBusy, setQueueBusy] = useState(false)
   const [transportBusy, setTransportBusy] = useState(false)
   const [toast, setToast] = useState('')
@@ -83,6 +88,8 @@ export default function App() {
   const listenVolumeBeforeMute = useRef(1)
   const listenPlayerRef = useRef<ListenAlongPlayer | null>(null)
   const queueKeyRef = useRef<string | null>(null)
+  const queueToastSuppressUntil = useRef(0)
+  const [mySuggestions, setMySuggestions] = useState<Suggestion[]>([])
 
   // Structural subscribe: ignore pure positionMs projection ticks (ProgressBar owns those).
   useEffect(() => {
@@ -98,7 +105,11 @@ export default function App() {
     clearLegacyMemberToken()
     let cancelled = false
     ;(async () => {
-      if (!joinCode) return
+      if (!joinCode) {
+        setResolvingParty(false)
+        return
+      }
+      setResolvingParty(true)
       try {
         const r = await resolve(joinCode)
         if (cancelled) return
@@ -115,6 +126,8 @@ export default function App() {
         }
       } catch (e) {
         if (!cancelled) setJoinError((e as Error).message || 'Party not found')
+      } finally {
+        if (!cancelled) setResolvingParty(false)
       }
     })()
     return () => {
@@ -167,8 +180,18 @@ export default function App() {
 
   useEffect(() => {
     return store.onSuggestionResolved((ev) => {
-      if (ev.status === 'accepted') showToast('Suggestion accepted')
-      else showToast('Suggestion declined')
+      queueToastSuppressUntil.current = Date.now() + 1600
+      showToast(suggestionResolvedToast(ev))
+      setMySuggestions((prev) =>
+        prev.map((s) =>
+          s.id === ev.suggestionId
+            ? {
+                ...s,
+                status: ev.status === 'declined' ? 'declined' : 'accepted',
+              }
+            : s,
+        ),
+      )
     })
   }, [showToast])
 
@@ -179,11 +202,34 @@ export default function App() {
         return
       }
       const key = queueIdentityKey(next.session.queue)
-      const { toast, nextPrev } = shouldToastQueueChange(queueKeyRef.current, key)
+      const { toast, nextPrev } = shouldToastQueueChange(
+        queueKeyRef.current,
+        key,
+        Date.now(),
+        queueToastSuppressUntil.current,
+      )
       queueKeyRef.current = nextPrev
       if (toast) showToast('Queue updated')
     })
   }, [showToast])
+
+  useEffect(() => {
+    if (!joined || !sessionId || !memberId) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await listSuggestions(sessionId)
+        if (cancelled) return
+        const mine = (res.suggestions || []).filter((s) => s.suggestedByMemberId === memberId)
+        setMySuggestions(mine)
+      } catch {
+        /* non-fatal — strip stays empty */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [joined, sessionId, memberId])
 
   const onJoin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -266,15 +312,21 @@ export default function App() {
       <div className="shell join">
         <h1>Join party</h1>
         <p className="muted">Code · {joinCode || '—'}</p>
+        {resolvingParty && !joinError && (
+          <p className="muted" role="status" data-testid="join-resolving">
+            Looking up party…
+          </p>
+        )}
         <form onSubmit={onJoin} className="join-form">
           <label>
             Display name
             <input
-              autoFocus={!pinRequired}
+              autoFocus={!pinRequired && !resolvingParty}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Random name — edit if you like"
               maxLength={40}
+              disabled={resolvingParty}
             />
           </label>
           {(pinRequired || pin) && (
@@ -285,12 +337,13 @@ export default function App() {
                 onChange={(e) => setPin(e.target.value)}
                 inputMode="numeric"
                 placeholder="Optional PIN"
+                disabled={resolvingParty}
               />
             </label>
           )}
           {joinError && <p className="error">{joinError}</p>}
-          <button type="submit" disabled={joining || !sessionId}>
-            {joining ? 'Joining…' : 'Join'}
+          <button type="submit" disabled={joining || resolvingParty || !sessionId}>
+            {resolvingParty ? 'Looking up…' : joining ? 'Joining…' : 'Join'}
           </button>
         </form>
       </div>
@@ -308,6 +361,10 @@ export default function App() {
       <header className="top">
         <div>
           <strong>Party</strong>
+          <span className="muted mode-chip" data-testid="party-mode-chip">
+            {' '}
+            · {listenAlong ? 'Listen along' : 'Shared speaker'}
+          </span>
           <button
             type="button"
             className="linkish muted people-trigger"
@@ -322,13 +379,7 @@ export default function App() {
             className="icon-btn"
             aria-label="End party"
             disabled={queueBusy || transportBusy}
-            onClick={() =>
-              withMutation(async () => {
-                await endSession(session.id)
-                store.disconnect()
-                return undefined
-              }, 'transport')
-            }
+            onClick={() => setEndConfirmOpen(true)}
           >
             ×
           </button>
@@ -355,6 +406,9 @@ export default function App() {
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
             <ProgressBar store={store} durationSec={track?.duration} />
+            {listenAlong && mySuggestions.length > 0 && (
+              <GuestSuggestionsStrip suggestions={mySuggestions} />
+            )}
             {listenAlong && (
               <div className="listen-along" data-testid="listen-along">
                 {listenStatus === 'locked' ? (
@@ -574,7 +628,13 @@ export default function App() {
             onSuggest={async (trackId) => {
               setQueueBusy(true)
               try {
-                await suggestTrack(session.id, trackId)
+                const created = await suggestTrack(session.id, trackId)
+                setMySuggestions((prev) => {
+                  const withoutSame = prev.filter(
+                    (s) => !(s.status === 'pending' && s.suggestedByMemberId === created.suggestedByMemberId),
+                  )
+                  return [...withoutSame, created]
+                })
                 showToast('Suggested to host')
                 return true
               } catch (err) {
@@ -587,7 +647,13 @@ export default function App() {
             onSuggestAlbum={async (albumId) => {
               setQueueBusy(true)
               try {
-                await suggestAlbum(session.id, albumId)
+                const created = await suggestAlbum(session.id, albumId)
+                setMySuggestions((prev) => {
+                  const withoutSame = prev.filter(
+                    (s) => !(s.status === 'pending' && s.suggestedByMemberId === created.suggestedByMemberId),
+                  )
+                  return [...withoutSame, created]
+                })
                 showToast('Album suggested to host')
                 return true
               } catch (err) {
@@ -687,13 +753,22 @@ export default function App() {
       )}
 
       {!isDesktop && (
-        <nav className="bottom-nav" aria-label="Primary">
+        <nav className="bottom-nav" aria-label="Primary" role="tablist">
           {([
             ['now', 'Now'],
             ['queue', 'Queue'],
             ['search', 'Search'],
           ] as const).map(([id, label]) => (
-            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`party-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`party-panel-${id}`}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
+            >
               {label}
             </button>
           ))}
@@ -702,6 +777,21 @@ export default function App() {
 
       {peopleOpen && session && (
         <PeopleSheet members={session.members} onClose={() => setPeopleOpen(false)} />
+      )}
+
+      {endConfirmOpen && session && (
+        <EndPartyConfirm
+          busy={queueBusy || transportBusy}
+          onCancel={() => setEndConfirmOpen(false)}
+          onConfirm={() => {
+            setEndConfirmOpen(false)
+            void withMutation(async () => {
+              await endSession(session.id)
+              store.disconnect()
+              return undefined
+            }, 'transport')
+          }}
+        />
       )}
 
       {toast && (
@@ -729,6 +819,7 @@ const PeopleSheet = memo(function PeopleSheet({
   members: Member[]
   onClose: () => void
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
   const ordered = useMemo(
     () =>
       [...members].sort((a, b) => {
@@ -737,11 +828,25 @@ const PeopleSheet = memo(function PeopleSheet({
       }),
     [members],
   )
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    dialogRef.current?.querySelector<HTMLElement>('button')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      prev?.focus?.()
+    }
+  }, [onClose])
   return (
     <div className="sheet-backdrop" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="people-sheet"
         role="dialog"
+        aria-modal="true"
         aria-label="People in this party"
         onClick={(e) => e.stopPropagation()}
       >
@@ -762,6 +867,87 @@ const PeopleSheet = memo(function PeopleSheet({
           ))}
         </ul>
       </div>
+    </div>
+  )
+})
+
+const EndPartyConfirm = memo(function EndPartyConfirm({
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  busy: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    dialogRef.current?.querySelector<HTMLElement>('button')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
+  return (
+    <div className="sheet-backdrop" role="presentation" onClick={onCancel}>
+      <div
+        ref={dialogRef}
+        className="confirm-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="end-party-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 id="end-party-title">End party?</h3>
+        <p className="muted">Guests lose the party link and control. Local playback on the host continues.</p>
+        <div className="confirm-actions">
+          <button type="button" className="ghost" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="danger" onClick={onConfirm} disabled={busy}>
+            End party
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+})
+
+const GuestSuggestionsStrip = memo(function GuestSuggestionsStrip({
+  suggestions,
+}: {
+  suggestions: Suggestion[]
+}) {
+  const pending = suggestions.filter((s) => s.status === 'pending')
+  const recent = suggestions
+    .filter((s) => s.status !== 'pending')
+    .slice(-3)
+    .reverse()
+  if (pending.length === 0 && recent.length === 0) return null
+  return (
+    <div className="guest-suggestions" data-testid="guest-suggestions">
+      <h3>Your suggestions</h3>
+      {pending.length > 0 && (
+        <ul>
+          {pending.map((s) => (
+            <li key={s.id}>
+              <span>{s.title || s.trackId || s.albumId || 'Suggestion'}</span>
+              <span className="muted">Pending</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {recent.length > 0 && (
+        <ul>
+          {recent.map((s) => (
+            <li key={s.id}>
+              <span>{s.title || s.trackId || s.albumId || 'Suggestion'}</span>
+              <span className="muted">{s.status === 'declined' ? 'Declined' : 'Accepted'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 })
@@ -873,9 +1059,14 @@ const MiniPlayer = memo(function MiniPlayer({
           </span>
         </button>
         {listenAlong ? (
-          <span className="mini-listen-cue" aria-hidden>
-            {listenStatus === 'locked' ? '→' : '♪'}
-          </span>
+          <button
+            type="button"
+            className="mini-listen-cue"
+            onClick={onFocusNow}
+            aria-label={listenStatus === 'locked' ? 'Start listening — open Now' : 'Listening — open Now'}
+          >
+            {listenStatus === 'locked' ? 'Listen' : '♪'}
+          </button>
         ) : (
           <TransportBar
             playing={playing}
@@ -1215,6 +1406,11 @@ const SearchPane = memo(function SearchPane({
       </p>
       {loading && <p className="muted">{view.kind === 'results' ? 'Searching…' : 'Loading…'}</p>}
       {err && <p className="error">{err}</p>}
+      {!loading && !err && view.kind === 'results' && !result && !q.trim() && (
+        <p className="empty" data-testid="search-idle">
+          Search artists, albums, or songs
+        </p>
+      )}
 
       {view.kind === 'album' ? (
         <div>
@@ -1324,6 +1520,7 @@ const SearchPane = memo(function SearchPane({
                   onOpen={() => void openAlbum(a.id, 'artist')}
                   onSuggestAlbum={onSuggestAlbum}
                   onAddAlbum={onAddAlbum}
+                  onError={setErr}
                 />
               ))}
             </ul>
@@ -1379,6 +1576,7 @@ const SearchPane = memo(function SearchPane({
                       onOpen={() => void openAlbum(a.id, 'results')}
                       onSuggestAlbum={onSuggestAlbum}
                       onAddAlbum={onAddAlbum}
+                      onError={setErr}
                     />
                   ))}
                 </ul>
@@ -1434,6 +1632,7 @@ function AlbumRow({
   onOpen,
   onSuggestAlbum,
   onAddAlbum,
+  onError,
 }: {
   sessionId: string
   album: LibraryAlbum
@@ -1442,6 +1641,7 @@ function AlbumRow({
   onOpen: () => void
   onSuggestAlbum?: (albumId: string) => Promise<boolean>
   onAddAlbum?: (trackIds: string[], band: 'CONTEXT' | 'PRIORITY') => Promise<boolean>
+  onError?: (message: string) => void
 }) {
   const [feedback, setFeedback] = useState<'suggest' | 'queue' | 'next' | null>(null)
   const timer = useRef<number | null>(null)
@@ -1465,8 +1665,8 @@ function AlbumRow({
         band,
       )
       if (ok) flash(band === 'PRIORITY' ? 'next' : 'queue')
-    } catch {
-      /* parent/toasts handle errors for onAddAlbum; getAlbum errors fall through */
+    } catch (e) {
+      onError?.((e as Error).message || 'Couldn’t load album')
     }
   }
 
