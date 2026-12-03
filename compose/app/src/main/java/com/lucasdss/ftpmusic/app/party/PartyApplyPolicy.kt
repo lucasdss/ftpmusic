@@ -4,6 +4,35 @@ package com.lucasdss.ftpmusic.app.party
  * Pure welcome/delta apply decisions — skip Dual rebuild when seed already matches.
  */
 object PartyApplyPolicy {
+    const val HEARTBEAT_AFTER_POSITION_MS = 250L
+    const val HEARTBEAT_PLAYING_MS = 1_000L
+    const val HEARTBEAT_PAUSED_MS = 15_000L
+    const val HEARTBEAT_SEEK_GAP_MS = 2_000L
+
+    /**
+     * Shorter cadence while the player has not reached a seek. Session still
+     * playing keeps the 1s tick through the seek's isPlaying flicker.
+     */
+    fun heartbeatIntervalMs(
+        sessionPlaying: Boolean,
+        playerPositionMs: Long,
+        sessionPositionMs: Long,
+    ): Long {
+        if (kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS) {
+            return HEARTBEAT_AFTER_POSITION_MS
+        }
+        if (sessionPlaying) return HEARTBEAT_PLAYING_MS
+        return HEARTBEAT_PAUSED_MS
+    }
+
+    /** Session position while the player is still on the pre-seek playhead. */
+    fun heartbeatReportPositionMs(playerPositionMs: Long, sessionPositionMs: Long): Long {
+        if (kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS) {
+            return sessionPositionMs
+        }
+        return playerPositionMs
+    }
+
     /**
      * Skip Dual rebuild when SSE echoes a queue Dual already mirrors.
      *

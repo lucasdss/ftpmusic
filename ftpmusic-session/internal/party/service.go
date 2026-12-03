@@ -50,8 +50,8 @@ type Service struct {
 	PublicBase   string
 	SearchRate   int
 	rate         rateLimiter
-	projMu     sync.Mutex
-	lastProjAt map[string]time.Time // sessionID -> last SSE projection
+	projMu       sync.Mutex
+	lastProjAt   map[string]time.Time // sessionID -> last SSE projection
 }
 
 type rateLimiter struct {
@@ -76,8 +76,8 @@ func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *aut
 		NodeLeaseTTL: nodeLeaseTTL,
 		PublicBase:   strings.TrimRight(publicBase, "/"),
 		SearchRate:   searchRate,
-		rate:       rateLimiter{buckets: make(map[string]*minuteBucket)},
-		lastProjAt: make(map[string]time.Time),
+		rate:         rateLimiter{buckets: make(map[string]*minuteBucket)},
+		lastProjAt:   make(map[string]time.Time),
 	}
 }
 
@@ -658,13 +658,10 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 			if cur.PlaybackNode != nil {
 				cur.PlaybackNode.LastSeen = now
 			}
-			if req.PositionMs != nil {
-				// Same-entry playhead only; ignore position if heartbeat names a different entry.
-				if req.EntryID == "" || req.EntryID == cur.Transport.EntryID {
-					cur.Transport.PositionMs = *req.PositionMs
-				}
+			if heartbeatAcceptsPosition(cur, req, now) {
+				cur.Transport.PositionMs = *req.PositionMs
+				cur.Transport.UpdatedAt = now
 			}
-			cur.Transport.UpdatedAt = now
 			return cur, nil
 		})
 		if err == nil || !errors.Is(err, kv.ErrConflict) {
@@ -676,6 +673,44 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 	}
 	s.maybeBroadcastProjection(sessionID, next)
 	return nil
+}
+
+// heartbeatSeekGuard is how long a fresh seek keeps a far playhead sample out.
+// heartbeatSlack covers one playing tick plus schedule jitter inside that window.
+const (
+	heartbeatSeekGuard = 3 * time.Second
+	heartbeatSlack     = 2 * time.Second
+)
+
+// heartbeatAcceptsPosition reports whether this sample may move Transport.PositionMs.
+// Same-entry only. A sample stamped with an older transport.updatedAt is from before
+// a seek. A sample on the current document that is still far from the seek target
+// has not caught up yet; after heartbeatSeekGuard the live player wins.
+func heartbeatAcceptsPosition(cur SessionDocument, req HeartbeatRequest, now time.Time) bool {
+	if req.PositionMs == nil {
+		return false
+	}
+	if req.EntryID != "" && req.EntryID != cur.Transport.EntryID {
+		return false
+	}
+	if !req.TransportUpdatedAt.IsZero() && req.TransportUpdatedAt.Before(cur.Transport.UpdatedAt) {
+		return false
+	}
+	if req.TransportUpdatedAt.IsZero() || cur.Transport.UpdatedAt.IsZero() {
+		return true
+	}
+	elapsed := now.Sub(cur.Transport.UpdatedAt)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if elapsed > heartbeatSeekGuard {
+		return true
+	}
+	delta := *req.PositionMs - cur.Transport.PositionMs
+	if delta < 0 {
+		delta = -delta
+	}
+	return delta <= (elapsed + heartbeatSlack).Milliseconds()
 }
 
 func (s *Service) maybeBroadcastProjection(sessionID string, doc SessionDocument) {

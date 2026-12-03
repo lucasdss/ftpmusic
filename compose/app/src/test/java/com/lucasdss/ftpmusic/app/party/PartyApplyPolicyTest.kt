@@ -1,10 +1,65 @@
 package com.lucasdss.ftpmusic.app.party
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PartyApplyPolicyTest {
+    @Test
+    fun heartbeatInterval_shortWhileSeekUnsettled() {
+        assertEquals(
+            PartyApplyPolicy.HEARTBEAT_AFTER_POSITION_MS,
+            PartyApplyPolicy.heartbeatIntervalMs(
+                sessionPlaying = true,
+                playerPositionMs = 24_665L,
+                sessionPositionMs = 128_885L,
+            ),
+        )
+    }
+
+    @Test
+    fun heartbeatReportsSessionPositionUntilSeekLands() {
+        assertEquals(
+            128_885L,
+            PartyApplyPolicy.heartbeatReportPositionMs(
+                playerPositionMs = 24_665L,
+                sessionPositionMs = 128_885L,
+            ),
+        )
+        assertEquals(
+            129_200L,
+            PartyApplyPolicy.heartbeatReportPositionMs(
+                playerPositionMs = 129_200L,
+                sessionPositionMs = 128_885L,
+            ),
+        )
+    }
+
+    @Test
+    fun heartbeatInterval_playingCadenceAfterSeekLands() {
+        assertEquals(
+            PartyApplyPolicy.HEARTBEAT_PLAYING_MS,
+            PartyApplyPolicy.heartbeatIntervalMs(
+                sessionPlaying = true,
+                playerPositionMs = 129_200L,
+                sessionPositionMs = 128_885L,
+            ),
+        )
+    }
+
+    @Test
+    fun heartbeatInterval_pausedWhenSessionPausedAndSettled() {
+        assertEquals(
+            PartyApplyPolicy.HEARTBEAT_PAUSED_MS,
+            PartyApplyPolicy.heartbeatIntervalMs(
+                sessionPlaying = false,
+                playerPositionMs = 19_722L,
+                sessionPositionMs = 19_800L,
+            ),
+        )
+    }
+
     @Test
     fun skipRebuild_whenDualMatchesSession() {
         assertTrue(

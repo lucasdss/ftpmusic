@@ -411,13 +411,15 @@ class PartyPlaybackNode @Inject constructor(
 
     private suspend fun runHeartbeatLoop(sessionId: String, memberToken: String) {
         // Playing: ~1s so SPA progress can resync; paused: 15s lease keepalive.
-        var nextIntervalMs = HEARTBEAT_PAUSED_INTERVAL_MS
+        // A seek that the player has not reached yet uses a short retry.
+        var nextIntervalMs = PartyApplyPolicy.HEARTBEAT_PAUSED_MS
         while (scope.isActive && this.sessionId == sessionId) {
             var waited = 0L
             while (waited < nextIntervalMs && scope.isActive && this.sessionId == sessionId) {
                 if (heartbeatNow) break
-                delay(HEARTBEAT_POLL_MS)
-                waited += HEARTBEAT_POLL_MS
+                val slice = minOf(HEARTBEAT_POLL_MS, nextIntervalMs - waited)
+                delay(slice)
+                waited += slice
             }
             heartbeatNow = false
             if (!scope.isActive || this.sessionId != sessionId) break
@@ -430,8 +432,9 @@ class PartyPlaybackNode @Inject constructor(
                     val liveTrackId = p?.currentMediaItem?.mediaId
                     val liveEntryId = mirror.entryIdAtDualIndex(dualIds, idx)
                         ?: sid?.queue?.getOrNull(idx)?.entryId
+                    val sessionPos = sid?.transport?.positionMs ?: 0L
                     HeartbeatSnap(
-                        positionMs = p?.currentPosition ?: sid?.transport?.positionMs ?: 0L,
+                        positionMs = p?.currentPosition ?: sessionPos,
                         state = when {
                             p == null -> sid?.transport?.state ?: "stopped"
                             p.isPlaying -> "playing"
@@ -439,21 +442,29 @@ class PartyPlaybackNode @Inject constructor(
                         },
                         trackId = liveTrackId ?: sid?.transport?.trackId.orEmpty(),
                         entryId = liveEntryId ?: sid?.transport?.entryId.orEmpty(),
+                        sessionPlaying = sid?.transport?.state.equals("playing", ignoreCase = true),
+                        sessionPositionMs = sessionPos,
+                        transportUpdatedAt = sid?.transport?.updatedAt.orEmpty(),
                     )
                 }
-                nextIntervalMs = if (snap.state == "playing") {
-                    HEARTBEAT_PLAYING_INTERVAL_MS
-                } else {
-                    HEARTBEAT_PAUSED_INTERVAL_MS
-                }
+                nextIntervalMs = PartyApplyPolicy.heartbeatIntervalMs(
+                    sessionPlaying = snap.sessionPlaying,
+                    playerPositionMs = snap.positionMs,
+                    sessionPositionMs = snap.sessionPositionMs,
+                )
+                val reportPositionMs = PartyApplyPolicy.heartbeatReportPositionMs(
+                    playerPositionMs = snap.positionMs,
+                    sessionPositionMs = snap.sessionPositionMs,
+                )
                 when (
                     val result = api.heartbeat(
                         sessionId = sessionId,
                         memberToken = memberToken,
-                        positionMs = snap.positionMs,
+                        positionMs = reportPositionMs,
                         transportState = snap.state,
                         trackId = snap.trackId,
                         entryId = snap.entryId,
+                        transportUpdatedAt = snap.transportUpdatedAt,
                     )
                 ) {
                     PartyHeartbeatResult.Ok -> Unit
@@ -485,12 +496,13 @@ class PartyPlaybackNode @Inject constructor(
         val state: String,
         val trackId: String,
         val entryId: String,
+        val sessionPlaying: Boolean,
+        val sessionPositionMs: Long,
+        val transportUpdatedAt: String,
     )
 
     companion object {
         private const val TAG = "PartyPlaybackNode"
-        private const val HEARTBEAT_PLAYING_INTERVAL_MS = 1_000L
-        private const val HEARTBEAT_PAUSED_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_POLL_MS = 500L
     }
 }

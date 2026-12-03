@@ -224,6 +224,65 @@ func TestHeartbeatBroadcastsProjectionWithoutRevisionBump(t *testing.T) {
 	}
 }
 
+func TestHeartbeatKeepsSeekPosition(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seekAt := time.Now().UTC().Add(-200 * time.Millisecond)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 11,
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: seekAt},
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 128_885, UpdatedAt: seekAt},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	stale := int64(24_665)
+
+	// Sampled before the seek: must not pull the playhead back.
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &stale, EntryID: "e1", TransportUpdatedAt: seekAt.Add(-2 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Revision != 11 || doc.Transport.PositionMs != 128_885 {
+		t.Fatalf("stale sample clobbered rev=%d pos=%d", doc.Revision, doc.Transport.PositionMs)
+	}
+	if !doc.Transport.UpdatedAt.Equal(seekAt) {
+		t.Fatalf("updatedAt moved on rejected sample: %s", doc.Transport.UpdatedAt)
+	}
+
+	// Same document, player has not reached the seek yet.
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &stale, EntryID: "e1", TransportUpdatedAt: seekAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err = store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Transport.PositionMs != 128_885 {
+		t.Fatalf("unsettled sample clobbered pos=%d", doc.Transport.PositionMs)
+	}
+
+	// Playhead near the seek is the confirming projection.
+	settled := int64(129_200)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &settled, EntryID: "e1", TransportUpdatedAt: seekAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err = store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Transport.PositionMs != 129_200 {
+		t.Fatalf("settled position=%d", doc.Transport.PositionMs)
+	}
+}
+
 func TestRemoveCurrentEntryRepairsTransport(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()
@@ -422,10 +481,10 @@ func TestCreateAndResolveAlbumSuggestion(t *testing.T) {
 			{MemberID: "h", Username: "host", Role: RoleHost, JoinedAt: now},
 			{MemberID: "g1", Username: "guest", DisplayName: "Ada", Role: RoleGuest, JoinedAt: now},
 		},
-		Transport:     Transport{State: TransportStopped, UpdatedAt: now},
-		CreatedAt:     now,
+		Transport:      Transport{State: TransportStopped, UpdatedAt: now},
+		CreatedAt:      now,
 		LastActivityAt: now,
-		ExpiresAt:     now.Add(time.Hour),
+		ExpiresAt:      now.Add(time.Hour),
 	}
 	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
 		t.Fatal(err)

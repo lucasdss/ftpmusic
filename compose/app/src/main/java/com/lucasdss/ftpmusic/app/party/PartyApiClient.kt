@@ -121,13 +121,18 @@ class PartyApiClient @Inject constructor(
         transportState: String,
         trackId: String,
         entryId: String,
+        transportUpdatedAt: String = "",
     ): PartyHeartbeatResult {
         val base = baseUrl()
-        val body = JSONObject()
+        val bodyJson = JSONObject()
             .put("positionMs", positionMs)
             .put("transportState", transportState)
             .put("trackId", trackId)
             .put("entryId", entryId)
+        if (transportUpdatedAt.isNotBlank()) {
+            bodyJson.put("transportUpdatedAt", transportUpdatedAt)
+        }
+        val body = bodyJson
             .toString()
             .toRequestBody(jsonMedia)
         val req = Request.Builder()

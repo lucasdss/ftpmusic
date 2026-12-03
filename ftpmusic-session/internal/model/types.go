@@ -168,10 +168,10 @@ type TransportOp struct {
 
 // PermissionsPatch updates guest permissions.
 type PermissionsPatch struct {
-	GuestsCanControlPlayback *bool  `json:"guestsCanControlPlayback"`
-	GuestsCanReorder         *bool  `json:"guestsCanReorder"`
-	GuestsCanSkip            *bool  `json:"guestsCanSkip"`
-	ExpectedRevision         int64  `json:"expectedRevision"`
+	GuestsCanControlPlayback *bool `json:"guestsCanControlPlayback"`
+	GuestsCanReorder         *bool `json:"guestsCanReorder"`
+	GuestsCanSkip            *bool `json:"guestsCanSkip"`
+	ExpectedRevision         int64 `json:"expectedRevision"`
 }
 
 // PlaybackNodeRequest registers/refreshes the host playback device.
@@ -185,6 +185,9 @@ type HeartbeatRequest struct {
 	TransportState TransportState `json:"transportState"`
 	TrackID        string         `json:"trackId"`
 	EntryID        string         `json:"entryId"`
+	// TransportUpdatedAt is the transport.updatedAt the node sampled against.
+	// A sample taken before a newer seek is ignored for position.
+	TransportUpdatedAt time.Time `json:"transportUpdatedAt,omitempty"`
 }
 
 // KickRequest removes a member.
@@ -223,22 +226,22 @@ const (
 
 // Suggestion is a Mode B guest track/album suggestion (pending or resolved).
 type Suggestion struct {
-	ID                  string            `json:"id"`
-	SessionID           string            `json:"sessionId,omitempty"`
-	Kind                SuggestionKind    `json:"kind,omitempty"`
-	TrackID             string            `json:"trackId"`
-	AlbumID             string            `json:"albumId,omitempty"`
-	TrackCount          int               `json:"trackCount,omitempty"`
-	Title               string            `json:"title,omitempty"`
-	Artist              string            `json:"artist,omitempty"`
-	CoverID             string            `json:"coverId,omitempty"`
-	Duration            int               `json:"duration,omitempty"`
-	SuggestedByMemberID string            `json:"suggestedByMemberId"`
-	SuggestedByName     string            `json:"suggestedByName,omitempty"`
-	Status              SuggestionStatus  `json:"status"`
-	Action              SuggestionAction  `json:"action,omitempty"`
-	CreatedAt           time.Time         `json:"createdAt"`
-	ResolvedAt          *time.Time        `json:"resolvedAt,omitempty"`
+	ID                  string           `json:"id"`
+	SessionID           string           `json:"sessionId,omitempty"`
+	Kind                SuggestionKind   `json:"kind,omitempty"`
+	TrackID             string           `json:"trackId"`
+	AlbumID             string           `json:"albumId,omitempty"`
+	TrackCount          int              `json:"trackCount,omitempty"`
+	Title               string           `json:"title,omitempty"`
+	Artist              string           `json:"artist,omitempty"`
+	CoverID             string           `json:"coverId,omitempty"`
+	Duration            int              `json:"duration,omitempty"`
+	SuggestedByMemberID string           `json:"suggestedByMemberId"`
+	SuggestedByName     string           `json:"suggestedByName,omitempty"`
+	Status              SuggestionStatus `json:"status"`
+	Action              SuggestionAction `json:"action,omitempty"`
+	CreatedAt           time.Time        `json:"createdAt"`
+	ResolvedAt          *time.Time       `json:"resolvedAt,omitempty"`
 }
 
 // PlayedTrack is a transport-driven listen log row for a live or archived party.
@@ -274,9 +277,9 @@ type PartyHistorySummary struct {
 // PartyHistoryDetail is a full archived party for the matching host.
 type PartyHistoryDetail struct {
 	PartyHistorySummary
-	Members     []Member     `json:"members"`
+	Members     []Member      `json:"members"`
 	Played      []PlayedTrack `json:"played"`
-	Suggestions []Suggestion `json:"suggestions"`
+	Suggestions []Suggestion  `json:"suggestions"`
 }
 
 // SuggestionsListResponse is GET …/sessions/{id}/suggestions.
@@ -402,9 +405,9 @@ type Change struct {
 
 // DeltaEvent is pushed after a successful CAS write.
 type DeltaEvent struct {
-	Revision  int64    `json:"revision"`
-	Changes   []Change `json:"changes"`
-	ClientTag string   `json:"clientTag,omitempty"`
+	Revision  int64            `json:"revision"`
+	Changes   []Change         `json:"changes"`
+	ClientTag string           `json:"clientTag,omitempty"`
 	Session   *SessionDocument `json:"session,omitempty"`
 }
 

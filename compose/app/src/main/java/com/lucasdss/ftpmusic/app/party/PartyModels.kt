@@ -53,6 +53,8 @@ data class PartyTransport(
     val positionMs: Long = 0L,
     /** Host playback gain 0..1 when set by SPA/host setVolume CAS. */
     val volume: Float? = null,
+    /** Server transport.updatedAt (RFC3339). Heartbeats echo this so a pre-seek sample is dropped. */
+    val updatedAt: String = "",
 )
 
 data class PartyHealth(
