@@ -2,6 +2,12 @@ package com.lucasdss.ftpmusic.app.ui.player
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +27,9 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
@@ -281,6 +290,74 @@ class NowPlayingComposeTest {
     }
 
     @Test
+    fun `system back with queue open closes sheet not now playing`() {
+        var minimized = false
+        lateinit var dispatcher: OnBackPressedDispatcher
+        composeRule.setContent {
+            BackDispatcherHost { d ->
+                dispatcher = d
+                PlayerBar(state = fullState(), onBack = { minimized = true })
+            }
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertDoesNotExist()
+        assertFalse("System back must close queue before minimizing NP", minimized)
+    }
+
+    @Test
+    fun `lyrics down chrome and handle share dismiss path`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(
+                    lyricsText = "Line one\nLine two",
+                    lyricLines = emptyList(),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertExists()
+
+        composeRule.onNodeWithTag("lyrics_dismiss_down").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
+
+        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_sheet_handle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
+    }
+
+    @Test
+    fun `system back with lyrics open closes lyrics not now playing`() {
+        var minimized = false
+        lateinit var dispatcher: OnBackPressedDispatcher
+        composeRule.setContent {
+            BackDispatcherHost { d ->
+                dispatcher = d
+                PlayerBar(
+                    state = fullState().copy(lyricsText = "Hello"),
+                    onBack = { minimized = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertExists()
+
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
+        assertFalse("System back must close lyrics before minimizing NP", minimized)
+    }
+
+    @Test
     fun `swipe up on peek strip opens the queue sheet`() {
         composeRule.setContent {
             PlayerBar(state = fullState())
@@ -537,5 +614,22 @@ class NowPlayingComposeTest {
         composeRule.waitUntil(3_000) { sentVolume >= 0f }
         // displayToVolume(1.0) = 1.0 — full volume passes through the cube curve
         assertEquals(1.0f, sentVolume, 0.01f)
+    }
+}
+
+/** Provides [LocalOnBackPressedDispatcherOwner] so nested BackHandlers register in tests. */
+@Composable
+private fun BackDispatcherHost(content: @Composable (OnBackPressedDispatcher) -> Unit) {
+    val owner = remember {
+        object : OnBackPressedDispatcherOwner, LifecycleOwner {
+            private val registry = LifecycleRegistry(this).apply {
+                currentState = Lifecycle.State.RESUMED
+            }
+            override val lifecycle: Lifecycle = registry
+            override val onBackPressedDispatcher = OnBackPressedDispatcher()
+        }
+    }
+    CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
+        content(owner.onBackPressedDispatcher)
     }
 }

@@ -213,66 +213,33 @@ fun PlayerBar(
             val queueSheetHeightPx = remember(density, screenHeightDp) {
                 with(density) { screenHeightDp.dp.toPx() }
             }
+
+            // Nested dismiss (ADR-0063): Lyrics → Queue → NP pop. Last-registered
+            // BackHandler wins when enabled, so lyrics is registered after queue.
+            fun closeQueueSheet() {
+                queueScope.launch {
+                    queueOffset.stop()
+                    queueOffset.animateTo(
+                        0f,
+                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                    )
+                    showQueue = false
+                }
+            }
+            androidx.activity.compose.BackHandler(enabled = showQueue) { closeQueueSheet() }
+            androidx.activity.compose.BackHandler(enabled = showLyrics) { showLyrics = false }
+
             // drawBehind ArtBackdrop only — no layout/measure change vs prior full-bleed Box.
             ArtBackdrop(
                 scheme = state.colors.coverScheme,
                 modifier = modifier.fillMaxSize(),
             ) {
-                // ── Swipe-down-to-minimize (drag-to-dismiss) ──
-                var dismissOffset by remember { mutableFloatStateOf(0f) }
-                val dismissAnim = remember { Animatable(0f) }
-                val dismissScope = rememberCoroutineScope()
-                val dismissThresholdPx = with(density) { adp(48f).toPx() }
-                val maxDismissPx = with(density) { adp(200f).toPx() }
-                val reduceMotion = LocalReduceMotion.current
-
-                // Everything (content + overlays) — dragging down translates the
-                // screen; release past the threshold minimizes. Disabled while the
-                // queue sheet / lyrics overlay is open.
-                Box(
-                    Modifier.fillMaxSize()
-                        .graphicsLayer {
-                            translationY = if (dismissAnim.isRunning) dismissAnim.value else dismissOffset
-                        }
-                        .pointerInput(showQueue, showLyrics) {
-                            if (!showQueue && !showLyrics) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        if (dismissOffset > dismissThresholdPx) onBack()
-                                        dismissScope.launch {
-                                            dismissAnim.snapTo(dismissOffset)
-                                            dismissOffset = 0f
-                                            if (reduceMotion) {
-                                                dismissOffset = 0f
-                                            } else {
-                                                dismissAnim.animateTo(
-                                                    0f,
-                                                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        dismissScope.launch {
-                                            dismissAnim.snapTo(dismissOffset)
-                                            dismissOffset = 0f
-                                            if (!reduceMotion) {
-                                                dismissAnim.animateTo(
-                                                    0f,
-                                                    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        // dragAmount > 0 = finger moving down
-                                        if (dragAmount > 0) {
-                                            dismissOffset = (dismissOffset + dragAmount).coerceIn(0f, maxDismissPx)
-                                        }
-                                    },
-                                )
-                            }
-                        },
+                // Swipe-down + ↓ chrome share onBack (PlayerDragDismissBox).
+                // Disabled while queue / lyrics is open so nested sheets own the gesture.
+                PlayerDragDismissBox(
+                    enabled = !showQueue && !showLyrics,
+                    onDismiss = onBack,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         PlayerFullHeader(
@@ -388,7 +355,7 @@ fun PlayerBar(
                         onDismiss = { showLyrics = false },
                         onSeek = onSeek,
                     )
-                } // closes dismiss wrapper Box
+                } // closes PlayerDragDismissBox
             }
         }
     } // closes with(state)
@@ -1592,7 +1559,7 @@ private fun BoxScope.PlayerQueuePanel(
                             RoundedCornerShape(topStart = cornerL(), topEnd = cornerL()),
                         ),
                 ) {
-                    // Drag handle — generous hit area, tap or swipe down to close
+                    // Drag handle — tap or swipe down → same onShowQueueChange(false) path
                     Column(
                         Modifier.fillMaxWidth().testTag("queue_sheet_handle").height(adp(40f))
                             .clickable {
@@ -1609,7 +1576,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 detectVerticalDragGestures(
                                     onDragEnd = {
                                         queueScope.launch {
-                                            if (queueOffset.value < 0.5f) {
+                                            if (shouldCloseSheetFraction(queueOffset.value)) {
                                                 queueOffset.animateTo(
                                                     0f,
                                                     spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
@@ -2617,7 +2584,7 @@ private fun BoxScope.PlayerQueuePanel(
     }
 }
 
-/** Lyrics overlay — slides up over the player. */
+/** Lyrics overlay — SHEET class: handle swipe + ↓/Close chrome share [onDismiss]. */
 @Composable
 private fun PlayerLyricsOverlay(
     state: PlayerBarState,
@@ -2627,6 +2594,10 @@ private fun PlayerLyricsOverlay(
     onDismiss: () -> Unit,
     onSeek: (Float) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { adp(48f).toPx() }
+    var handleDragPx by remember { mutableFloatStateOf(0f) }
+
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically { it } + fadeIn(),
@@ -2634,12 +2605,71 @@ private fun PlayerLyricsOverlay(
         modifier = Modifier.fillMaxSize(),
     ) {
         with(state) {
-            Column(Modifier.fillMaxSize().background(Color(0xFF0A0A12).copy(alpha = 0.97f))) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .testTag("lyrics_overlay")
+                    .background(Color(0xFF0A0A12).copy(alpha = 0.97f)),
+            ) {
+                // Handle — tap or swipe-down past NP threshold → same onDismiss as ↓/Close
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_sheet_handle")
+                        .height(adp(40f))
+                        .clickable(onClick = onDismiss)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (shouldDismissVerticalDrag(handleDragPx, dismissThresholdPx)) {
+                                        onDismiss()
+                                    }
+                                    handleDragPx = 0f
+                                },
+                                onDragCancel = { handleDragPx = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    if (dragAmount > 0) {
+                                        handleDragPx = (handleDragPx + dragAmount).coerceAtLeast(0f)
+                                    }
+                                },
+                            )
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(adp(40f))
+                            .height(adp(4f))
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF444444)),
+                    )
+                }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingM()),
+                    Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingS()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(adp(40f))
+                            .clip(RoundedCornerShape(cornerL()))
+                            .background(Color.White.copy(alpha = 0.1f))
+                            .testTag("lyrics_dismiss_down")
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            stringResource(R.string.player_close_lyrics),
+                            tint = Color.White,
+                            modifier = Modifier.size(adp(22f)),
+                        )
+                    }
+                    Spacer(Modifier.width(spacingS()))
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(Icons.Filled.Mic, null, tint = BrandTeal, modifier = Modifier.size(adp(15f)))
                         Spacer(Modifier.width(spacingS()))
                         Text(
@@ -2649,13 +2679,12 @@ private fun PlayerLyricsOverlay(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
                     Box(
-                        Modifier.size(
-                            adp(32f),
-                        ).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable {
-                            onDismiss()
-                        },
+                        Modifier
+                            .size(adp(32f))
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -2674,8 +2703,8 @@ private fun PlayerLyricsOverlay(
                     lyricsText = lyricsText,
                     lyricLines = lyricLines,
                     isLoading = lyricsLoading,
-                    onSeekToMs = { positionMs ->
-                        val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
+                    onSeekToMs = { seekMs ->
+                        val fraction = if (durationMs > 0) seekMs.toFloat() / durationMs else 0f
                         onSeek(fraction)
                     },
                     modifier = Modifier.weight(1f),
