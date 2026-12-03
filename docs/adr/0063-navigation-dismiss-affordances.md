@@ -43,6 +43,10 @@ so Back while a sheet was open popped Now Playing instead of closing the sheet.
 6. **Motion:** `LocalReduceMotion` gates NP spring-back, Queue open/close snaps,
    Lyrics enter/exit slide.
 7. **Predictive Back:** `MainActivity` sets `android:enableOnBackInvokedCallback="true"`.
+   Queue and Lyrics use `PredictiveBackHandler` with finger-follow progress (queue
+   fraction / lyrics translation); commit calls the same dismiss path as chrome.
+   Selection mode and party history detail still use classic `BackHandler` layers
+   above those handlers. Nav destinations rely on framework predictive pop.
 8. **Non-goals:**
    - Do not replace player ↓ with ChevronLeft.
    - Do not add swipe-dismiss on album/artist/playlist/mix.

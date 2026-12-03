@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material3.*
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -101,6 +106,7 @@ import com.lucasdss.ftpmusic.app.ui.player.CastButton
 import com.lucasdss.ftpmusic.app.ui.theme.LocalReduceMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -220,22 +226,11 @@ fun PlayerBar(
             }
 
             // Nested dismiss (ADR-0063): Lyrics → Queue → NP pop. Last-registered
-            // BackHandler wins when enabled, so lyrics is registered after queue.
+            // callback wins when enabled, so lyrics is registered after queue.
+            // PredictiveBackHandler drives finger-follow progress; commit uses the
+            // same dismiss path as chrome / swipe (flag on MainActivity).
             val reduceMotion = LocalReduceMotion.current
-            fun closeQueueSheet() {
-                queueScope.launch {
-                    queueOffset.stop()
-                    if (reduceMotion) {
-                        queueOffset.snapTo(0f)
-                    } else {
-                        queueOffset.animateTo(
-                            0f,
-                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                        )
-                    }
-                    showQueue = false
-                }
-            }
+            var lyricsPredictiveProgress by remember { mutableFloatStateOf(0f) }
             fun openQueueSheet() {
                 if (showLyrics) showLyrics = false
                 showQueue = true
@@ -251,8 +246,37 @@ fun PlayerBar(
                 }
                 showLyrics = true
             }
-            androidx.activity.compose.BackHandler(enabled = showQueue) { closeQueueSheet() }
-            androidx.activity.compose.BackHandler(enabled = showLyrics) { showLyrics = false }
+            PredictiveBackHandler(enabled = showQueue) { progress ->
+                try {
+                    progress.collect { event ->
+                        queueOffset.snapTo((1f - event.progress).coerceIn(0f, 1f))
+                    }
+                } catch (e: CancellationException) {
+                    if (reduceMotion) {
+                        queueOffset.snapTo(1f)
+                    } else {
+                        queueOffset.animateTo(
+                            1f,
+                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                        )
+                    }
+                    throw e
+                }
+                queueOffset.snapTo(0f)
+                showQueue = false
+            }
+            PredictiveBackHandler(enabled = showLyrics) { progress ->
+                try {
+                    progress.collect { event ->
+                        lyricsPredictiveProgress = event.progress
+                    }
+                } catch (e: CancellationException) {
+                    lyricsPredictiveProgress = 0f
+                    throw e
+                }
+                showLyrics = false
+                lyricsPredictiveProgress = 0f
+            }
 
             // drawBehind ArtBackdrop only — no layout/measure change vs prior full-bleed Box.
             ArtBackdrop(
@@ -262,7 +286,7 @@ fun PlayerBar(
                 // Swipe-down + ↓ chrome share onBack (PlayerDragDismissBox).
                 // Disabled while queue / lyrics / share sheet is open.
                 PlayerDragDismissBox(
-                    enabled = !showQueue && !showLyrics && !showShareTrack,
+                    enabled = npDragDismissEnabled(showQueue, showLyrics, showShareTrack),
                     onDismiss = onBack,
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -343,6 +367,7 @@ fun PlayerBar(
                         positionMs = position,
                         durationMs = duration,
                         visible = showLyrics,
+                        predictiveProgress = lyricsPredictiveProgress,
                         onDismiss = { showLyrics = false },
                         onSeek = onSeek,
                     )
@@ -1644,10 +1669,11 @@ private fun BoxScope.PlayerQueuePanel(
                             .fillMaxWidth()
                             .testTag("queue_sheet_handle")
                             .height(adp(48f))
-                            .clickable(
-                                onClick = { dismissQueueAnimated() },
-                                onClickLabel = closeQueueCd,
-                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = closeQueueCd
+                                role = Role.Button
+                            }
+                            .clickable(onClick = { dismissQueueAnimated() })
                             .pointerInput(reduceMotion) {
                                 detectVerticalDragGestures(
                                     onDragEnd = {
@@ -1719,7 +1745,7 @@ private fun BoxScope.PlayerQueuePanel(
                         ) {
                             Icon(
                                 Icons.Default.KeyboardArrowDown,
-                                closeQueueCd,
+                                contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(adp(22f)),
                             )
@@ -2709,11 +2735,13 @@ private fun PlayerLyricsOverlay(
     positionMs: Long,
     durationMs: Long,
     visible: Boolean,
+    predictiveProgress: Float = 0f,
     onDismiss: () -> Unit,
     onSeek: (Float) -> Unit,
 ) {
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { adp(48f).toPx() }
+    val predictiveMaxPx = with(density) { adp(200f).toPx() }
     var handleDragPx by remember { mutableFloatStateOf(0f) }
     val reduceMotion = LocalReduceMotion.current
 
@@ -2728,6 +2756,9 @@ private fun PlayerLyricsOverlay(
                 Modifier
                     .fillMaxSize()
                     .testTag("lyrics_overlay")
+                    .graphicsLayer {
+                        translationY = predictiveProgress.coerceIn(0f, 1f) * predictiveMaxPx
+                    }
                     .background(Color(0xFF0A0A12).copy(alpha = 0.97f)),
             ) {
                 // Handle — tap or swipe-down past NP threshold → same onDismiss as ↓

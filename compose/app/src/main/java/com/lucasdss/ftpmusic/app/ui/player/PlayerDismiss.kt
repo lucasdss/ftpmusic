@@ -44,6 +44,14 @@ internal fun shouldDismissVerticalDrag(offsetPx: Float, thresholdPx: Float): Boo
 internal fun shouldCloseSheetFraction(openFraction: Float): Boolean =
     openFraction < 0.5f
 
+/** NP vertical dismiss only when no nested sheet/overlay owns the gesture. */
+@VisibleForTesting
+internal fun npDragDismissEnabled(
+    showQueue: Boolean,
+    showLyrics: Boolean,
+    showShareTrack: Boolean,
+): Boolean = !showQueue && !showLyrics && !showShareTrack
+
 /**
  * After touch-slop, lock to the dominant axis so horizontal art skip and
  * vertical NP minimize do not fight on diagonal drags.

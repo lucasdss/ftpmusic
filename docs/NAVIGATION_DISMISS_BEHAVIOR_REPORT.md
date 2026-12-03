@@ -22,14 +22,15 @@ Predictive Back flag, insets, Share M3 hygiene.
 
 ## Nested back order
 
-1. Lyrics open → close lyrics
-2. Else queue selection → exit selection
-3. Else queue open → close queue
-4. Else party history detail → list
+1. Lyrics open → close lyrics (`PredictiveBackHandler` + progress translate)
+2. Else queue selection → exit selection (`BackHandler`)
+3. Else queue open → close queue (`PredictiveBackHandler` + fraction progress)
+4. Else party history detail → list (`BackHandler`)
 5. Else → Nav pop / M3 sheet dismiss / NP minimize
 
 NP swipe disabled while Queue, Lyrics, or Share open.
 Opening Lyrics closes Queue (and vice versa).
+Predictive Back: activity flag on; custom progress on Lyrics/Queue only.
 
 ## Physics
 

@@ -46,4 +46,12 @@ class PlayerDismissTest {
         assertTrue(shouldClaimVerticalDismiss(Offset(5f, 30f), touchSlop = 18f) == true)
         assertTrue(shouldClaimVerticalDismiss(Offset(30f, 5f), touchSlop = 18f) == false)
     }
+
+    @Test
+    fun `NP drag disabled while queue lyrics or share open`() {
+        assertTrue(npDragDismissEnabled(showQueue = false, showLyrics = false, showShareTrack = false))
+        assertFalse(npDragDismissEnabled(showQueue = true, showLyrics = false, showShareTrack = false))
+        assertFalse(npDragDismissEnabled(showQueue = false, showLyrics = true, showShareTrack = false))
+        assertFalse(npDragDismissEnabled(showQueue = false, showLyrics = false, showShareTrack = true))
+    }
 }

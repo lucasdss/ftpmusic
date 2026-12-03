@@ -386,6 +386,42 @@ class NowPlayingComposeTest {
     }
 
     @Test
+    fun `system back in queue selection exits selection not sheet`() {
+        var minimized = false
+        lateinit var dispatcher: OnBackPressedDispatcher
+        composeRule.setContent {
+            BackDispatcherHost { d ->
+                dispatcher = d
+                PlayerBar(
+                    state = fullStateWithQueue(),
+                    onBack = { minimized = true },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_select_enter").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_select_cancel").assertExists()
+
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_select_cancel").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        assertFalse(minimized)
+    }
+
+    @Test
+    fun `share sheet opens from NP chrome`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(trackId = "t1"))
+        }
+        composeRule.onNodeWithTag("player_share_track").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("share_track_sheet").assertExists()
+    }
+
+    @Test
     fun `swipe up on peek strip opens the queue sheet`() {
         composeRule.setContent {
             PlayerBar(state = fullState())
