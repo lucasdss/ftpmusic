@@ -63,6 +63,24 @@ class BackupZipExtractorTest {
         assertEquals(512L * 1024L * 1024L, BackupZipExtractor.MAX_TOTAL_UNCOMPRESSED_BYTES)
     }
 
+    @Test
+    fun `allows benign double-dot in file name`() {
+        val zipBytes = buildZip("covers/foo..bar.png" to byteArrayOf(1))
+        val staging = tmp.newFolder("stage4")
+        val result = BackupZipExtractor.extract(ByteArrayInputStream(zipBytes), staging)
+        assertTrue(result is BackupZipExtractor.Result.Ok)
+        assertTrue(File((result as BackupZipExtractor.Result.Ok).root, "covers/foo..bar.png").isFile)
+    }
+
+    @Test
+    fun `rejects backslash parent segment`() {
+        assertTrue(BackupZipExtractor.hasDotDotSegment("a\\..\\evil.txt"))
+        val zipBytes = buildZip("a\\..\\evil.txt" to "x".toByteArray())
+        val staging = tmp.newFolder("stage5")
+        val result = BackupZipExtractor.extract(ByteArrayInputStream(zipBytes), staging)
+        assertTrue(result is BackupZipExtractor.Result.Failed)
+    }
+
     private fun buildZip(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

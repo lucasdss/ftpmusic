@@ -1,0 +1,86 @@
+package com.lucasdss.ftpmusic.app.data.backup
+
+import android.app.Application
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class BackupDatabaseValidatorTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @Test
+    fun `accepts sqlite matching manifest user_version`() {
+        val db = tmp.newFile("ok.db")
+        BackupTestFixtures.writeSqliteDb(db, userVersion = 70)
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 70,
+            maxUserVersion = 73,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Ok)
+    }
+
+    @Test
+    fun `rejects non sqlite bytes`() {
+        val db = tmp.newFile("bad.db")
+        db.writeBytes(ByteArray(64) { 1 })
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 1,
+            maxUserVersion = 73,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Failed)
+        assertTrue(
+            (result as BackupDatabaseValidator.Result.Failed).message.contains("valid SQLite", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun `rejects truncated file`() {
+        val db = tmp.newFile("tiny.db")
+        db.writeBytes(byteArrayOf(1, 2, 3))
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 1,
+            maxUserVersion = 73,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Failed)
+    }
+
+    @Test
+    fun `rejects user_version mismatch with manifest`() {
+        val db = tmp.newFile("mismatch.db")
+        BackupTestFixtures.writeSqliteDb(db, userVersion = 70)
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 71,
+            maxUserVersion = 73,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Failed)
+        assertTrue(
+            (result as BackupDatabaseValidator.Result.Failed).message.contains("does not match"),
+        )
+    }
+
+    @Test
+    fun `rejects user_version newer than app`() {
+        val db = tmp.newFile("newer.db")
+        BackupTestFixtures.writeSqliteDb(db, userVersion = 99)
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 99,
+            maxUserVersion = 73,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Failed)
+        assertTrue(
+            (result as BackupDatabaseValidator.Result.Failed).message.contains("newer"),
+        )
+    }
+}

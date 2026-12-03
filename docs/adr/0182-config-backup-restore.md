@@ -29,6 +29,11 @@ SimpleCache with absolute span paths and cannot be safely zip-copied.
    rollback if apply fails pre-swap; reject zip-slip / oversized extracts; when
    a backup omits secrets, clear device secret keys so restored URL/username
    cannot keep a stale password.
+6. **Restore hardening (2026-12-03 follow-up):** validate SQLite header +
+   `user_version` vs manifest before swap; clear absent pref keys on apply;
+   read export download IDs from the checkpointed DB copy; heal peeks pending
+   IDs and retains them until a configured enqueue pass; force process exit if
+   restart fails after DB swap.
 
 ## Consequences
 

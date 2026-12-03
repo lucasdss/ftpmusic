@@ -44,7 +44,7 @@ object BackupZipExtractor {
                         entry = zip.nextEntry
                         continue
                     }
-                    if (name.contains("..")) {
+                    if (hasDotDotSegment(name)) {
                         return Result.Failed("Unsafe zip entry path: $name")
                     }
                     val outFile = File(stagingCanonical, name)
@@ -90,5 +90,11 @@ object BackupZipExtractor {
         } catch (e: Exception) {
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    /** True when any path segment is `..` (allows benign names like `foo..bar.png`). */
+    internal fun hasDotDotSegment(name: String): Boolean {
+        val normalized = name.replace('\\', '/')
+        return normalized.split('/').any { it == ".." }
     }
 }

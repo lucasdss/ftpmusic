@@ -19,9 +19,8 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +51,7 @@ class ConfigRestoreServiceTest {
         pendingStore = BackupPendingStore(context)
         every { restarter.ensureCanRestart(any()) } returns null
         every { restarter.restart(any()) } returns null
+        every { restarter.forceExitAfterDbSwap() } just Runs
         every { serverConfigStore.initialize(any()) } returns ServerConfig(
             url = "https://example.com",
             username = "u",
@@ -76,7 +76,7 @@ class ConfigRestoreServiceTest {
     @Test
     fun `wrong passphrase fails closed without mutating storage`() = runBlocking {
         val secrets = BackupPassphraseCrypto.encrypt("""{"server_password":"secret"}""", "right")
-        val zip = writeBackupZip(
+        val zip = writeZip(
             includeSecrets = true,
             secretsEnc = secrets,
             prefs = """{"server_url":"https://a","server_username":"u"}""",
@@ -87,6 +87,74 @@ class ConfigRestoreServiceTest {
         verify(exactly = 0) { storage.putAll(any()) }
         verify(exactly = 0) { storage.remove(any()) }
         verify(exactly = 0) { restarter.restart(any()) }
+        verify(exactly = 0) { restarter.forceExitAfterDbSwap() }
+    }
+
+    @Test
+    fun `missing secrets file when includeSecrets fails closed`() = runBlocking {
+        val zip = writeZip(
+            includeSecrets = true,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://a","server_username":"u"}""",
+        )
+        val result = service.restoreFromUri(Uri.fromFile(zip), "pass")
+        assertTrue(result is BackupRestoreResult.Failed)
+        assertTrue((result as BackupRestoreResult.Failed).message.contains("secrets.enc"))
+        verify(exactly = 0) { storage.putAll(any()) }
+        verify(exactly = 0) { restarter.restart(any()) }
+    }
+
+    @Test
+    fun `empty passphrase with secrets backup fails closed`() = runBlocking {
+        val secrets = BackupPassphraseCrypto.encrypt("""{"server_password":"secret"}""", "right")
+        val zip = writeZip(
+            includeSecrets = true,
+            secretsEnc = secrets,
+            prefs = """{"server_url":"https://a"}""",
+        )
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        assertTrue((result as BackupRestoreResult.Failed).message.contains("Passphrase", ignoreCase = true))
+        verify(exactly = 0) { storage.putAll(any()) }
+    }
+
+    @Test
+    fun `corrupt db bytes refused before mutations`() = runBlocking {
+        val zip = File(context.cacheDir, "corrupt-${System.currentTimeMillis()}.zip")
+        BackupTestFixtures.writeBackupZip(
+            dest = zip,
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://a"}""",
+            roomDbVersion = 1,
+            dbFile = File(context.cacheDir, "not-sqlite-${System.currentTimeMillis()}.db").also {
+                it.writeBytes(ByteArray(64) { 9 })
+            },
+        )
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        assertTrue(
+            (result as BackupRestoreResult.Failed).message.contains("SQLite", ignoreCase = true) ||
+                result.message.contains("database", ignoreCase = true),
+        )
+        verify(exactly = 0) { storage.putAll(any()) }
+        verify(exactly = 0) { restarter.restart(any()) }
+    }
+
+    @Test
+    fun `ensureCanRestart failure skips mutations`() = runBlocking {
+        every { restarter.ensureCanRestart(any()) } returns "Could not resolve launch intent for restart"
+        val zip = writeZip(
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://a","server_username":"u"}""",
+        )
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        verify(exactly = 0) { storage.putAll(any()) }
+        verify(exactly = 0) { storage.remove(any()) }
+        verify(exactly = 0) { restarter.restart(any()) }
+        assertFalse(pendingStore.hasPendingHeal())
     }
 
     @Test
@@ -94,13 +162,12 @@ class ConfigRestoreServiceTest {
         every { storage.get(SecureStorage.KEY_URL) } returns "https://a"
         every { storage.get(SecureStorage.KEY_USERNAME) } returns "u"
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "stale"
-        val zip = writeBackupZip(
+        val zip = writeZip(
             includeSecrets = false,
             secretsEnc = null,
             prefs = """{"server_url":"https://a","server_username":"u"}""",
             downloadIds = listOf("t1"),
         )
-        // Ensure DB target path exists for copy
         val dbPath = context.getDatabasePath(ConfigBackupService.DB_NAME)
         dbPath.parentFile?.mkdirs()
 
@@ -112,7 +179,57 @@ class ConfigRestoreServiceTest {
     }
 
     @Test
-    fun `heal enqueues when configured with password`() = runBlocking {
+    fun `restore clears destination pref keys absent from backup`() = runBlocking {
+        val zip = writeZip(
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://a","server_username":"u"}""",
+        )
+        val dbPath = context.getDatabasePath(ConfigBackupService.DB_NAME)
+        dbPath.parentFile?.mkdirs()
+
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue("expected Restarting, got $result", result is BackupRestoreResult.Restarting)
+        verify { storage.remove(SecureStorage.KEY_OFFLINE_MODE) }
+        verify { storage.remove(SecureStorage.KEY_TYPO_DENSITY) }
+    }
+
+    @Test
+    fun `prefs apply failure before swap rolls back and skips restart`() = runBlocking {
+        every { storage.putAll(any()) } throws IllegalStateException("prefs write failed")
+        val zip = writeZip(
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://restored"}""",
+        )
+
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        verify(exactly = 0) { restarter.restart(any()) }
+        verify(exactly = 0) { restarter.forceExitAfterDbSwap() }
+        assertFalse(pendingStore.hasPendingHeal())
+    }
+
+    @Test
+    fun `restart failure after swap forces process exit`() = runBlocking {
+        every { restarter.restart(any()) } returns "startActivity blocked"
+        every { db.close() } just Runs
+        val zip = writeZip(
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://a"}""",
+            downloadIds = listOf("t1"),
+        )
+        context.getDatabasePath(ConfigBackupService.DB_NAME).parentFile?.mkdirs()
+
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        verify { restarter.restart(context) }
+        verify { restarter.forceExitAfterDbSwap() }
+    }
+
+    @Test
+    fun `heal enqueues when configured with password and clears pending`() = runBlocking {
         pendingStore.setPendingDownloadIds(listOf("track-1"))
         every { serverConfigStore.initialize(force = false) } returns ServerConfig(
             url = "https://example.com",
@@ -131,10 +248,11 @@ class ConfigRestoreServiceTest {
         coVerify {
             downloadManager.enqueue("track-1", "https://example.com/stream?id=track-1", 1, true)
         }
+        assertFalse(pendingStore.hasPendingHeal())
     }
 
     @Test
-    fun `heal defers enqueue when password blank`() = runBlocking {
+    fun `heal defers enqueue and retains pending when password blank`() = runBlocking {
         pendingStore.setPendingDownloadIds(listOf("track-2"))
         every { serverConfigStore.initialize(force = false) } returns ServerConfig(
             url = "https://example.com",
@@ -147,40 +265,24 @@ class ConfigRestoreServiceTest {
 
         coVerify { trackDao.markDownloadIntent("track-2") }
         coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any(), any()) }
+        assertTrue(pendingStore.hasPendingHeal())
+        assertTrue(pendingStore.peekPendingDownloadIds() == listOf("track-2"))
     }
 
-    private fun writeBackupZip(
+    private fun writeZip(
         includeSecrets: Boolean,
         secretsEnc: String?,
         prefs: String,
         downloadIds: List<String> = emptyList(),
     ): File {
-        val manifest = BackupManifest(
-            schemaVersion = 1,
-            appVersion = "test",
-            roomDbVersion = 1,
-            createdAt = 1L,
-            includeSecrets = includeSecrets,
-            downloadedTrackIds = downloadIds,
-        ).toJson().toString()
-        val dbBytes = ByteArray(16) { 0 }
         val file = File(context.cacheDir, "ut-backup-${System.currentTimeMillis()}.zip")
-        ZipOutputStream(file.outputStream()).use { zip ->
-            zip.putNextEntry(ZipEntry(ConfigBackupService.ENTRY_MANIFEST))
-            zip.write(manifest.toByteArray())
-            zip.closeEntry()
-            zip.putNextEntry(ZipEntry(ConfigBackupService.ENTRY_PREFS))
-            zip.write(prefs.toByteArray())
-            zip.closeEntry()
-            if (secretsEnc != null) {
-                zip.putNextEntry(ZipEntry(ConfigBackupService.ENTRY_SECRETS))
-                zip.write(secretsEnc.toByteArray())
-                zip.closeEntry()
-            }
-            zip.putNextEntry(ZipEntry(ConfigBackupService.ENTRY_DB))
-            zip.write(dbBytes)
-            zip.closeEntry()
-        }
-        return file
+        return BackupTestFixtures.writeBackupZip(
+            dest = file,
+            includeSecrets = includeSecrets,
+            secretsEnc = secretsEnc,
+            prefs = prefs,
+            downloadIds = downloadIds,
+            roomDbVersion = 1,
+        )
     }
 }

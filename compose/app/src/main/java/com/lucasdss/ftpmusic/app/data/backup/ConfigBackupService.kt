@@ -51,15 +51,6 @@ class ConfigBackupService @Inject constructor(
             return@withContext BackupExportResult.Failed("Passphrase required when including secrets")
         }
         try {
-            val downloadIds = trackDao.getDownloadedTrackIds()
-            val manifest = BackupManifest(
-                schemaVersion = BackupManifest.CURRENT_SCHEMA,
-                appVersion = BuildConfig.VERSION_NAME,
-                roomDbVersion = AppDatabase.VERSION,
-                createdAt = System.currentTimeMillis(),
-                includeSecrets = includeSecrets,
-                downloadedTrackIds = downloadIds,
-            )
             val prefsJson = buildPrefsJson()
             val secretsBlob = if (includeSecrets) {
                 val secrets = buildSecretsJson()
@@ -67,8 +58,20 @@ class ConfigBackupService @Inject constructor(
             } else {
                 null
             }
+            // Checkpoint/copy first, then read download IDs from the same snapshot
+            // so manifest intent matches the exported DB.
             val dbCopy = checkpointAndCopyDb()
             try {
+                val downloadIds = readDownloadedTrackIdsFromCopy(dbCopy)
+                    ?: trackDao.getDownloadedTrackIds()
+                val manifest = BackupManifest(
+                    schemaVersion = BackupManifest.CURRENT_SCHEMA,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    roomDbVersion = AppDatabase.VERSION,
+                    createdAt = System.currentTimeMillis(),
+                    includeSecrets = includeSecrets,
+                    downloadedTrackIds = downloadIds,
+                )
                 context.contentResolver.openOutputStream(uri)?.use { raw ->
                     ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
                         zip.putNextEntry(ZipEntry(ENTRY_MANIFEST))
@@ -92,10 +95,10 @@ class ConfigBackupService @Inject constructor(
                         addCovers(zip)
                     }
                 } ?: return@withContext BackupExportResult.Failed("Could not open destination")
+                BackupExportResult.Ok(downloadIds.size)
             } finally {
                 dbCopy.delete()
             }
-            BackupExportResult.Ok(downloadIds.size)
         } catch (e: Exception) {
             BackupExportResult.Failed(e.message ?: e.javaClass.simpleName)
         }
@@ -131,6 +134,34 @@ class ConfigBackupService @Inject constructor(
         val dest = File(context.cacheDir, "ftpmusic-backup-export-${System.currentTimeMillis()}.db")
         src.copyTo(dest, overwrite = true)
         return dest
+    }
+
+    /**
+     * Read download IDs from the checkpointed copy so manifest matches zip DB.
+     * @return null when the copy cannot be queried (caller may fall back to live DAO).
+     */
+    private fun readDownloadedTrackIdsFromCopy(dbFile: File): List<String>? {
+        return try {
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.path,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            ).use { sqlite ->
+                sqlite.rawQuery(
+                    "SELECT id FROM tracks WHERE is_downloaded = 1",
+                    null,
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getString(0)?.trim().orEmpty()
+                            if (id.isNotEmpty()) add(id)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun addCovers(zip: ZipOutputStream) {

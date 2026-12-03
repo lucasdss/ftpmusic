@@ -27,6 +27,19 @@ class BackupPendingStoreTest {
     }
 
     @Test
+    fun `peek returns ids without clearing`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences(BackupPendingStore.PREFS, 0).edit().clear().commit()
+        val store = BackupPendingStore(context)
+        store.setPendingDownloadIds(listOf("a", "b"))
+        assertEquals(listOf("a", "b"), store.peekPendingDownloadIds())
+        assertTrue(store.hasPendingHeal())
+        assertEquals(listOf("a", "b"), store.peekPendingDownloadIds())
+        store.clearPending()
+        assertEquals(emptyList<String>(), store.peekPendingDownloadIds())
+    }
+
+    @Test
     fun `clearPending drops heal without consume`() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         context.getSharedPreferences(BackupPendingStore.PREFS, 0).edit().clear().commit()

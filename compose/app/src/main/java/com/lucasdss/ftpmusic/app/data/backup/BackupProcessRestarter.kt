@@ -2,6 +2,8 @@ package com.lucasdss.ftpmusic.app.data.backup
 
 import android.content.Context
 import android.content.Intent
+import android.os.Process
+import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +20,12 @@ interface BackupProcessRestarter {
      * or an error message if restart cannot be started.
      */
     fun restart(context: Context): String?
+
+    /**
+     * Last resort after DB file swap when [restart] cannot complete.
+     * Must not return in production — a live process over a closed/replaced Room is unsafe.
+     */
+    fun forceExitAfterDbSwap()
 }
 
 @Singleton
@@ -36,8 +44,25 @@ class DefaultBackupProcessRestarter @Inject constructor() : BackupProcessRestart
                 Intent.FLAG_ACTIVITY_CLEAR_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP,
         )
-        context.startActivity(launch)
-        Runtime.getRuntime().exit(0)
-        return null
+        return try {
+            context.startActivity(launch)
+            forceExitAfterDbSwap()
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "startActivity for restart failed: ${e.message}", e)
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    override fun forceExitAfterDbSwap() {
+        try {
+            Process.killProcess(Process.myPid())
+        } finally {
+            Runtime.getRuntime().exit(0)
+        }
+    }
+
+    companion object {
+        private const val TAG = "ftpmusic-backup"
     }
 }

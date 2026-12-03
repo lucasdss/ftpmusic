@@ -32,12 +32,16 @@ most settings. There is no user-facing export/import for prefs + Room user data.
    version. Older DBs open through Room migrations after process restart.
 7. **Restore (atomic apply):**
    - Validate zip (manifest, prefs, secrets decrypt, DB present) with **no**
-     mutations.
-   - Reject zip-slip paths and enforce uncompressed size cap.
+     mutations. Refuse non-SQLite DB bytes and
+     `PRAGMA user_version != manifest.roomDbVersion`.
+   - Reject zip-slip paths (path-segment `..`) and enforce uncompressed size cap.
    - Confirm process restart can be resolved.
-   - Snapshot prefs/secrets/cast; apply prefs; if backup omits secrets, **clear
-     all secret keys** (no stale password with restored URL/username); restore
-     covers; persist pending heal IDs; replace DB; restart process.
+   - Snapshot prefs/secrets/cast; apply prefs (**clear PREF_KEYS absent from
+     backup**); if backup omits secrets, **clear all secret keys** (no stale
+     password with restored URL/username); restore covers; persist pending heal
+     IDs when non-empty; replace DB; delete staging; restart process. If restart
+     fails after swap, **force process exit** (do not keep a live Room session
+     on a replaced file).
    - On failure before DB swap, roll prefs/cast snapshot back and clear pending.
 8. **UI:** Settings leaf `settings/backup` under About group. Export and restore
    passphrases are separate fields.
@@ -50,7 +54,9 @@ cross-app migration of party live sessions beyond writing stored keys.
 ## Edge cases
 
 - `CacheService.initialize` clears missing spans via `clearCacheState` — heal
-  after init using manifest IDs must win.
+  after init using manifest IDs must win. Heal **peeks** pending IDs, rematches,
+  and clears pending only after a configured enqueue pass; if password is blank,
+  pending is retained so the next cold start can rematch after another wipe.
 - Stale absolute `cached_file_path` — always null on heal; never restore spans.
 - Export while sync/playback writes — checkpoint under IO; best-effort quiesce.
 - Offline after restore — keep download flags + pending queue until server up.

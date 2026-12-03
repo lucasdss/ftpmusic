@@ -69,7 +69,6 @@ class BackupViewModel @Inject constructor(
 
     fun exportTo(uri: Uri) {
         val s = _state.value
-        if (s.busy) return
         if (s.includeSecrets) {
             if (s.exportPassphrase.isEmpty()) {
                 emitToast("Enter a passphrase to protect secrets")
@@ -80,8 +79,18 @@ class BackupViewModel @Inject constructor(
                 return
             }
         }
+        // Claim busy synchronously so double-taps cannot race before the coroutine runs.
+        var claimed = false
+        _state.update { current ->
+            if (current.busy) {
+                current
+            } else {
+                claimed = true
+                current.copy(busy = true, statusMessage = "Exporting…")
+            }
+        }
+        if (!claimed) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, statusMessage = "Exporting…") }
             when (
                 val result = backupService.exportToUri(
                     uri = uri,
@@ -109,9 +118,17 @@ class BackupViewModel @Inject constructor(
 
     fun restoreFrom(uri: Uri) {
         val s = _state.value
-        if (s.busy) return
+        var claimed = false
+        _state.update { current ->
+            if (current.busy) {
+                current
+            } else {
+                claimed = true
+                current.copy(busy = true, statusMessage = "Restoring…")
+            }
+        }
+        if (!claimed) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, statusMessage = "Restoring…") }
             when (
                 val result = restoreService.restoreFromUri(
                     uri = uri,

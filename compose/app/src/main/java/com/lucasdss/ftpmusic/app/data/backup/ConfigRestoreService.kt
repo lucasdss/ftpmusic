@@ -94,21 +94,31 @@ class ConfigRestoreService @Inject constructor(
 
                 restoreCovers(File(extracted, "collection_covers"))
 
-                pendingStore.setPendingDownloadIds(ready.manifest.downloadedTrackIds)
-                pendingWritten = true
+                if (ready.manifest.downloadedTrackIds.isNotEmpty()) {
+                    pendingStore.setPendingDownloadIds(ready.manifest.downloadedTrackIds)
+                    pendingWritten = true
+                }
 
                 replaceDatabase(ready.dbFile)
                 dbReplaced = true
 
+                // Exit does not unwind finally — drop staging before leaving this process.
+                staging.deleteRecursively()
+
                 val restartError = processRestarter.restart(context)
                 if (restartError != null) {
-                    // DB already swapped — do not roll prefs back onto a mismatched DB.
+                    // DB already swapped — never return to a live process with closed Room.
+                    Log.e(TAG, "restart after DB swap failed: $restartError — forcing exit")
+                    processRestarter.forceExitAfterDbSwap()
                     return@withContext BackupRestoreResult.Failed(restartError)
                 }
                 BackupRestoreResult.Restarting
             } catch (e: Exception) {
                 Log.w(TAG, "restore apply failed: ${e.message}", e)
-                if (!dbReplaced) {
+                if (dbReplaced) {
+                    Log.e(TAG, "failure after DB swap — forcing exit: ${e.message}")
+                    processRestarter.forceExitAfterDbSwap()
+                } else {
                     snapshot?.let { restoreSnapshot(it) }
                     if (pendingWritten) {
                         pendingStore.clearPending()
@@ -118,12 +128,16 @@ class ConfigRestoreService @Inject constructor(
             }
         } catch (e: Exception) {
             Log.w(TAG, "restore failed: ${e.message}", e)
-            if (!dbReplaced) {
+            if (dbReplaced) {
+                processRestarter.forceExitAfterDbSwap()
+            } else {
                 snapshot?.let { restoreSnapshot(it) }
             }
             BackupRestoreResult.Failed(e.message ?: e.javaClass.simpleName)
         } finally {
-            staging.deleteRecursively()
+            if (!dbReplaced) {
+                staging.deleteRecursively()
+            }
         }
     }
 
@@ -132,8 +146,12 @@ class ConfigRestoreService @Inject constructor(
      * so download intent wins over clearCacheState.
      */
     suspend fun healPendingDownloadsAfterInit() {
-        val ids = pendingStore.consumePendingDownloadIds()
-        if (ids.isEmpty()) return
+        val ids = pendingStore.peekPendingDownloadIds()
+        if (ids.isEmpty()) {
+            // Stale pending flag with no IDs (e.g. empty restore list) — drop it.
+            if (pendingStore.hasPendingHeal()) pendingStore.clearPending()
+            return
+        }
         Log.i(TAG, "heal downloads count=${ids.size}")
         for (id in ids) {
             try {
@@ -144,7 +162,8 @@ class ConfigRestoreService @Inject constructor(
         }
         val config = serverConfigStore.initialize(force = false)
         if (!config.isConfigured || config.password.isBlank()) {
-            Log.i(TAG, "heal: server not configured — flags kept, enqueue deferred")
+            // Keep pending so the next cold start can re-mark after clearCacheState.
+            Log.i(TAG, "heal: server not configured — flags kept, pending retained")
             return
         }
         val base = config.url.trimEnd('/')
@@ -156,6 +175,8 @@ class ConfigRestoreService @Inject constructor(
                 Log.w(TAG, "enqueue $id failed: ${e.message}")
             }
         }
+        // Clear only after configured enqueue pass so crash mid-heal can retry.
+        pendingStore.clearPending()
     }
 
     private sealed class PrepareResult {
@@ -223,6 +244,17 @@ class ConfigRestoreService @Inject constructor(
         if (!dbFile.isFile) {
             return PrepareResult.Failed("Missing ftpmusic.db")
         }
+        when (
+            val dbCheck = BackupDatabaseValidator.validate(
+                dbFile = dbFile,
+                expectedUserVersion = manifest.roomDbVersion,
+                maxUserVersion = AppDatabase.VERSION,
+            )
+        ) {
+            is BackupDatabaseValidator.Result.Failed ->
+                return PrepareResult.Failed(dbCheck.message)
+            is BackupDatabaseValidator.Result.Ok -> Unit
+        }
         return PrepareResult.Ready(manifest, prefsJson, secretsJson, dbFile)
     }
 
@@ -274,6 +306,7 @@ class ConfigRestoreService @Inject constructor(
 
     private fun applyPrefs(json: JSONObject) {
         val map = mutableMapOf<String, String>()
+        val presentPrefKeys = mutableSetOf<String>()
         val keys = json.keys()
         while (keys.hasNext()) {
             val key = keys.next()
@@ -284,10 +317,19 @@ class ConfigRestoreService @Inject constructor(
                     castPreferences.castFromPhone = value.toBooleanStrictOrNull() ?: false
                 BackupKeys.CAST_USE_HTTP ->
                     castPreferences.useHttpForCast = value.toBooleanStrictOrNull() ?: true
-                else -> if (key in BackupKeys.PREF_KEYS) map[key] = value
+                else -> if (key in BackupKeys.PREF_KEYS) {
+                    presentPrefKeys.add(key)
+                    map[key] = value
+                }
             }
         }
         if (map.isNotEmpty()) storage.putAll(map)
+        // Mirror secrets omit semantics: destination prefs not in the backup are cleared.
+        for (key in BackupKeys.PREF_KEYS) {
+            if (key !in presentPrefKeys) {
+                storage.remove(key)
+            }
+        }
     }
 
     private fun applySecrets(json: JSONObject) {

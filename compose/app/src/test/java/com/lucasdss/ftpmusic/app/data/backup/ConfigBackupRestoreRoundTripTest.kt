@@ -98,4 +98,68 @@ class ConfigBackupRestoreRoundTripTest {
         assertEquals(listOf("id-1", "id-2"), manifest.downloadedTrackIds)
         assertTrue(File(root, ConfigBackupService.ENTRY_DB).isFile)
     }
+
+    @Test
+    fun `export with secrets writes decryptable secrets blob`() = runBlocking {
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "s3cret"
+        every { storage.get(any()) } answers {
+            when (firstArg<String>()) {
+                SecureStorage.KEY_URL -> "https://music.example"
+                SecureStorage.KEY_USERNAME -> "alice"
+                SecureStorage.KEY_PASSWORD -> "s3cret"
+                else -> null
+            }
+        }
+        val service = ConfigBackupService(
+            context = context,
+            storage = storage,
+            castPreferences = castPreferences,
+            db = db,
+            trackDao = trackDao,
+        )
+        val out = File(context.cacheDir, "secrets-rt-${System.currentTimeMillis()}.zip")
+        val result = service.exportToUri(
+            uri = Uri.fromFile(out),
+            includeSecrets = true,
+            passphrase = "lock",
+        )
+        assertTrue("export failed: $result", result is BackupExportResult.Ok)
+        ZipFile(out).use { zip ->
+            val entry = zip.getEntry(ConfigBackupService.ENTRY_SECRETS)
+            assertTrue(entry != null)
+            val blob = zip.getInputStream(entry).bufferedReader().readText()
+            val plain = BackupPassphraseCrypto.decrypt(blob, "lock")
+            assertTrue(plain.contains("s3cret"))
+        }
+    }
+
+    @Test
+    fun `export reads download ids from checkpointed db copy when queryable`() = runBlocking {
+        val dbFile = context.getDatabasePath(ConfigBackupService.DB_NAME)
+        BackupTestFixtures.writeSqliteDb(
+            dbFile,
+            userVersion = 1,
+            downloadedIds = listOf("from-copy-1", "from-copy-2"),
+        )
+        coEvery { trackDao.getDownloadedTrackIds() } returns listOf("stale-dao-id")
+        val service = ConfigBackupService(
+            context = context,
+            storage = storage,
+            castPreferences = castPreferences,
+            db = db,
+            trackDao = trackDao,
+        )
+        val out = File(context.cacheDir, "ids-from-copy-${System.currentTimeMillis()}.zip")
+        val result = service.exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null)
+        assertTrue(result is BackupExportResult.Ok)
+        assertEquals(2, (result as BackupExportResult.Ok).downloadedCount)
+        val staging = File(context.cacheDir, "ids-stage-${System.currentTimeMillis()}")
+        staging.mkdirs()
+        val extracted = out.inputStream().use { BackupZipExtractor.extract(it, staging) }
+        val manifest = BackupManifest.fromJson(
+            File((extracted as BackupZipExtractor.Result.Ok).root, ConfigBackupService.ENTRY_MANIFEST)
+                .readText(),
+        )
+        assertEquals(listOf("from-copy-1", "from-copy-2"), manifest.downloadedTrackIds)
+    }
 }
