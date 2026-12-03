@@ -24,9 +24,16 @@ SimpleCache with absolute span paths and cannot be safely zip-copied.
    after cache initialize, re-mark downloads and re-queue with fresh stream URLs.
 4. Replace DB then process-restart so Room/Hilt remount; refuse newer DB
    versions than the running app.
+5. **Restore safety (2026-12-03 amendment):** validate and decrypt fully before
+   mutating; resolve restart capability before DB swap; snapshot prefs for
+   rollback if apply fails pre-swap; reject zip-slip / oversized extracts; when
+   a backup omits secrets, clear device secret keys so restored URL/username
+   cannot keep a stale password.
 
 ## Consequences
 
 - Restored offline library metadata is immediate; audio bytes refill when online.
 - Drive/cloud copies of backups without passphrase contain no passwords.
 - Auto Backup rules unchanged; this feature fills the secure-prefs gap.
+- Restoring a secrets-free backup requires re-entering the server password
+  (and other secrets) on the destination device.

@@ -1,7 +1,6 @@
 package com.lucasdss.ftpmusic.app.data.backup
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
@@ -13,10 +12,7 @@ import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.ServerConfigStore
 import com.lucasdss.ftpmusic.app.playback.CastPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -41,88 +37,90 @@ class ConfigRestoreService @Inject constructor(
     private val downloadManager: DownloadManager,
     private val authHelper: SubsonicAuthHelper,
     private val serverConfigStore: ServerConfigStore,
+    private val processRestarter: BackupProcessRestarter,
 ) {
     /**
      * Validate + apply backup from SAF URI. On success replaces the DB, queues
      * download heal, and restarts the process.
+     *
+     * Mutations run only after full validation (including secrets decrypt) and
+     * after a restart intent can be resolved. Prefs/cast are snapshotted so
+     * failures before DB swap can roll back.
      */
     suspend fun restoreFromUri(
         uri: Uri,
         passphrase: String?,
     ): BackupRestoreResult = withContext(Dispatchers.IO) {
         val staging = File(context.cacheDir, "ftpmusic-restore-${System.currentTimeMillis()}")
+        var snapshot: PrefsSnapshot? = null
+        var pendingWritten = false
+        var dbReplaced = false
         try {
             if (!staging.mkdirs()) {
                 return@withContext BackupRestoreResult.Failed("Could not create staging dir")
             }
-            val extracted = extractZip(uri, staging)
-                ?: return@withContext BackupRestoreResult.Failed("Could not read backup zip")
 
-            val manifestFile = File(extracted, ConfigBackupService.ENTRY_MANIFEST)
-            if (!manifestFile.isFile) {
-                return@withContext BackupRestoreResult.Failed("Missing manifest.json")
+            val extracted = when (
+                val extractedResult = context.contentResolver.openInputStream(uri)?.use { raw ->
+                    BackupZipExtractor.extract(raw, staging)
+                }
+            ) {
+                null -> return@withContext BackupRestoreResult.Failed("Could not read backup zip")
+                is BackupZipExtractor.Result.Failed ->
+                    return@withContext BackupRestoreResult.Failed(extractedResult.message)
+                is BackupZipExtractor.Result.Ok -> extractedResult.root
             }
-            val manifest = try {
-                BackupManifest.fromJson(manifestFile.readText(Charsets.UTF_8))
+
+            val ready = when (val prepared = prepareRestorePayload(extracted, passphrase)) {
+                is PrepareResult.Failed ->
+                    return@withContext BackupRestoreResult.Failed(prepared.message)
+                is PrepareResult.Ready -> prepared
+            }
+
+            // Resolve restart before any irreversible mutation.
+            processRestarter.ensureCanRestart(context)?.let { err ->
+                return@withContext BackupRestoreResult.Failed(err)
+            }
+
+            snapshot = snapshotPrefs()
+            try {
+                applyPrefs(ready.prefsJson)
+                if (ready.secretsJson != null) {
+                    applySecrets(ready.secretsJson)
+                } else {
+                    clearSecretKeys()
+                }
+                serverConfigStore.initialize(force = true)
+
+                restoreCovers(File(extracted, "collection_covers"))
+
+                pendingStore.setPendingDownloadIds(ready.manifest.downloadedTrackIds)
+                pendingWritten = true
+
+                replaceDatabase(ready.dbFile)
+                dbReplaced = true
+
+                val restartError = processRestarter.restart(context)
+                if (restartError != null) {
+                    // DB already swapped — do not roll prefs back onto a mismatched DB.
+                    return@withContext BackupRestoreResult.Failed(restartError)
+                }
+                BackupRestoreResult.Restarting
             } catch (e: Exception) {
-                return@withContext BackupRestoreResult.Failed("Invalid manifest: ${e.message}")
-            }
-            when (val v = validateManifestForRestore(manifest, AppDatabase.VERSION)) {
-                is BackupValidation.Failed -> return@withContext BackupRestoreResult.Failed(v.reason)
-                is BackupValidation.Ok -> Unit
-            }
-
-            val prefsFile = File(extracted, ConfigBackupService.ENTRY_PREFS)
-            if (!prefsFile.isFile) {
-                return@withContext BackupRestoreResult.Failed("Missing prefs.json")
-            }
-            val prefsJson = JSONObject(prefsFile.readText(Charsets.UTF_8))
-
-            val secretsFile = File(extracted, ConfigBackupService.ENTRY_SECRETS)
-            val secretsJson = when {
-                !manifest.includeSecrets -> null
-                !secretsFile.isFile -> {
-                    return@withContext BackupRestoreResult.Failed("Backup claims secrets but secrets.enc missing")
-                }
-                passphrase.isNullOrEmpty() -> {
-                    return@withContext BackupRestoreResult.Failed("Passphrase required to restore secrets")
-                }
-                else -> {
-                    try {
-                        val plain = BackupPassphraseCrypto.decrypt(
-                            secretsFile.readText(Charsets.UTF_8),
-                            passphrase,
-                        )
-                        JSONObject(plain)
-                    } catch (e: Exception) {
-                        return@withContext BackupRestoreResult.Failed("Wrong passphrase or corrupt secrets")
+                Log.w(TAG, "restore apply failed: ${e.message}", e)
+                if (!dbReplaced) {
+                    snapshot?.let { restoreSnapshot(it) }
+                    if (pendingWritten) {
+                        pendingStore.clearPending()
                     }
                 }
+                BackupRestoreResult.Failed(e.message ?: e.javaClass.simpleName)
             }
-
-            val dbFile = File(extracted, ConfigBackupService.ENTRY_DB)
-            if (!dbFile.isFile) {
-                return@withContext BackupRestoreResult.Failed("Missing ftpmusic.db")
-            }
-
-            applyPrefs(prefsJson)
-            if (secretsJson != null) {
-                applySecrets(secretsJson)
-            }
-            // Republish server config from whatever we just wrote.
-            serverConfigStore.initialize(force = true)
-
-            restoreCovers(File(extracted, "collection_covers"))
-
-            // Persist heal IDs before DB swap / restart.
-            pendingStore.setPendingDownloadIds(manifest.downloadedTrackIds)
-
-            replaceDatabase(dbFile)
-
-            restartProcess()
-            BackupRestoreResult.Restarting
         } catch (e: Exception) {
             Log.w(TAG, "restore failed: ${e.message}", e)
+            if (!dbReplaced) {
+                snapshot?.let { restoreSnapshot(it) }
+            }
             BackupRestoreResult.Failed(e.message ?: e.javaClass.simpleName)
         } finally {
             staging.deleteRecursively()
@@ -160,6 +158,120 @@ class ConfigRestoreService @Inject constructor(
         }
     }
 
+    private sealed class PrepareResult {
+        data class Ready(
+            val manifest: BackupManifest,
+            val prefsJson: JSONObject,
+            val secretsJson: JSONObject?,
+            val dbFile: File,
+        ) : PrepareResult()
+
+        data class Failed(val message: String) : PrepareResult()
+    }
+
+    private fun prepareRestorePayload(
+        extracted: File,
+        passphrase: String?,
+    ): PrepareResult {
+        val manifestFile = File(extracted, ConfigBackupService.ENTRY_MANIFEST)
+        if (!manifestFile.isFile) {
+            return PrepareResult.Failed("Missing manifest.json")
+        }
+        val manifest = try {
+            BackupManifest.fromJson(manifestFile.readText(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return PrepareResult.Failed("Invalid manifest: ${e.message}")
+        }
+        when (val v = validateManifestForRestore(manifest, AppDatabase.VERSION)) {
+            is BackupValidation.Failed -> return PrepareResult.Failed(v.reason)
+            is BackupValidation.Ok -> Unit
+        }
+
+        val prefsFile = File(extracted, ConfigBackupService.ENTRY_PREFS)
+        if (!prefsFile.isFile) {
+            return PrepareResult.Failed("Missing prefs.json")
+        }
+        val prefsJson = try {
+            JSONObject(prefsFile.readText(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return PrepareResult.Failed("Invalid prefs.json: ${e.message}")
+        }
+
+        val secretsFile = File(extracted, ConfigBackupService.ENTRY_SECRETS)
+        val secretsJson = when {
+            !manifest.includeSecrets -> null
+            !secretsFile.isFile -> {
+                return PrepareResult.Failed("Backup claims secrets but secrets.enc missing")
+            }
+            passphrase.isNullOrEmpty() -> {
+                return PrepareResult.Failed("Passphrase required to restore secrets")
+            }
+            else -> {
+                try {
+                    val plain = BackupPassphraseCrypto.decrypt(
+                        secretsFile.readText(Charsets.UTF_8),
+                        passphrase,
+                    )
+                    JSONObject(plain)
+                } catch (_: Exception) {
+                    return PrepareResult.Failed("Wrong passphrase or corrupt secrets")
+                }
+            }
+        }
+
+        val dbFile = File(extracted, ConfigBackupService.ENTRY_DB)
+        if (!dbFile.isFile) {
+            return PrepareResult.Failed("Missing ftpmusic.db")
+        }
+        return PrepareResult.Ready(manifest, prefsJson, secretsJson, dbFile)
+    }
+
+    private data class PrefsSnapshot(
+        val prefs: Map<String, String?>,
+        val secrets: Map<String, String?>,
+        val castFromPhone: Boolean,
+        val castUseHttp: Boolean,
+    )
+
+    private fun snapshotPrefs(): PrefsSnapshot {
+        val prefs = BackupKeys.PREF_KEYS.associateWith { storage.get(it) }
+        val secrets = BackupKeys.SECRET_KEYS.associateWith { storage.get(it) }
+        return PrefsSnapshot(
+            prefs = prefs,
+            secrets = secrets,
+            castFromPhone = castPreferences.castFromPhone,
+            castUseHttp = castPreferences.useHttpForCast,
+        )
+    }
+
+    private fun restoreSnapshot(snapshot: PrefsSnapshot) {
+        try {
+            val prefMap = mutableMapOf<String, String>()
+            for ((key, value) in snapshot.prefs) {
+                if (value == null) storage.remove(key) else prefMap[key] = value
+            }
+            if (prefMap.isNotEmpty()) storage.putAll(prefMap)
+            for (key in BackupKeys.PREF_KEYS) {
+                if (snapshot.prefs[key] == null) storage.remove(key)
+            }
+
+            val secretMap = mutableMapOf<String, String>()
+            for ((key, value) in snapshot.secrets) {
+                if (value == null) storage.remove(key) else secretMap[key] = value
+            }
+            if (secretMap.isNotEmpty()) storage.putAll(secretMap)
+            for (key in BackupKeys.SECRET_KEYS) {
+                if (snapshot.secrets[key] == null) storage.remove(key)
+            }
+
+            castPreferences.castFromPhone = snapshot.castFromPhone
+            castPreferences.useHttpForCast = snapshot.castUseHttp
+            serverConfigStore.initialize(force = true)
+        } catch (e: Exception) {
+            Log.w(TAG, "snapshot restore failed: ${e.message}")
+        }
+    }
+
     private fun applyPrefs(json: JSONObject) {
         val map = mutableMapOf<String, String>()
         val keys = json.keys()
@@ -181,7 +293,10 @@ class ConfigRestoreService @Inject constructor(
     private fun applySecrets(json: JSONObject) {
         val map = mutableMapOf<String, String>()
         for (key in BackupKeys.SECRET_KEYS) {
-            if (!json.has(key)) continue
+            if (!json.has(key)) {
+                storage.remove(key)
+                continue
+            }
             map[key] = json.getString(key)
         }
         if (map.isNotEmpty()) storage.putAll(map)
@@ -193,6 +308,16 @@ class ConfigRestoreService @Inject constructor(
         }
     }
 
+    /** When backup omits secrets, drop device secrets so URL/user cannot keep a stale password. */
+    private fun clearSecretKeys() {
+        for (key in BackupKeys.SECRET_KEYS) {
+            storage.remove(key)
+        }
+        val url = storage.get(SecureStorage.KEY_URL).orEmpty()
+        val user = storage.get(SecureStorage.KEY_USERNAME).orEmpty()
+        serverConfigStore.set(url, user, "")
+    }
+
     private fun restoreCovers(fromDir: File) {
         if (!fromDir.isDirectory) return
         val destRoot = File(context.filesDir, CollectionCoverStore.DIR)
@@ -200,6 +325,14 @@ class ConfigRestoreService @Inject constructor(
         fromDir.walkTopDown().filter { it.isFile }.forEach { file ->
             val rel = file.relativeTo(fromDir).path
             val dest = File(destRoot, rel)
+            val destCanonical = dest.canonicalFile
+            val rootCanonical = destRoot.canonicalFile
+            if (destCanonical.path != rootCanonical.path &&
+                !destCanonical.path.startsWith(rootCanonical.path + File.separator)
+            ) {
+                Log.w(TAG, "skip cover outside root: $rel")
+                return@forEach
+            }
             dest.parentFile?.mkdirs()
             file.copyTo(dest, overwrite = true)
         }
@@ -213,50 +346,10 @@ class ConfigRestoreService @Inject constructor(
         }
         val target = context.getDatabasePath(ConfigBackupService.DB_NAME)
         target.parentFile?.mkdirs()
-        // Drop WAL/SHM so Room opens a clean main file.
         File(target.path + "-wal").delete()
         File(target.path + "-shm").delete()
         File(target.path + "-journal").delete()
         sourceDb.copyTo(target, overwrite = true)
-    }
-
-    private fun extractZip(uri: Uri, staging: File): File? {
-        context.contentResolver.openInputStream(uri)?.use { raw ->
-            ZipInputStream(BufferedInputStream(raw)).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    val name = entry.name.trimStart('/')
-                    if (name.contains("..")) {
-                        zip.closeEntry()
-                        entry = zip.nextEntry
-                        continue
-                    }
-                    val outFile = File(staging, name)
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { out -> zip.copyTo(out) }
-                    }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
-                }
-            }
-            return staging
-        }
-        return null
-    }
-
-    private fun restartProcess() {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: return
-        launch.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP,
-        )
-        context.startActivity(launch)
-        Runtime.getRuntime().exit(0)
     }
 
     companion object {

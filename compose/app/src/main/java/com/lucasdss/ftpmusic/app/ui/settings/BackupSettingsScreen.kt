@@ -61,7 +61,8 @@ fun BackupSettingsScreen(
     val context = LocalContext.current
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var showPassphrase by remember { mutableStateOf(false) }
+    var showExportPassphrase by remember { mutableStateOf(false) }
+    var showRestorePassphrase by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.toastEvents.collect { msg ->
@@ -112,13 +113,15 @@ fun BackupSettingsScreen(
                     if (state.includeSecrets) {
                         Spacer(Modifier.height(8.dp))
                         PassphraseFields(
-                            passphrase = state.passphrase,
-                            confirm = state.passphraseConfirm,
-                            show = showPassphrase,
-                            onShowToggle = { showPassphrase = !showPassphrase },
-                            onPassphrase = viewModel::setPassphrase,
-                            onConfirm = viewModel::setPassphraseConfirm,
+                            passphrase = state.exportPassphrase,
+                            confirm = state.exportPassphraseConfirm,
+                            show = showExportPassphrase,
+                            onShowToggle = { showExportPassphrase = !showExportPassphrase },
+                            onPassphrase = viewModel::setExportPassphrase,
+                            onConfirm = viewModel::setExportPassphraseConfirm,
                             confirmVisible = true,
+                            passphraseTestTag = "settings_backup_passphrase",
+                            confirmTestTag = "settings_backup_passphrase_confirm",
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -155,14 +158,15 @@ fun BackupSettingsScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     PassphraseFields(
-                        passphrase = state.passphrase,
+                        passphrase = state.restorePassphrase,
                         confirm = "",
-                        show = showPassphrase,
-                        onShowToggle = { showPassphrase = !showPassphrase },
-                        onPassphrase = viewModel::setPassphrase,
+                        show = showRestorePassphrase,
+                        onShowToggle = { showRestorePassphrase = !showRestorePassphrase },
+                        onPassphrase = viewModel::setRestorePassphrase,
                         onConfirm = {},
                         confirmVisible = false,
                         label = stringResource(R.string.settings_backup_passphrase_restore),
+                        passphraseTestTag = "settings_backup_restore_passphrase",
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
@@ -237,8 +241,15 @@ private fun PassphraseFields(
     onConfirm: (String) -> Unit,
     confirmVisible: Boolean,
     label: String = stringResource(R.string.settings_backup_passphrase),
+    passphraseTestTag: String,
+    confirmTestTag: String = "",
 ) {
     val transform = if (show) VisualTransformation.None else PasswordVisualTransformation()
+    val visibilityCd = if (show) {
+        stringResource(R.string.settings_backup_passphrase_hide)
+    } else {
+        stringResource(R.string.settings_backup_passphrase_show)
+    }
     OutlinedTextField(
         value = passphrase,
         onValueChange = onPassphrase,
@@ -246,7 +257,7 @@ private fun PassphraseFields(
         singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("settings_backup_passphrase"),
+            .testTag(passphraseTestTag),
         colors = settingsTextFieldColors(),
         shape = RoundedCornerShape(cornerS()),
         visualTransformation = transform,
@@ -254,7 +265,7 @@ private fun PassphraseFields(
             IconButton(onClick = onShowToggle) {
                 Icon(
                     if (show) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = null,
+                    contentDescription = visibilityCd,
                     tint = Color(0xFF888888),
                 )
             }
@@ -274,7 +285,7 @@ private fun PassphraseFields(
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("settings_backup_passphrase_confirm"),
+                .testTag(confirmTestTag),
             colors = settingsTextFieldColors(),
             shape = RoundedCornerShape(cornerS()),
             visualTransformation = transform,

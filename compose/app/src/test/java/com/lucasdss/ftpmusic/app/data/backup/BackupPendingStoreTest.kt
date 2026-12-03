@@ -25,4 +25,15 @@ class BackupPendingStoreTest {
         assertFalse(store.hasPendingHeal())
         assertEquals(emptyList<String>(), store.consumePendingDownloadIds())
     }
+
+    @Test
+    fun `clearPending drops heal without consume`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences(BackupPendingStore.PREFS, 0).edit().clear().commit()
+        val store = BackupPendingStore(context)
+        store.setPendingDownloadIds(listOf("x"))
+        store.clearPending()
+        assertFalse(store.hasPendingHeal())
+        assertEquals(emptyList<String>(), store.consumePendingDownloadIds())
+    }
 }

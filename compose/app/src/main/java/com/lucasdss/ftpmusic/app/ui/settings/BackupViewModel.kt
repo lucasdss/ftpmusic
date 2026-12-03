@@ -20,8 +20,9 @@ import kotlinx.coroutines.launch
 
 data class BackupUiState(
     val includeSecrets: Boolean = false,
-    val passphrase: String = "",
-    val passphraseConfirm: String = "",
+    val exportPassphrase: String = "",
+    val exportPassphraseConfirm: String = "",
+    val restorePassphrase: String = "",
     val busy: Boolean = false,
     val statusMessage: String? = null,
 )
@@ -40,15 +41,26 @@ class BackupViewModel @Inject constructor(
     fun suggestedFileName(): String = backupService.suggestedFileName()
 
     fun setIncludeSecrets(value: Boolean) {
-        _state.update { it.copy(includeSecrets = value, statusMessage = null) }
+        _state.update {
+            it.copy(
+                includeSecrets = value,
+                statusMessage = null,
+                exportPassphrase = if (value) it.exportPassphrase else "",
+                exportPassphraseConfirm = if (value) it.exportPassphraseConfirm else "",
+            )
+        }
     }
 
-    fun setPassphrase(value: String) {
-        _state.update { it.copy(passphrase = value) }
+    fun setExportPassphrase(value: String) {
+        _state.update { it.copy(exportPassphrase = value) }
     }
 
-    fun setPassphraseConfirm(value: String) {
-        _state.update { it.copy(passphraseConfirm = value) }
+    fun setExportPassphraseConfirm(value: String) {
+        _state.update { it.copy(exportPassphraseConfirm = value) }
+    }
+
+    fun setRestorePassphrase(value: String) {
+        _state.update { it.copy(restorePassphrase = value) }
     }
 
     fun clearStatus() {
@@ -59,11 +71,11 @@ class BackupViewModel @Inject constructor(
         val s = _state.value
         if (s.busy) return
         if (s.includeSecrets) {
-            if (s.passphrase.isEmpty()) {
+            if (s.exportPassphrase.isEmpty()) {
                 emitToast("Enter a passphrase to protect secrets")
                 return
             }
-            if (s.passphrase != s.passphraseConfirm) {
+            if (s.exportPassphrase != s.exportPassphraseConfirm) {
                 emitToast("Passphrases do not match")
                 return
             }
@@ -74,7 +86,7 @@ class BackupViewModel @Inject constructor(
                 val result = backupService.exportToUri(
                     uri = uri,
                     includeSecrets = s.includeSecrets,
-                    passphrase = s.passphrase.takeIf { s.includeSecrets },
+                    passphrase = s.exportPassphrase.takeIf { s.includeSecrets },
                 )
             ) {
                 is BackupExportResult.Ok -> {
@@ -103,12 +115,11 @@ class BackupViewModel @Inject constructor(
             when (
                 val result = restoreService.restoreFromUri(
                     uri = uri,
-                    passphrase = s.passphrase.takeIf { it.isNotEmpty() },
+                    passphrase = s.restorePassphrase.takeIf { it.isNotEmpty() },
                 )
             ) {
                 BackupRestoreResult.Restarting -> {
                     _state.update { it.copy(statusMessage = "Restarting…") }
-                    // Process exits; no further UI.
                 }
                 is BackupRestoreResult.Failed -> {
                     _state.update { it.copy(busy = false, statusMessage = result.message) }

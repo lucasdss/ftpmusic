@@ -27,6 +27,14 @@ class BackupPendingStore @Inject constructor(
 
     fun hasPendingHeal(): Boolean = prefs.getBoolean(KEY_PENDING, false)
 
+    /** Clears pending heal without consuming IDs (rollback after failed restore apply). */
+    fun clearPending() {
+        prefs.edit()
+            .remove(KEY_DOWNLOAD_IDS)
+            .putBoolean(KEY_PENDING, false)
+            .commit()
+    }
+
     /** Returns and clears pending download IDs. */
     fun consumePendingDownloadIds(): List<String> {
         if (!prefs.getBoolean(KEY_PENDING, false)) return emptyList()

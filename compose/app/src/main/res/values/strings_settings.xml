@@ -107,6 +107,8 @@
     <string name="settings_backup_passphrase">Passphrase</string>
     <string name="settings_backup_passphrase_confirm">Confirm passphrase</string>
     <string name="settings_backup_passphrase_restore">Passphrase (if backup includes secrets)</string>
+    <string name="settings_backup_passphrase_show">Show passphrase</string>
+    <string name="settings_backup_passphrase_hide">Hide passphrase</string>
     <string name="settings_backup_export">Export backup</string>
     <string name="settings_backup_restore">Restore backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>

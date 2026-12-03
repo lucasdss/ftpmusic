@@ -30,9 +30,17 @@ most settings. There is no user-facing export/import for prefs + Room user data.
    fresh stream URLs.
 6. **Schema:** refuse restore when `roomDbVersion` > current AppDatabase
    version. Older DBs open through Room migrations after process restart.
-7. **Restore:** destructive confirm → apply prefs/secrets → replace DB + covers
-   → persist pending heal IDs → process restart so Room remounts cleanly.
-8. **UI:** Settings leaf `settings/backup` under About group.
+7. **Restore (atomic apply):**
+   - Validate zip (manifest, prefs, secrets decrypt, DB present) with **no**
+     mutations.
+   - Reject zip-slip paths and enforce uncompressed size cap.
+   - Confirm process restart can be resolved.
+   - Snapshot prefs/secrets/cast; apply prefs; if backup omits secrets, **clear
+     all secret keys** (no stale password with restored URL/username); restore
+     covers; persist pending heal IDs; replace DB; restart process.
+   - On failure before DB swap, roll prefs/cast snapshot back and clear pending.
+8. **UI:** Settings leaf `settings/backup` under About group. Export and restore
+   passphrases are separate fields.
 
 ## Out of scope
 
@@ -47,3 +55,7 @@ cross-app migration of party live sessions beyond writing stored keys.
 - Export while sync/playback writes — checkpoint under IO; best-effort quiesce.
 - Offline after restore — keep download flags + pending queue until server up.
 - Passphrase wrong — no prefs/secrets applied; DB not replaced.
+- Backup without secrets — device secret keys cleared on restore so connection
+  hints cannot reuse a previous password.
+- Extract containment — entries with `..` or paths escaping staging are rejected.
+- Restart intent missing — fail before DB swap.
