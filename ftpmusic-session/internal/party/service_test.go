@@ -2,6 +2,7 @@ package party
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -576,13 +577,12 @@ func TestResolvePlayNowKeepsPendingWhenCASFails(t *testing.T) {
 	}
 
 	sugID := "sug-f1"
-	svc.suggestMu.Lock()
-	svc.suggestions[sugID] = &Suggestion{
-		ID: sugID, SessionID: "s1", TrackID: "t9", Title: "Song",
+	if err := store.PutSuggestion(ctx, Suggestion{
+		ID: sugID, SessionID: "s1", TrackID: "t9", Title: "Song", Kind: SuggestionKindTrack,
 		SuggestedByMemberID: "g1", Status: SuggestionPending, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
 	}
-	svc.memberPending["s1|g1"] = sugID
-	svc.suggestMu.Unlock()
 
 	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
 	_, _, err = svc.ResolveSuggestion(ctx, "s1", host, sugID, ResolveSuggestionRequest{
@@ -591,10 +591,11 @@ func TestResolvePlayNowKeepsPendingWhenCASFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected conflict/error")
 	}
-	svc.suggestMu.Lock()
-	_, still := svc.suggestions[sugID]
-	svc.suggestMu.Unlock()
-	if !still {
+	still, err := store.GetSuggestion(ctx, sugID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if still.Status != SuggestionPending {
 		t.Fatal("suggestion must remain pending when resolve fails before finalize")
 	}
 }
@@ -676,15 +677,14 @@ func TestRunGCClearsSuggestionsOnExpire(t *testing.T) {
 		LastActivityAt: now, // idle-fresh
 		ExpiresAt:      now.Add(-time.Second),
 	}, "")
-	svc.suggestMu.Lock()
-	svc.suggestions["sug1"] = &Suggestion{
-		ID: "sug1", SessionID: "s1", TrackID: "t1",
+	if err := store.PutSuggestion(ctx, Suggestion{
+		ID: "sug1", SessionID: "s1", TrackID: "t1", Kind: SuggestionKindTrack,
 		SuggestedByMemberID: "g1", Status: SuggestionPending, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
 	}
-	svc.memberPending["s1|g1"] = "sug1"
-	svc.suggestMu.Unlock()
 
-	ids, err := store.ExpireIdle(ctx, now.Add(-4*time.Hour), now)
+	ids, err := store.ListIdleExpired(ctx, now.Add(-4*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -692,14 +692,19 @@ func TestRunGCClearsSuggestionsOnExpire(t *testing.T) {
 		t.Fatalf("ids=%v", ids)
 	}
 	for _, id := range ids {
-		svc.clearSessionSuggestions(id)
+		if err := svc.archiveAndDelete(ctx, id, "idle_ttl"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	svc.suggestMu.Lock()
-	_, still := svc.suggestions["sug1"]
-	_, pend := svc.memberPending["s1|g1"]
-	svc.suggestMu.Unlock()
-	if still || pend {
-		t.Fatal("suggestions should be cleared after expire")
+	if _, err := store.GetSuggestion(ctx, "sug1"); !errors.Is(err, kv.ErrNotFound) {
+		t.Fatalf("live suggestion should be deleted after archive, err=%v", err)
+	}
+	hist, err := store.ListHistoryForHost(ctx, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != 1 {
+		t.Fatalf("want 1 history row, got %d", len(hist))
 	}
 }
 
@@ -938,5 +943,50 @@ func TestResolveAlbumPlayNowOrderAndPlayEntry(t *testing.T) {
 	}
 	if next.Transport.TrackID != "t1" || next.Transport.EntryID == "e0" {
 		t.Fatalf("transport should play first album track, got %+v", next.Transport)
+	}
+}
+
+func TestArchiveAndHistoryHostScoped(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "HostUser", Revision: 1,
+		Members: []Member{
+			{MemberID: "h", Username: "HostUser", DisplayName: "Host", Role: RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest:g1", DisplayName: "Ada", Role: RoleGuest, JoinedAt: now},
+		},
+		Transport: Transport{State: TransportPlaying, TrackID: "t1", EntryID: "e1", UpdatedAt: now},
+		Queue:     []QueueEntry{{EntryID: "e1", TrackID: "t1", Title: "Song", Artist: "A"}},
+		CreatedAt: now.Add(-time.Hour), LastActivityAt: now, ExpiresAt: now.Add(time.Hour),
+	}, "")
+	if err := store.PutSuggestion(ctx, Suggestion{
+		ID: "sug1", SessionID: "s1", TrackID: "t2", Kind: SuggestionKindTrack,
+		SuggestedByMemberID: "g1", SuggestedByName: "Ada", Status: SuggestionPending, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.AppendPlayedTrack(ctx, "s1", PlayedTrack{
+		TrackID: "t1", EntryID: "e1", Title: "Song", Artist: "A", StartedAt: now, Source: "transport",
+	})
+	if err := svc.archiveAndDelete(ctx, "s1", "host_ended"); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.ListHistoryForHost(ctx, "hostuser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items=%d", len(items))
+	}
+	detail, err := store.GetHistoryDetail(ctx, items[0].ID, "HOSTUSER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Members) != 2 || len(detail.Suggestions) != 1 || len(detail.Played) != 1 {
+		t.Fatalf("detail=%+v", detail)
+	}
+	if _, err := store.GetHistoryDetail(ctx, items[0].ID, "someone-else"); !errors.Is(err, kv.ErrNotFound) {
+		t.Fatalf("wrong host should miss, err=%v", err)
 	}
 }

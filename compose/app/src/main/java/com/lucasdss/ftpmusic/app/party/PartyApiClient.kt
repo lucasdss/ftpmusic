@@ -260,6 +260,58 @@ class PartyApiClient @Inject constructor(
         }
     }
 
+    fun listSuggestions(sessionId: String, memberToken: String): List<PartySuggestion> {
+        val base = baseUrl()
+        if (base.isBlank()) return emptyList()
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/sessions/$sessionId/suggestions")
+            .header("Authorization", "Bearer $memberToken")
+            .get()
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                PartyJson.parseSuggestionsList(resp.body?.string().orEmpty())
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun listHistory(): List<PartyHistorySummary> {
+        val base = baseUrl()
+        if (base.isBlank()) return emptyList()
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/history?${authQuery()}")
+            .get()
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                PartyJson.parseHistoryList(resp.body?.string().orEmpty())
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getHistory(historyId: String): PartyHistoryDetail? {
+        val base = baseUrl()
+        if (base.isBlank()) return null
+        val req = Request.Builder()
+            .url("$base/rest/ext/party/history/$historyId?${authQuery()}")
+            .get()
+            .build()
+        return try {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                PartyJson.parseHistoryDetail(resp.body?.string().orEmpty())
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun resolveSuggestion(
         sessionId: String,
         memberToken: String,

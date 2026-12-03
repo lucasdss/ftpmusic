@@ -11,6 +11,17 @@ enum class PartyListeningMode(val wire: String) {
     }
 }
 
+data class PartyMember(
+    val memberId: String,
+    val username: String = "",
+    val displayName: String = "",
+    val role: String = "guest",
+    val joinedAt: String = "",
+) {
+    val isHost: Boolean get() = role.equals("host", ignoreCase = true)
+    val label: String get() = displayName.ifBlank { username }.ifBlank { "Guest" }
+}
+
 /** Minimal session document fields the playback node needs. */
 data class PartySessionDocument(
     val id: String,
@@ -20,6 +31,7 @@ data class PartySessionDocument(
     val transport: PartyTransport,
     val spaUrl: String = "",
     val listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    val members: List<PartyMember> = emptyList(),
 )
 
 data class PartyQueueEntry(
@@ -55,7 +67,7 @@ data class PartyCreateResult(
     val eventsUrl: String,
 )
 
-/** Mode B guest track/album suggestion awaiting host resolve. */
+/** Mode B guest track/album suggestion (pending or resolved). */
 data class PartySuggestion(
     val id: String,
     val trackId: String,
@@ -66,6 +78,7 @@ data class PartySuggestion(
     val suggestedByMemberId: String = "",
     val suggestedByName: String = "",
     val status: String = "pending",
+    val action: String = "",
     /** "track" (default) or "album". */
     val kind: String = "track",
     val albumId: String = "",
@@ -73,7 +86,42 @@ data class PartySuggestion(
 ) {
     val isAlbum: Boolean
         get() = kind.equals("album", ignoreCase = true) || albumId.isNotBlank()
+    val isPending: Boolean
+        get() = status.equals("pending", ignoreCase = true)
 }
+
+data class PartyHistorySummary(
+    val id: String,
+    val sessionId: String = "",
+    val hostUser: String = "",
+    val joinCode: String = "",
+    val listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    val startedAt: String = "",
+    val endedAt: String = "",
+    val endReason: String = "",
+    val memberCount: Int = 0,
+    val playedCount: Int = 0,
+    val suggestCount: Int = 0,
+)
+
+data class PartyPlayedTrack(
+    val id: String = "",
+    val trackId: String = "",
+    val entryId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val coverId: String = "",
+    val duration: Int = 0,
+    val startedAt: String = "",
+    val endedAt: String = "",
+)
+
+data class PartyHistoryDetail(
+    val summary: PartyHistorySummary,
+    val members: List<PartyMember> = emptyList(),
+    val played: List<PartyPlayedTrack> = emptyList(),
+    val suggestions: List<PartySuggestion> = emptyList(),
+)
 
 enum class PartySuggestionAction(val wire: String) {
     PlayNow("play_now"),

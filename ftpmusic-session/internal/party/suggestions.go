@@ -58,7 +58,7 @@ func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member
 		}
 	}
 	now := time.Now().UTC()
-	sug := &Suggestion{
+	sug := Suggestion{
 		ID:                  uuid.NewString(),
 		SessionID:           sessionID,
 		SuggestedByMemberID: member.MemberID,
@@ -103,19 +103,27 @@ func (s *Service) CreateSuggestion(ctx context.Context, sessionID string, member
 		sug.Duration = song.Duration
 	}
 
-	s.suggestMu.Lock()
-	key := sessionID + "|" + member.MemberID
-	if prevID, ok := s.memberPending[key]; ok {
-		delete(s.suggestions, prevID)
+	if err := s.Store.SupersedePendingForMember(ctx, sessionID, member.MemberID, sug.ID); err != nil {
+		return Suggestion{}, err
 	}
-	s.suggestions[sug.ID] = sug
-	s.memberPending[key] = sug.ID
-	out := *sug
-	s.suggestMu.Unlock()
+	if err := s.Store.PutSuggestion(ctx, sug); err != nil {
+		return Suggestion{}, err
+	}
 
-	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion", Data: out})
+	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion", Data: sug})
 	metrics.IncMutation("suggest")
-	return out, nil
+	return sug, nil
+}
+
+// ListSuggestions returns pending and resolved suggestions for a live session.
+func (s *Service) ListSuggestions(ctx context.Context, sessionID string, member kv.MemberRecord) ([]Suggestion, error) {
+	if member.SessionID != "" && member.SessionID != sessionID {
+		return nil, ErrForbidden
+	}
+	if _, _, err := s.Store.GetSession(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return s.Store.ListSuggestions(ctx, sessionID)
 }
 
 // ResolveSuggestion lets the host accept/decline a pending suggestion.
@@ -131,21 +139,10 @@ func (s *Service) ResolveSuggestion(ctx context.Context, sessionID string, membe
 		return SessionDocument{}, SuggestionResolvedEvent{}, ErrSuggestMode
 	}
 
-	s.suggestMu.Lock()
-	sug, ok := s.suggestions[suggestionID]
-	if !ok || sug.SessionID != sessionID || sug.Status != SuggestionPending || time.Since(sug.CreatedAt) > suggestionTTL {
-		if ok {
-			delete(s.suggestions, suggestionID)
-			key := sessionID + "|" + sug.SuggestedByMemberID
-			if s.memberPending[key] == suggestionID {
-				delete(s.memberPending, key)
-			}
-		}
-		s.suggestMu.Unlock()
+	pending, err := s.Store.GetSuggestion(ctx, suggestionID)
+	if err != nil || pending.SessionID != sessionID || pending.Status != SuggestionPending || time.Since(pending.CreatedAt) > suggestionTTL {
 		return SessionDocument{}, SuggestionResolvedEvent{}, ErrSuggestionNotFound
 	}
-	pending := *sug
-	s.suggestMu.Unlock()
 
 	ev := SuggestionResolvedEvent{
 		SuggestionID: pending.ID,
@@ -156,7 +153,7 @@ func (s *Service) ResolveSuggestion(ctx context.Context, sessionID string, membe
 	switch req.Action {
 	case SuggestionDecline:
 		ev.Status = SuggestionDeclined
-		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+		_ = s.markSuggestionResolved(ctx, pending.ID, SuggestionDeclined, SuggestionDecline)
 		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
 		return doc, ev, nil
 	case SuggestionAdd, SuggestionPlayNext, SuggestionPlayNow:
@@ -182,7 +179,7 @@ func (s *Service) resolveTrackSuggestion(
 		return SessionDocument{}, SuggestionResolvedEvent{}, err
 	}
 	if _, err := s.fetchSong(ctx, creds, pending.TrackID); err != nil {
-		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+		_ = s.markSuggestionResolved(ctx, pending.ID, SuggestionDeclined, SuggestionDecline)
 		ev.Status = SuggestionDeclined
 		ev.Action = SuggestionDecline
 		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
@@ -230,7 +227,7 @@ func (s *Service) resolveTrackSuggestion(
 		next = played
 	}
 	ev.Status = SuggestionAccepted
-	s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+	_ = s.markSuggestionResolved(ctx, pending.ID, SuggestionAccepted, req.Action)
 	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
 	return next, ev, nil
 }
@@ -245,7 +242,7 @@ func (s *Service) resolveAlbumSuggestion(
 ) (SessionDocument, SuggestionResolvedEvent, error) {
 	detail, err := s.getAlbumUnlocked(ctx, sessionID, pending.AlbumID)
 	if err != nil || len(detail.Tracks) == 0 {
-		s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+		_ = s.markSuggestionResolved(ctx, pending.ID, SuggestionDeclined, SuggestionDecline)
 		ev.Status = SuggestionDeclined
 		ev.Action = SuggestionDecline
 		s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
@@ -309,28 +306,11 @@ func (s *Service) resolveAlbumSuggestion(
 	}
 
 	ev.Status = SuggestionAccepted
-	s.finalizeSuggestion(sessionID, pending.ID, pending.SuggestedByMemberID)
+	_ = s.markSuggestionResolved(ctx, pending.ID, SuggestionAccepted, req.Action)
 	s.Hub.Broadcast(sessionID, sse.Event{Name: "suggestion_resolved", Data: ev})
 	return next, ev, nil
 }
 
-func (s *Service) finalizeSuggestion(sessionID, suggestionID, memberID string) {
-	s.suggestMu.Lock()
-	defer s.suggestMu.Unlock()
-	delete(s.suggestions, suggestionID)
-	key := sessionID + "|" + memberID
-	if s.memberPending[key] == suggestionID {
-		delete(s.memberPending, key)
-	}
-}
-
-func (s *Service) clearSessionSuggestions(sessionID string) {
-	s.suggestMu.Lock()
-	defer s.suggestMu.Unlock()
-	for id, sug := range s.suggestions {
-		if sug.SessionID == sessionID {
-			delete(s.suggestions, id)
-			delete(s.memberPending, sessionID+"|"+sug.SuggestedByMemberID)
-		}
-	}
+func (s *Service) markSuggestionResolved(ctx context.Context, suggestionID string, status SuggestionStatus, action SuggestionAction) error {
+	return s.Store.ResolveSuggestion(ctx, suggestionID, status, action, time.Now().UTC())
 }

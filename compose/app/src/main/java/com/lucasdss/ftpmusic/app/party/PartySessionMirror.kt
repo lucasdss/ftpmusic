@@ -15,8 +15,14 @@ import kotlinx.coroutines.flow.asStateFlow
 class PartySessionMirror @Inject constructor() {
     private val creds = AtomicReference<Creds?>(null)
     private val snapshot = AtomicReference<PartySessionDocument?>(null)
+    private val _suggestions = MutableStateFlow<List<PartySuggestion>>(emptyList())
+    val suggestions: StateFlow<List<PartySuggestion>> = _suggestions.asStateFlow()
     private val _pendingSuggestions = MutableStateFlow<List<PartySuggestion>>(emptyList())
     val pendingSuggestions: StateFlow<List<PartySuggestion>> = _pendingSuggestions.asStateFlow()
+    private val _resolvedSuggestions = MutableStateFlow<List<PartySuggestion>>(emptyList())
+    val resolvedSuggestions: StateFlow<List<PartySuggestion>> = _resolvedSuggestions.asStateFlow()
+    private val _members = MutableStateFlow<List<PartyMember>>(emptyList())
+    val members: StateFlow<List<PartyMember>> = _members.asStateFlow()
 
     data class Creds(val sessionId: String, val memberToken: String)
 
@@ -27,32 +33,61 @@ class PartySessionMirror @Inject constructor() {
     fun clear() {
         creds.set(null)
         snapshot.set(null)
-        _pendingSuggestions.value = emptyList()
+        publishSuggestions(emptyList())
+        _members.value = emptyList()
     }
 
     fun updateSession(session: PartySessionDocument) {
         snapshot.set(session)
+        _members.value = session.members
+    }
+
+    /** Replace the full suggestion log (GET resync). */
+    fun replaceSuggestions(list: List<PartySuggestion>) {
+        publishSuggestions(list)
     }
 
     /** Queue a pending suggestion; replaces any prior pending from the same guest. */
     fun offerSuggestion(suggestion: PartySuggestion) {
-        if (suggestion.status != "pending") return
-        val withoutSameGuest = _pendingSuggestions.value.filterNot {
+        if (!suggestion.isPending) {
+            markSuggestionStatus(suggestion.id, suggestion.status, suggestion.action)
+            return
+        }
+        val withoutSameGuest = _suggestions.value.filterNot {
             it.id == suggestion.id ||
                 (
-                    suggestion.suggestedByMemberId.isNotBlank() &&
+                    it.isPending &&
+                        suggestion.suggestedByMemberId.isNotBlank() &&
                         it.suggestedByMemberId == suggestion.suggestedByMemberId
                     )
         }
-        _pendingSuggestions.value = withoutSameGuest + suggestion
+        publishSuggestions(withoutSameGuest + suggestion)
+    }
+
+    fun markSuggestionStatus(suggestionId: String, status: String, action: String = "") {
+        publishSuggestions(
+            _suggestions.value.map { sug ->
+                if (sug.id == suggestionId) {
+                    sug.copy(status = status, action = action.ifBlank { sug.action })
+                } else {
+                    sug
+                }
+            },
+        )
     }
 
     fun removeSuggestion(suggestionId: String) {
-        _pendingSuggestions.value = _pendingSuggestions.value.filterNot { it.id == suggestionId }
+        publishSuggestions(_suggestions.value.filterNot { it.id == suggestionId })
     }
 
     fun clearPendingSuggestions() {
-        _pendingSuggestions.value = emptyList()
+        publishSuggestions(_suggestions.value.filterNot { it.isPending })
+    }
+
+    private fun publishSuggestions(list: List<PartySuggestion>) {
+        _suggestions.value = list
+        _pendingSuggestions.value = list.filter { it.isPending }
+        _resolvedSuggestions.value = list.filterNot { it.isPending }
     }
 
     fun credsOrNull(): Creds? = creds.get()

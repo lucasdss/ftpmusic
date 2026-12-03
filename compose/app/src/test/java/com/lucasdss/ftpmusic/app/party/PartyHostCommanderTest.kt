@@ -350,7 +350,7 @@ class PartyHostCommanderTest {
     }
 
     @Test
-    fun resolveSuggestion_removesPendingOnSuccess() {
+    fun resolveSuggestion_marksAcceptedOnSuccess() {
         val api = mockk<PartyApiClient>()
         val mirror = PartySessionMirror()
         mirror.setCreds("s1", "token")
@@ -372,6 +372,9 @@ class PartyHostCommanderTest {
         commander.resolveSuggestion("sug-2", PartySuggestionAction.Add)
         awaitVerify {
             assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-2" })
+            val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-2" }
+            assertEquals("accepted", resolved.status)
+            assertEquals("add", resolved.action)
         }
     }
 
@@ -559,6 +562,7 @@ class PartyHostCommanderTest {
             assertEquals(1, applied.size)
             assertEquals(listOf("t1", "t9", "t2"), applied.first().queue.map { it.trackId })
             assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-3" })
+            assertEquals("accepted", mirror.resolvedSuggestions.value.first { it.id == "sug-3" }.status)
         }
     }
 

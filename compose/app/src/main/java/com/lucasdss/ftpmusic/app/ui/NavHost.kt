@@ -162,7 +162,15 @@ fun FtpmusicNavHost() {
     val partyShowEndConfirm by partyHostViewModel.showEndConfirm.collectAsStateWithLifecycle()
     val partyShowInvite by partyHostViewModel.showInvite.collectAsStateWithLifecycle()
     val partyPendingSuggestions by partyHostViewModel.pendingSuggestions.collectAsStateWithLifecycle()
+    val partyResolvedSuggestions by partyHostViewModel.resolvedSuggestions.collectAsStateWithLifecycle()
     val partyShowSuggestionInbox by partyHostViewModel.showSuggestionInbox.collectAsStateWithLifecycle()
+    val partyMembers by partyHostViewModel.members.collectAsStateWithLifecycle()
+    val partyShowMembers by partyHostViewModel.showMembers.collectAsStateWithLifecycle()
+    val partyShowHistory by partyHostViewModel.showHistory.collectAsStateWithLifecycle()
+    val partyHistoryItems by partyHostViewModel.historyItems.collectAsStateWithLifecycle()
+    val partyHistoryDetail by partyHostViewModel.historyDetail.collectAsStateWithLifecycle()
+    val partyHistoryLoading by partyHostViewModel.historyLoading.collectAsStateWithLifecycle()
+    val partyHistoryError by partyHostViewModel.historyError.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
@@ -1441,6 +1449,10 @@ fun FtpmusicNavHost() {
                                     partyHostViewModel.confirmStartParty(appContext, mode)
                                 },
                                 onCancel = { partyHostViewModel.dismissConfirm() },
+                                onOpenHistory = {
+                                    partyHostViewModel.dismissConfirm()
+                                    partyHostViewModel.openHistory()
+                                },
                             )
                         }
                         if (partyShowEndConfirm) {
@@ -1487,19 +1499,46 @@ fun FtpmusicNavHost() {
                                     spaUrl = inviteUrl,
                                     joinCode = partyHostState.joinCode,
                                     listeningMode = partyHostState.listeningMode,
+                                    memberCount = partyMembers.size,
                                     onCopy = { partyHostViewModel.copyPartyLink(appContext) },
                                     onShare = { partyHostViewModel.sharePartyLink(appContext) },
+                                    onPeople = {
+                                        partyHostViewModel.dismissInvite()
+                                        partyHostViewModel.openMembers()
+                                    },
+                                    onHistory = {
+                                        partyHostViewModel.dismissInvite()
+                                        partyHostViewModel.openHistory()
+                                    },
                                     onDismiss = { partyHostViewModel.dismissInvite() },
                                 )
                             }
                         }
+                        if (partyShowMembers && partyHostState.active) {
+                            com.lucasdss.ftpmusic.app.ui.player.PartyMembersSheet(
+                                members = partyMembers,
+                                onDismiss = { partyHostViewModel.dismissMembers() },
+                            )
+                        }
+                        if (partyShowHistory) {
+                            com.lucasdss.ftpmusic.app.ui.player.PartyHistorySheet(
+                                items = partyHistoryItems,
+                                detail = partyHistoryDetail,
+                                loading = partyHistoryLoading,
+                                error = partyHistoryError,
+                                onOpen = { partyHostViewModel.openHistoryDetail(it) },
+                                onBackToList = { partyHostViewModel.backHistoryList() },
+                                onDismiss = { partyHostViewModel.dismissHistory() },
+                            )
+                        }
                         if (
                             partyHostState.active &&
                             partyShowSuggestionInbox &&
-                            partyPendingSuggestions.isNotEmpty()
+                            (partyPendingSuggestions.isNotEmpty() || partyResolvedSuggestions.isNotEmpty())
                         ) {
                             com.lucasdss.ftpmusic.app.ui.player.PartySuggestionSheet(
-                                suggestions = partyPendingSuggestions,
+                                pending = partyPendingSuggestions,
+                                resolved = partyResolvedSuggestions,
                                 onResolve = { id, action ->
                                     partyHostViewModel.resolveSuggestion(id, action)
                                 },

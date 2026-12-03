@@ -50,11 +50,8 @@ type Service struct {
 	PublicBase   string
 	SearchRate   int
 	rate         rateLimiter
-	projMu       sync.Mutex
-	lastProjAt   map[string]time.Time // sessionID -> last SSE projection
-	suggestMu    sync.Mutex
-	suggestions  map[string]*Suggestion // suggestionID -> pending/recent
-	memberPending map[string]string     // sessionID|memberID -> suggestionID
+	projMu     sync.Mutex
+	lastProjAt map[string]time.Time // sessionID -> last SSE projection
 }
 
 type rateLimiter struct {
@@ -79,10 +76,8 @@ func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *aut
 		NodeLeaseTTL: nodeLeaseTTL,
 		PublicBase:   strings.TrimRight(publicBase, "/"),
 		SearchRate:   searchRate,
-		rate:          rateLimiter{buckets: make(map[string]*minuteBucket)},
-		lastProjAt:    make(map[string]time.Time),
-		suggestions:   make(map[string]*Suggestion),
-		memberPending: make(map[string]string),
+		rate:       rateLimiter{buckets: make(map[string]*minuteBucket)},
+		lastProjAt: make(map[string]time.Time),
 	}
 }
 
@@ -189,6 +184,9 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 	}); err != nil {
 		_ = s.Store.DeleteSession(ctx, doc.ID)
 		return CreateSessionResponse{}, err
+	}
+	if doc.Transport.TrackID != "" {
+		_ = s.recordPlayedFromTransport(ctx, doc, "seed")
 	}
 
 	metrics.IncSessionCreated()
@@ -437,7 +435,10 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 	if err := s.requireHostForListenAlongMutations(ctx, sessionID, member); err != nil {
 		return SessionDocument{}, err
 	}
+	var prevTrackID, prevEntryID string
 	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, op.ExpectedRevision, op.ClientTag, func(cur SessionDocument) (SessionDocument, []Change, error) {
+		prevTrackID = cur.Transport.TrackID
+		prevEntryID = cur.Transport.EntryID
 		if member.Role != RoleHost {
 			switch op.Op {
 			case "play", "pause", "seek", "playEntry", "setVolume":
@@ -530,10 +531,38 @@ func (s *Service) ApplyTransport(ctx context.Context, sessionID string, member k
 		return SessionDocument{}, err
 	}
 	if applied && len(changes) > 0 {
+		if next.Transport.TrackID != "" &&
+			(next.Transport.TrackID != prevTrackID || next.Transport.EntryID != prevEntryID) {
+			_ = s.recordPlayedFromTransport(ctx, next, "transport")
+		}
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, ClientTag: op.ClientTag, Session: &next})
 		metrics.IncMutation("transport")
 	}
 	return next, nil
+}
+
+func (s *Service) recordPlayedFromTransport(ctx context.Context, doc SessionDocument, source string) error {
+	if doc.Transport.TrackID == "" {
+		return nil
+	}
+	title, artist, coverID, duration := "", "", "", 0
+	for _, e := range doc.Queue {
+		if e.EntryID == doc.Transport.EntryID || e.TrackID == doc.Transport.TrackID {
+			title, artist, coverID, duration = e.Title, e.Artist, e.CoverID, e.Duration
+			break
+		}
+	}
+	return s.Store.AppendPlayedTrack(ctx, doc.ID, PlayedTrack{
+		SessionID: doc.ID,
+		TrackID:   doc.Transport.TrackID,
+		EntryID:   doc.Transport.EntryID,
+		Title:     title,
+		Artist:    artist,
+		CoverID:   coverID,
+		Duration:  duration,
+		StartedAt: time.Now().UTC(),
+		Source:    source,
+	})
 }
 
 // PatchPermissions updates guest permissions (host only).
@@ -716,18 +745,57 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 	return next, nil
 }
 
-// EndSession deletes the party and broadcasts ended.
+// EndSession archives then deletes the party and broadcasts ended.
 func (s *Service) EndSession(ctx context.Context, sessionID string, member kv.MemberRecord) error {
 	if member.Role != RoleHost {
 		return ErrForbidden
 	}
-	if err := s.Store.DeleteSession(ctx, sessionID); err != nil {
+	if err := s.archiveAndDelete(ctx, sessionID, "host_ended"); err != nil {
 		return err
 	}
-	s.clearSessionSuggestions(sessionID)
 	s.Hub.BroadcastEnded(sessionID, "host_ended")
 	metrics.IncSessionEnded("host_end")
 	return nil
+}
+
+func (s *Service) archiveAndDelete(ctx context.Context, sessionID, reason string) error {
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.ArchiveSession(ctx, doc, reason, time.Now().UTC()); err != nil {
+		return err
+	}
+	return s.Store.DeleteSession(ctx, sessionID)
+}
+
+// ListHistory returns archived parties for the authenticated Navidrome host user.
+func (s *Service) ListHistory(ctx context.Context, creds auth.SubsonicCreds) (PartyHistoryListResponse, error) {
+	user, err := s.Auth.Validate(creds)
+	if err != nil {
+		return PartyHistoryListResponse{}, fmt.Errorf("auth: %w", err)
+	}
+	items, err := s.Store.ListHistoryForHost(ctx, user)
+	if err != nil {
+		return PartyHistoryListResponse{}, err
+	}
+	if items == nil {
+		items = []PartyHistorySummary{}
+	}
+	return PartyHistoryListResponse{Items: items}, nil
+}
+
+// GetHistory returns one archived party if it belongs to the authenticated host.
+func (s *Service) GetHistory(ctx context.Context, creds auth.SubsonicCreds, historyID string) (PartyHistoryDetail, error) {
+	user, err := s.Auth.Validate(creds)
+	if err != nil {
+		return PartyHistoryDetail{}, fmt.Errorf("auth: %w", err)
+	}
+	detail, err := s.Store.GetHistoryDetail(ctx, historyID, user)
+	if err != nil {
+		return PartyHistoryDetail{}, err
+	}
+	return detail, nil
 }
 
 // SearchLibrary proxies search3 with host creds and redacts results.
@@ -912,14 +980,16 @@ func (s *Service) RunGC(ctx context.Context, every time.Duration) {
 		case <-t.C:
 			now := time.Now().UTC()
 			cutoff := now.Add(-s.IdleTTL)
-			ids, err := s.Store.ExpireIdle(ctx, cutoff, now)
+			ids, err := s.Store.ListIdleExpired(ctx, cutoff, now)
 			if err != nil {
 				continue
 			}
 			if n := len(ids); n > 0 {
 				metrics.IncGCExpired(n)
 				for _, id := range ids {
-					s.clearSessionSuggestions(id)
+					if err := s.archiveAndDelete(ctx, id, "idle_ttl"); err != nil {
+						continue
+					}
 					s.Hub.BroadcastEnded(id, "idle_ttl")
 					metrics.IncSessionEnded("idle_ttl")
 				}

@@ -90,6 +90,67 @@ CREATE TABLE IF NOT EXISTS client_tags (
   PRIMARY KEY (session_id, client_tag)
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_activity ON sessions(last_activity_at);
+CREATE TABLE IF NOT EXISTS suggestions (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  track_id TEXT NOT NULL,
+  album_id TEXT,
+  track_count INTEGER NOT NULL DEFAULT 0,
+  title TEXT,
+  artist TEXT,
+  cover_id TEXT,
+  duration INTEGER NOT NULL DEFAULT 0,
+  suggested_by_member_id TEXT NOT NULL,
+  suggested_by_name TEXT,
+  status TEXT NOT NULL,
+  action TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_suggestions_session ON suggestions(session_id);
+CREATE INDEX IF NOT EXISTS idx_suggestions_member_pending ON suggestions(session_id, suggested_by_member_id, status);
+CREATE TABLE IF NOT EXISTS played_tracks (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  track_id TEXT NOT NULL,
+  entry_id TEXT,
+  title TEXT,
+  artist TEXT,
+  cover_id TEXT,
+  duration INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  source TEXT NOT NULL DEFAULT 'transport'
+);
+CREATE INDEX IF NOT EXISTS idx_played_session ON played_tracks(session_id, started_at);
+CREATE TABLE IF NOT EXISTS party_history (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  host_user TEXT NOT NULL,
+  join_code TEXT NOT NULL,
+  listening_mode TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT NOT NULL,
+  end_reason TEXT NOT NULL,
+  member_count INTEGER NOT NULL DEFAULT 0,
+  played_count INTEGER NOT NULL DEFAULT 0,
+  suggest_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_party_history_host ON party_history(host_user, ended_at DESC);
+CREATE TABLE IF NOT EXISTS party_history_members (
+  history_id TEXT NOT NULL,
+  member_json TEXT NOT NULL,
+  PRIMARY KEY (history_id, member_json)
+);
+CREATE TABLE IF NOT EXISTS party_history_played (
+  history_id TEXT NOT NULL,
+  played_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS party_history_suggestions (
+  history_id TEXT NOT NULL,
+  suggestion_json TEXT NOT NULL
+);
 `)
 	return err
 }
@@ -390,6 +451,8 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, q := range []string{
+		`DELETE FROM suggestions WHERE session_id = ?`,
+		`DELETE FROM played_tracks WHERE session_id = ?`,
 		`DELETE FROM members WHERE session_id = ?`,
 		`DELETE FROM host_creds WHERE session_id = ?`,
 		`DELETE FROM client_tags WHERE session_id = ?`,
@@ -411,9 +474,9 @@ func (s *Store) CountSessions(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// ExpireIdle deletes sessions that are idle (last_activity_at < idleCutoff)
-// or past document ExpiresAt (ExpiresAt <= now).
-func (s *Store) ExpireIdle(ctx context.Context, idleCutoff, now time.Time) ([]string, error) {
+// ListIdleExpired returns session IDs that are idle (last_activity_at < idleCutoff)
+// or past document ExpiresAt (ExpiresAt <= now). Does not delete.
+func (s *Store) ListIdleExpired(ctx context.Context, idleCutoff, now time.Time) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -452,28 +515,19 @@ func (s *Store) ExpireIdle(ctx context.Context, idleCutoff, now time.Time) ([]st
 			ids = append(ids, id)
 		}
 	}
-	if err := rows.Err(); err != nil {
+	return ids, rows.Err()
+}
+
+// ExpireIdle deletes idle/expired sessions. Prefer ListIdleExpired + DeleteSession
+// when archival must run first.
+func (s *Store) ExpireIdle(ctx context.Context, idleCutoff, now time.Time) ([]string, error) {
+	ids, err := s.ListIdleExpired(ctx, idleCutoff, now)
+	if err != nil {
 		return nil, err
 	}
-
 	deleted := make([]string, 0, len(ids))
 	for _, id := range ids {
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return deleted, err
-		}
-		for _, q := range []string{
-			`DELETE FROM members WHERE session_id = ?`,
-			`DELETE FROM host_creds WHERE session_id = ?`,
-			`DELETE FROM client_tags WHERE session_id = ?`,
-			`DELETE FROM sessions WHERE id = ?`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, id); err != nil {
-				_ = tx.Rollback()
-				return deleted, err
-			}
-		}
-		if err := tx.Commit(); err != nil {
+		if err := s.DeleteSession(ctx, id); err != nil {
 			return deleted, err
 		}
 		deleted = append(deleted, id)

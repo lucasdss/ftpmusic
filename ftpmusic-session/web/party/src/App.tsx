@@ -40,6 +40,7 @@ import type {
   LibraryArtistDetail,
   LibrarySearchResult,
   LibrarySong,
+  Member,
   QueueEntry,
   Tab,
 } from './types'
@@ -70,6 +71,7 @@ export default function App() {
   const [pinRequired, setPinRequired] = useState(false)
   const [sessionId, setSessionId] = useState('')
   const [tab, setTab] = useState<Tab>('now')
+  const [peopleOpen, setPeopleOpen] = useState(false)
   const [queueBusy, setQueueBusy] = useState(false)
   const [transportBusy, setTransportBusy] = useState(false)
   const [toast, setToast] = useState('')
@@ -306,7 +308,14 @@ export default function App() {
       <header className="top">
         <div>
           <strong>Party</strong>
-          <span className="muted"> · {session?.members.length ?? 0} listening</span>
+          <button
+            type="button"
+            className="linkish muted people-trigger"
+            aria-label="Show people in this party"
+            onClick={() => setPeopleOpen(true)}
+          >
+            · {session?.members.length ?? 0} listening
+          </button>
         </div>
         {isHostUser && session && (
           <button
@@ -502,6 +511,7 @@ export default function App() {
                     index={i}
                     active={active}
                     playing={active && session.transport.state === 'playing'}
+                    queuedByLabel={memberLabel(session.members, q.queuedBy)}
                     canReorder={!listenAlong && canReorder(session, isHostUser)}
                     busy={queueBusy}
                     isLast={i === session.queue.length - 1}
@@ -690,6 +700,10 @@ export default function App() {
         </nav>
       )}
 
+      {peopleOpen && session && (
+        <PeopleSheet members={session.members} onClose={() => setPeopleOpen(false)} />
+      )}
+
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -698,6 +712,59 @@ export default function App() {
     </div>
   )
 }
+
+function memberLabel(members: Member[], queuedBy: string): string {
+  if (!queuedBy) return ''
+  const byId = members.find((m) => m.memberId === queuedBy)
+  if (byId) return byId.displayName || byId.username || queuedBy.slice(0, 8)
+  const byUser = members.find((m) => m.username === queuedBy)
+  if (byUser) return byUser.displayName || byUser.username
+  return queuedBy.slice(0, 8)
+}
+
+const PeopleSheet = memo(function PeopleSheet({
+  members,
+  onClose,
+}: {
+  members: Member[]
+  onClose: () => void
+}) {
+  const ordered = useMemo(
+    () =>
+      [...members].sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'host' ? -1 : 1
+        return String(a.joinedAt).localeCompare(String(b.joinedAt))
+      }),
+    [members],
+  )
+  return (
+    <div className="sheet-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="people-sheet"
+        role="dialog"
+        aria-label="People in this party"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="section-head">
+          <h3>People ({members.length})</h3>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <ul className="people-list">
+          {ordered.map((m) => (
+            <li key={m.memberId}>
+              <div className="people-name">{m.displayName || m.username || 'Guest'}</div>
+              <div className="people-meta muted">
+                {m.role === 'host' ? 'Host' : 'Guest'}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+})
 
 const TransportBar = memo(function TransportBar({
   playing,
@@ -875,6 +942,7 @@ const QueueRow = memo(function QueueRow({
   index,
   active,
   playing,
+  queuedByLabel,
   canReorder: allowReorder,
   busy,
   isLast,
@@ -886,6 +954,7 @@ const QueueRow = memo(function QueueRow({
   index: number
   active: boolean
   playing: boolean
+  queuedByLabel: string
   canReorder: boolean
   busy: boolean
   isLast: boolean
@@ -928,7 +997,7 @@ const QueueRow = memo(function QueueRow({
         <div className="a">
           {entry.artist || 'Unknown'}
           {bandLabel ? ` · ${bandLabel}` : ''}
-          {entry.queuedBy ? ` · ${entry.queuedBy.slice(0, 8)}` : ''}
+          {queuedByLabel ? ` · ${queuedByLabel}` : ''}
         </div>
       </div>
       {allowReorder && (

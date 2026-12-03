@@ -202,6 +202,7 @@ class PartyPlaybackNode @Inject constructor(
             "welcome" -> {
                 val session = PartyJson.sessionFromWelcomeOrDelta(data) ?: return
                 applySession(session)
+                resyncSuggestions()
             }
             "delta" -> {
                 val sid = sessionId ?: return
@@ -235,6 +236,16 @@ class PartyPlaybackNode @Inject constructor(
                 val sug = runCatching { PartyJson.parseSuggestion(data) }.getOrNull() ?: return
                 mirror.offerSuggestion(sug)
             }
+            "suggestion_resolved" -> {
+                val o = runCatching { org.json.JSONObject(data) }.getOrNull() ?: return
+                val id = o.optString("suggestionId")
+                if (id.isBlank()) return
+                mirror.markSuggestionStatus(
+                    suggestionId = id,
+                    status = o.optString("status", "accepted"),
+                    action = o.optString("action"),
+                )
+            }
             "ended" -> {
                 Log.i(TAG, "party ended remotely")
                 withContext(Dispatchers.Main) {
@@ -242,6 +253,15 @@ class PartyPlaybackNode @Inject constructor(
                     stop()
                 }
             }
+        }
+    }
+
+    private suspend fun resyncSuggestions() {
+        val sid = sessionId ?: return
+        val token = memberToken ?: return
+        val list = withContext(Dispatchers.IO) { api.listSuggestions(sid, token) }
+        if (list.isNotEmpty() || mirror.suggestions.value.isNotEmpty()) {
+            mirror.replaceSuggestions(list)
         }
     }
 

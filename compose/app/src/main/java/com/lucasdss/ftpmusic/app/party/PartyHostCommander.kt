@@ -69,7 +69,8 @@ class PartyHostCommander @Inject constructor(
                 )
             }
             if (ok) {
-                mirror.removeSuggestion(suggestionId)
+                val status = if (action == PartySuggestionAction.Decline) "declined" else "accepted"
+                mirror.markSuggestionStatus(suggestionId, status, action.wire)
                 if (action != PartySuggestionAction.Decline) {
                     val session = mirror.sessionOrNull() ?: return@launch
                     val applier = localTransportApplier

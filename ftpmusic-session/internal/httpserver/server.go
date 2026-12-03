@@ -70,8 +70,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/song/{songId}", s.handleLibrarySong)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/cover/{coverId}", s.handleLibraryCover)
 	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/library/stream/{trackId}", s.handleLibraryStream)
+	s.mux.HandleFunc("GET /rest/ext/party/sessions/{id}/suggestions", s.handleListSuggestions)
 	s.mux.HandleFunc("POST /rest/ext/party/sessions/{id}/suggestions", s.handleCreateSuggestion)
 	s.mux.HandleFunc("POST /rest/ext/party/sessions/{id}/suggestions/{suggestionId}/resolve", s.handleResolveSuggestion)
+	s.mux.HandleFunc("GET /rest/ext/party/history", s.handleListHistory)
+	s.mux.HandleFunc("GET /rest/ext/party/history/{id}", s.handleGetHistory)
 
 	s.mux.HandleFunc("GET /party/{joinCode}", s.handleSPA)
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
@@ -541,6 +544,60 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(res.Body)
+}
+
+func (s *Server) handleListSuggestions(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.requireMember(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if member.SessionID != id {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	list, err := s.svc.ListSuggestions(r.Context(), id, member)
+	if err != nil {
+		if errors.Is(err, kv.ErrNotFound) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if list == nil {
+		list = []party.Suggestion{}
+	}
+	writeJSON(w, http.StatusOK, party.SuggestionsListResponse{Suggestions: list})
+}
+
+func (s *Server) handleListHistory(w http.ResponseWriter, r *http.Request) {
+	creds := auth.ExtractSubsonicCreds(r)
+	resp, err := s.svc.ListHistory(r.Context(), creds)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
+	creds := auth.ExtractSubsonicCreds(r)
+	id := r.PathValue("id")
+	detail, err := s.svc.GetHistory(r.Context(), creds, id)
+	if err != nil {
+		if errors.Is(err, kv.ErrNotFound) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if strings.Contains(err.Error(), "auth:") {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) {

@@ -197,9 +197,10 @@ type KickRequest struct {
 type SuggestionStatus string
 
 const (
-	SuggestionPending  SuggestionStatus = "pending"
-	SuggestionAccepted SuggestionStatus = "accepted"
-	SuggestionDeclined SuggestionStatus = "declined"
+	SuggestionPending    SuggestionStatus = "pending"
+	SuggestionAccepted   SuggestionStatus = "accepted"
+	SuggestionDeclined   SuggestionStatus = "declined"
+	SuggestionSuperseded SuggestionStatus = "superseded"
 )
 
 // SuggestionAction is the host resolve choice.
@@ -220,22 +221,72 @@ const (
 	SuggestionKindAlbum SuggestionKind = "album"
 )
 
-// Suggestion is a Mode B guest track/album suggestion awaiting host resolve.
+// Suggestion is a Mode B guest track/album suggestion (pending or resolved).
 type Suggestion struct {
-	ID                  string           `json:"id"`
-	SessionID           string           `json:"sessionId,omitempty"`
-	Kind                SuggestionKind   `json:"kind,omitempty"`
-	TrackID             string           `json:"trackId"`
-	AlbumID             string           `json:"albumId,omitempty"`
-	TrackCount          int              `json:"trackCount,omitempty"`
-	Title               string           `json:"title,omitempty"`
-	Artist              string           `json:"artist,omitempty"`
-	CoverID             string           `json:"coverId,omitempty"`
-	Duration            int              `json:"duration,omitempty"`
-	SuggestedByMemberID string           `json:"suggestedByMemberId"`
-	SuggestedByName     string           `json:"suggestedByName,omitempty"`
-	Status              SuggestionStatus `json:"status"`
-	CreatedAt           time.Time        `json:"createdAt"`
+	ID                  string            `json:"id"`
+	SessionID           string            `json:"sessionId,omitempty"`
+	Kind                SuggestionKind    `json:"kind,omitempty"`
+	TrackID             string            `json:"trackId"`
+	AlbumID             string            `json:"albumId,omitempty"`
+	TrackCount          int               `json:"trackCount,omitempty"`
+	Title               string            `json:"title,omitempty"`
+	Artist              string            `json:"artist,omitempty"`
+	CoverID             string            `json:"coverId,omitempty"`
+	Duration            int               `json:"duration,omitempty"`
+	SuggestedByMemberID string            `json:"suggestedByMemberId"`
+	SuggestedByName     string            `json:"suggestedByName,omitempty"`
+	Status              SuggestionStatus  `json:"status"`
+	Action              SuggestionAction  `json:"action,omitempty"`
+	CreatedAt           time.Time         `json:"createdAt"`
+	ResolvedAt          *time.Time        `json:"resolvedAt,omitempty"`
+}
+
+// PlayedTrack is a transport-driven listen log row for a live or archived party.
+type PlayedTrack struct {
+	ID        string     `json:"id"`
+	SessionID string     `json:"sessionId,omitempty"`
+	TrackID   string     `json:"trackId"`
+	EntryID   string     `json:"entryId,omitempty"`
+	Title     string     `json:"title,omitempty"`
+	Artist    string     `json:"artist,omitempty"`
+	CoverID   string     `json:"coverId,omitempty"`
+	Duration  int        `json:"duration,omitempty"`
+	StartedAt time.Time  `json:"startedAt"`
+	EndedAt   *time.Time `json:"endedAt,omitempty"`
+	Source    string     `json:"source,omitempty"` // transport | seed
+}
+
+// PartyHistorySummary is a host-visible ended-party list row.
+type PartyHistorySummary struct {
+	ID            string        `json:"id"`
+	SessionID     string        `json:"sessionId"`
+	HostUser      string        `json:"hostUser"`
+	JoinCode      string        `json:"joinCode"`
+	ListeningMode ListeningMode `json:"listeningMode"`
+	StartedAt     time.Time     `json:"startedAt"`
+	EndedAt       time.Time     `json:"endedAt"`
+	EndReason     string        `json:"endReason"`
+	MemberCount   int           `json:"memberCount"`
+	PlayedCount   int           `json:"playedCount"`
+	SuggestCount  int           `json:"suggestCount"`
+}
+
+// PartyHistoryDetail is a full archived party for the matching host.
+type PartyHistoryDetail struct {
+	PartyHistorySummary
+	Members     []Member     `json:"members"`
+	Played      []PlayedTrack `json:"played"`
+	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// SuggestionsListResponse is GET …/sessions/{id}/suggestions.
+type SuggestionsListResponse struct {
+	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// PartyHistoryListResponse is GET /rest/ext/party/history.
+type PartyHistoryListResponse struct {
+	Items []PartyHistorySummary `json:"items"`
 }
 
 // CreateSuggestionRequest is POST …/suggestions (trackId XOR albumId).

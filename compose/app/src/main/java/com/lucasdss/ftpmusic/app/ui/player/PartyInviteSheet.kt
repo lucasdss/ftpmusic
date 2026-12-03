@@ -44,8 +44,11 @@ fun PartyInviteSheet(
     spaUrl: String,
     joinCode: String?,
     listeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    memberCount: Int = 0,
     onCopy: () -> Unit,
     onShare: () -> Unit,
+    onPeople: () -> Unit = {},
+    onHistory: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -122,6 +125,21 @@ fun PartyInviteSheet(
                 ) {
                     Text(stringResource(R.string.player_party_share_link))
                 }
+            }
+            Spacer(Modifier.height(spacingS()))
+            OutlinedButton(
+                onClick = onPeople,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("party_invite_people"),
+            ) {
+                Text(stringResource(R.string.player_party_people_button, memberCount))
+            }
+            TextButton(
+                onClick = onHistory,
+                modifier = Modifier.testTag("party_invite_history"),
+            ) {
+                Text(stringResource(R.string.player_party_history_open))
             }
             TextButton(
                 onClick = onDismiss,

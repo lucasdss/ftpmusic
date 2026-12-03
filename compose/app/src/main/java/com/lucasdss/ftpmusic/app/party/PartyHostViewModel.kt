@@ -9,12 +9,14 @@ import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class PartyHostViewModel @Inject constructor(
@@ -22,6 +24,7 @@ class PartyHostViewModel @Inject constructor(
     private val health: PartyHealthProbe,
     private val mirror: PartySessionMirror,
     private val commander: PartyHostCommander,
+    private val api: PartyApiClient,
 ) : ViewModel() {
     val partyAvailable: StateFlow<Boolean> = health.available
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), health.isAvailable())
@@ -30,6 +33,12 @@ class PartyHostViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PartyHostState())
 
     val pendingSuggestions: StateFlow<List<PartySuggestion>> = mirror.pendingSuggestions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val resolvedSuggestions: StateFlow<List<PartySuggestion>> = mirror.resolvedSuggestions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val members: StateFlow<List<PartyMember>> = mirror.members
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _showConfirm = MutableStateFlow(false)
@@ -44,12 +53,30 @@ class PartyHostViewModel @Inject constructor(
     private val _showSuggestionInbox = MutableStateFlow(false)
     val showSuggestionInbox: StateFlow<Boolean> = _showSuggestionInbox.asStateFlow()
 
+    private val _showMembers = MutableStateFlow(false)
+    val showMembers: StateFlow<Boolean> = _showMembers.asStateFlow()
+
+    private val _showHistory = MutableStateFlow(false)
+    val showHistory: StateFlow<Boolean> = _showHistory.asStateFlow()
+
+    private val _historyItems = MutableStateFlow<List<PartyHistorySummary>>(emptyList())
+    val historyItems: StateFlow<List<PartyHistorySummary>> = _historyItems.asStateFlow()
+
+    private val _historyDetail = MutableStateFlow<PartyHistoryDetail?>(null)
+    val historyDetail: StateFlow<PartyHistoryDetail?> = _historyDetail.asStateFlow()
+
+    private val _historyLoading = MutableStateFlow(false)
+    val historyLoading: StateFlow<Boolean> = _historyLoading.asStateFlow()
+
+    private val _historyError = MutableStateFlow<String?>(null)
+    val historyError: StateFlow<String?> = _historyError.asStateFlow()
+
     init {
         viewModelScope.launch {
             runCatching { health.probe() }
         }
         viewModelScope.launch {
-            mirror.pendingSuggestions.collect { list ->
+            mirror.suggestions.collect { list ->
                 if (list.isEmpty()) _showSuggestionInbox.value = false
             }
         }
@@ -147,12 +174,64 @@ class PartyHostViewModel @Inject constructor(
     }
 
     fun openSuggestionInbox() {
-        if (mirror.pendingSuggestions.value.isEmpty()) return
+        if (mirror.suggestions.value.isEmpty()) return
         _showSuggestionInbox.value = true
     }
 
     fun dismissSuggestionInbox() {
         _showSuggestionInbox.value = false
+    }
+
+    fun openMembers() {
+        if (!partyState.value.active) return
+        _showMembers.value = true
+    }
+
+    fun dismissMembers() {
+        _showMembers.value = false
+    }
+
+    fun openHistory() {
+        _showHistory.value = true
+        _historyDetail.value = null
+        _historyError.value = null
+        viewModelScope.launch {
+            _historyLoading.value = true
+            val items = withContext(Dispatchers.IO) {
+                runCatching { api.listHistory() }.getOrElse { emptyList() }
+            }
+            _historyItems.value = items
+            _historyLoading.value = false
+            if (items.isEmpty() && !health.isAvailable()) {
+                _historyError.value = "Web Jam unavailable"
+            }
+        }
+    }
+
+    fun openHistoryDetail(id: String) {
+        viewModelScope.launch {
+            _historyLoading.value = true
+            _historyError.value = null
+            val detail = withContext(Dispatchers.IO) {
+                runCatching { api.getHistory(id) }.getOrNull()
+            }
+            _historyDetail.value = detail
+            _historyLoading.value = false
+            if (detail == null) {
+                _historyError.value = "Couldn’t load party history"
+            }
+        }
+    }
+
+    fun backHistoryList() {
+        _historyDetail.value = null
+        _historyError.value = null
+    }
+
+    fun dismissHistory() {
+        _showHistory.value = false
+        _historyDetail.value = null
+        _historyError.value = null
     }
 
     fun resolveSuggestion(suggestionId: String, action: PartySuggestionAction) {

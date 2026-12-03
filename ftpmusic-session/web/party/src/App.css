@@ -709,6 +709,85 @@ button.primary,
   }
 }
 
+.people-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.people-trigger:hover,
+.people-trigger:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: grid;
+  align-items: end;
+  z-index: 40;
+}
+
+.people-sheet {
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height: min(70dvh, 520px);
+  overflow: auto;
+}
+
+.people-sheet .section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.people-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.people-name {
+  font-weight: 600;
+}
+
+.people-meta {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .sheet-backdrop {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .people-sheet {
+    width: min(420px, calc(100vw - 48px));
+    border-radius: 16px;
+    border: 1px solid var(--border);
+  }
+}
+
 @media (min-width: 768px) {
   .main {
     display: grid;

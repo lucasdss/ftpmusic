@@ -38,11 +38,12 @@ import com.lucasdss.ftpmusic.app.ui.spacingXL
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartySuggestionSheet(
-    suggestions: List<PartySuggestion>,
+    pending: List<PartySuggestion>,
+    resolved: List<PartySuggestion>,
     onResolve: (suggestionId: String, action: PartySuggestionAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (suggestions.isEmpty()) return
+    if (pending.isEmpty() && resolved.isEmpty()) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -64,18 +65,40 @@ fun PartySuggestionSheet(
                 color = BrandPurple,
             )
             Spacer(Modifier.height(spacingS()))
-            Text(
-                stringResource(R.string.player_party_suggestion_inbox_hint, suggestions.size),
-                textAlign = TextAlign.Center,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(spacingL()))
-            suggestions.forEach { suggestion ->
-                SuggestionCard(
-                    suggestion = suggestion,
-                    onResolve = { action -> onResolve(suggestion.id, action) },
+            if (pending.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.player_party_suggestion_inbox_hint, pending.size),
+                    textAlign = TextAlign.Center,
+                    fontSize = 13.sp,
                 )
-                Spacer(Modifier.height(spacingM()))
+                Spacer(Modifier.height(spacingL()))
+                Text(
+                    stringResource(R.string.player_party_suggestion_pending_section),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(spacingS()))
+                pending.forEach { suggestion ->
+                    SuggestionCard(
+                        suggestion = suggestion,
+                        onResolve = { action -> onResolve(suggestion.id, action) },
+                    )
+                    Spacer(Modifier.height(spacingM()))
+                }
+            }
+            if (resolved.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.player_party_suggestion_earlier_section),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(spacingS()))
+                resolved.forEach { suggestion ->
+                    ResolvedSuggestionCard(suggestion = suggestion)
+                    Spacer(Modifier.height(spacingM()))
+                }
             }
             TextButton(
                 onClick = onDismiss,
@@ -158,5 +181,36 @@ private fun SuggestionCard(
                 Text(stringResource(R.string.player_party_suggestion_decline))
             }
         }
+    }
+}
+
+@Composable
+private fun ResolvedSuggestionCard(suggestion: PartySuggestion) {
+    val from = suggestion.suggestedByName.ifBlank { suggestion.suggestedByMemberId }.ifBlank { "Guest" }
+    val statusLabel = when (suggestion.status.lowercase()) {
+        "accepted" -> stringResource(R.string.player_party_suggestion_status_accepted)
+        "declined" -> stringResource(R.string.player_party_suggestion_status_declined)
+        "superseded" -> stringResource(R.string.player_party_suggestion_status_superseded)
+        else -> suggestion.status
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .testTag("party_suggestion_resolved_${suggestion.id}"),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            stringResource(R.string.player_party_suggestion_from, from),
+            fontSize = 12.sp,
+        )
+        Text(
+            suggestion.title.ifBlank { suggestion.trackId },
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+        )
+        if (suggestion.artist.isNotBlank()) {
+            Text(suggestion.artist, fontSize = 13.sp)
+        }
+        Text(statusLabel, fontSize = 12.sp, color = BrandPurple)
     }
 }

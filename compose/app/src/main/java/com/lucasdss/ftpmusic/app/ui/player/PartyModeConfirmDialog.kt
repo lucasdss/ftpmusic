@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ fun PartyModeConfirmDialog(
     partyStarting: Boolean,
     onStart: (PartyListeningMode) -> Unit,
     onCancel: () -> Unit,
+    onOpenHistory: () -> Unit = {},
 ) {
     var selectedMode by rememberSaveable {
         mutableStateOf(PartyModeConfirmSelection.defaultMode().wire)
@@ -114,6 +116,15 @@ fun PartyModeConfirmDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(spacingS()))
+                TextButton(
+                    onClick = onOpenHistory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("party_mode_confirm_history"),
+                ) {
+                    Text(stringResource(R.string.player_party_history_open))
+                }
                 Spacer(Modifier.height(spacingM()))
                 // Equal-width action buttons aligned under the mode cards.
                 Row(

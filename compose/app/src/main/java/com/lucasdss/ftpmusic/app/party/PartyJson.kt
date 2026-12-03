@@ -49,6 +49,37 @@ internal object PartyJson {
             transport = parseTransport(t),
             spaUrl = o.optString("spaUrl", ""),
             listeningMode = PartyListeningMode.fromWire(o.optString("listeningMode", "")),
+            members = parseMembers(o.optJSONArray("members")),
+        )
+    }
+
+    private fun parseMembers(arr: JSONArray?): List<PartyMember> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<PartyMember>()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val memberId = m.optString("memberId")
+            if (memberId.isBlank()) continue
+            out += PartyMember(
+                memberId = memberId,
+                username = m.optString("username"),
+                displayName = m.optString("displayName"),
+                role = m.optString("role", "guest"),
+                joinedAt = m.optString("joinedAt"),
+            )
+        }
+        return out
+    }
+
+    private fun parseMember(o: JSONObject): PartyMember? {
+        val memberId = o.optString("memberId")
+        if (memberId.isBlank()) return null
+        return PartyMember(
+            memberId = memberId,
+            username = o.optString("username"),
+            displayName = o.optString("displayName"),
+            role = o.optString("role", "guest"),
+            joinedAt = o.optString("joinedAt"),
         )
     }
 
@@ -142,8 +173,19 @@ internal object PartyJson {
                 val t = ch.optJSONObject("data") ?: return null
                 session.copy(transport = parseTransport(t))
             }
-            // Android model does not track members/permissions/node — treat as no-op.
-            "member_joined", "member_kicked", "permissions", "playback_node" -> session
+            "member_joined" -> {
+                val data = ch.optJSONObject("data") ?: return null
+                val member = parseMember(data) ?: return null
+                val without = session.members.filterNot { it.memberId == member.memberId }
+                session.copy(members = without + member)
+            }
+            "member_kicked" -> {
+                val memberId = ch.optJSONObject("data")?.optString("memberId").orEmpty()
+                if (memberId.isBlank()) return null
+                session.copy(members = session.members.filterNot { it.memberId == memberId })
+            }
+            // Permissions / playback node not needed on Android host UI.
+            "permissions", "playback_node" -> session
             else -> null
         }
     }
@@ -189,9 +231,80 @@ internal object PartyJson {
             suggestedByMemberId = o.optString("suggestedByMemberId"),
             suggestedByName = o.optString("suggestedByName"),
             status = o.optString("status", "pending"),
+            action = o.optString("action"),
             kind = o.optString("kind", "track").ifBlank { "track" },
             albumId = o.optString("albumId"),
             trackCount = o.optInt("trackCount"),
+        )
+
+    fun parseSuggestionsList(raw: String): List<PartySuggestion> {
+        val o = JSONObject(raw)
+        val arr = o.optJSONArray("suggestions") ?: JSONArray()
+        val out = mutableListOf<PartySuggestion>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            out += parseSuggestion(item)
+        }
+        return out
+    }
+
+    fun parseHistoryList(raw: String): List<PartyHistorySummary> {
+        val o = JSONObject(raw)
+        val arr = o.optJSONArray("items") ?: JSONArray()
+        val out = mutableListOf<PartyHistorySummary>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            out += parseHistorySummary(item)
+        }
+        return out
+    }
+
+    fun parseHistoryDetail(raw: String): PartyHistoryDetail {
+        val o = JSONObject(raw)
+        val summary = parseHistorySummary(o)
+        val playedArr = o.optJSONArray("played") ?: JSONArray()
+        val played = mutableListOf<PartyPlayedTrack>()
+        for (i in 0 until playedArr.length()) {
+            val p = playedArr.optJSONObject(i) ?: continue
+            played += PartyPlayedTrack(
+                id = p.optString("id"),
+                trackId = p.optString("trackId"),
+                entryId = p.optString("entryId"),
+                title = p.optString("title"),
+                artist = p.optString("artist"),
+                coverId = p.optString("coverId"),
+                duration = p.optInt("duration"),
+                startedAt = p.optString("startedAt"),
+                endedAt = p.optString("endedAt"),
+            )
+        }
+        val sugArr = o.optJSONArray("suggestions") ?: JSONArray()
+        val suggestions = mutableListOf<PartySuggestion>()
+        for (i in 0 until sugArr.length()) {
+            val s = sugArr.optJSONObject(i) ?: continue
+            suggestions += parseSuggestion(s)
+        }
+        return PartyHistoryDetail(
+            summary = summary,
+            members = parseMembers(o.optJSONArray("members")),
+            played = played,
+            suggestions = suggestions,
+        )
+    }
+
+    private fun parseHistorySummary(o: JSONObject): PartyHistorySummary =
+        PartyHistorySummary(
+            id = o.getString("id"),
+            sessionId = o.optString("sessionId"),
+            hostUser = o.optString("hostUser"),
+            joinCode = o.optString("joinCode"),
+            listeningMode = PartyListeningMode.fromWire(o.optString("listeningMode", "")),
+            startedAt = o.optString("startedAt"),
+            endedAt = o.optString("endedAt"),
+            endReason = o.optString("endReason"),
+            memberCount = o.optInt("memberCount"),
+            playedCount = o.optInt("playedCount"),
+            suggestCount = o.optInt("suggestCount"),
         )
 
     fun parseResolveResponse(raw: String): PartySessionDocument? {

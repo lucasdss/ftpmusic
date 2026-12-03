@@ -330,8 +330,30 @@ paths:
           description: Upstream stream failure
 
   /rest/ext/party/sessions/{id}/suggestions:
+    get:
+      summary: List pending and resolved suggestions for the live session
+      security: [{ memberToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: Suggestion log for inbox resync
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [suggestions]
+                properties:
+                  suggestions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Suggestion"
+        "403":
+          description: Forbidden
+        "404":
+          description: Session not found
     post:
-      summary: Suggest a track (listen_along only)
+      summary: Suggest a track or album (listen_along only)
       security: [{ memberToken: [] }]
       parameters:
         - $ref: "#/components/parameters/SessionId"
@@ -341,9 +363,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [trackId]
               properties:
                 trackId: { type: string }
+                albumId: { type: string }
+              description: Exactly one of trackId or albumId
       responses:
         "201":
           description: Pending suggestion created
@@ -351,6 +374,47 @@ paths:
           description: Mode A or forbidden
         "429":
           description: Rate limited
+
+  /rest/ext/party/history:
+    get:
+      summary: List ended parties for the authenticated Navidrome host
+      security: [{ subsonicAuth: [] }]
+      responses:
+        "200":
+          description: Host-scoped history summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PartyHistorySummary"
+        "401":
+          description: Invalid Subsonic credentials
+
+  /rest/ext/party/history/{id}:
+    get:
+      summary: Get one archived party owned by the authenticated host
+      security: [{ subsonicAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Archived party detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyHistoryDetail"
+        "401":
+          description: Invalid Subsonic credentials
+        "404":
+          description: Not found or not owned by caller
 
   /rest/ext/party/sessions/{id}/suggestions/{suggestionId}/resolve:
     post:
@@ -535,3 +599,51 @@ components:
               album: { type: string }
               coverId: { type: string }
               duration: { type: integer }
+    Suggestion:
+      type: object
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        kind: { type: string, enum: [track, album] }
+        trackId: { type: string }
+        albumId: { type: string }
+        trackCount: { type: integer }
+        title: { type: string }
+        artist: { type: string }
+        coverId: { type: string }
+        duration: { type: integer }
+        suggestedByMemberId: { type: string }
+        suggestedByName: { type: string }
+        status: { type: string, enum: [pending, accepted, declined, superseded] }
+        action: { type: string, enum: [play_now, play_next, add, decline] }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+    PartyHistorySummary:
+      type: object
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        hostUser: { type: string }
+        joinCode: { type: string }
+        listeningMode: { type: string, enum: [host_speaker, listen_along] }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        endReason: { type: string }
+        memberCount: { type: integer }
+        playedCount: { type: integer }
+        suggestCount: { type: integer }
+    PartyHistoryDetail:
+      allOf:
+        - $ref: "#/components/schemas/PartyHistorySummary"
+        - type: object
+          properties:
+            members:
+              type: array
+              items: { type: object }
+            played:
+              type: array
+              items: { type: object }
+            suggestions:
+              type: array
+              items:
+                $ref: "#/components/schemas/Suggestion"

@@ -37,13 +37,18 @@ type (
 	Change                 = model.Change
 	DeltaEvent             = model.DeltaEvent
 	ProjectionEvent           = model.ProjectionEvent
-	Suggestion                = model.Suggestion
-	SuggestionKind            = model.SuggestionKind
-	SuggestionStatus          = model.SuggestionStatus
-	SuggestionAction          = model.SuggestionAction
-	CreateSuggestionRequest   = model.CreateSuggestionRequest
-	ResolveSuggestionRequest  = model.ResolveSuggestionRequest
-	SuggestionResolvedEvent   = model.SuggestionResolvedEvent
+	Suggestion                 = model.Suggestion
+	SuggestionKind             = model.SuggestionKind
+	SuggestionStatus           = model.SuggestionStatus
+	SuggestionAction           = model.SuggestionAction
+	CreateSuggestionRequest    = model.CreateSuggestionRequest
+	ResolveSuggestionRequest   = model.ResolveSuggestionRequest
+	SuggestionResolvedEvent    = model.SuggestionResolvedEvent
+	PlayedTrack                = model.PlayedTrack
+	PartyHistorySummary        = model.PartyHistorySummary
+	PartyHistoryDetail         = model.PartyHistoryDetail
+	SuggestionsListResponse    = model.SuggestionsListResponse
+	PartyHistoryListResponse   = model.PartyHistoryListResponse
 )
 
 const (
@@ -61,9 +66,10 @@ const (
 	ListeningModeHostSpeaker = model.ListeningModeHostSpeaker
 	ListeningModeListenAlong = model.ListeningModeListenAlong
 
-	SuggestionPending  = model.SuggestionPending
-	SuggestionAccepted = model.SuggestionAccepted
-	SuggestionDeclined = model.SuggestionDeclined
+	SuggestionPending    = model.SuggestionPending
+	SuggestionAccepted   = model.SuggestionAccepted
+	SuggestionDeclined   = model.SuggestionDeclined
+	SuggestionSuperseded = model.SuggestionSuperseded
 
 	SuggestionKindTrack = model.SuggestionKindTrack
 	SuggestionKindAlbum = model.SuggestionKindAlbum

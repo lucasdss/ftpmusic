@@ -242,4 +242,76 @@ class PartyJsonTest {
         assertEquals(4L, session.revision)
         assertEquals(PartyListeningMode.ListenAlong, session.listeningMode)
     }
+
+    @Test
+    fun applyCompactDeltaMemberJoinedAndKicked() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 1,
+            queue = emptyList(),
+            transport = PartyTransport(state = "stopped"),
+            members = listOf(PartyMember(memberId = "h", displayName = "Host", role = "host")),
+        )
+        val joined = """
+            {
+              "revision": 2,
+              "changes": [
+                {"type":"member_joined","data":{"memberId":"g1","displayName":"Ada","role":"guest","username":"guest:abcd","joinedAt":"2026-01-01T00:00:00Z"}}
+              ]
+            }
+        """.trimIndent()
+        val afterJoin = PartyJson.applyCompactDelta(prev, joined)!!
+        assertEquals(2, afterJoin.members.size)
+        assertEquals("Ada", afterJoin.members.last().displayName)
+        val kicked = """
+            {
+              "revision": 3,
+              "changes": [
+                {"type":"member_kicked","data":{"memberId":"g1"}}
+              ]
+            }
+        """.trimIndent()
+        val afterKick = PartyJson.applyCompactDelta(afterJoin, kicked)!!
+        assertEquals(1, afterKick.members.size)
+        assertEquals("h", afterKick.members.first().memberId)
+    }
+
+    @Test
+    fun parseSuggestionsListAndHistory() {
+        val list = PartyJson.parseSuggestionsList(
+            """
+            {"suggestions":[
+              {"id":"a","trackId":"t1","status":"pending","kind":"track"},
+              {"id":"b","trackId":"t2","status":"accepted","action":"add","kind":"track"}
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals(2, list.size)
+        assertEquals("accepted", list[1].status)
+        val history = PartyJson.parseHistoryList(
+            """
+            {"items":[{"id":"h1","sessionId":"s1","hostUser":"host","joinCode":"abc","listeningMode":"listen_along",
+              "startedAt":"2026-01-01T00:00:00Z","endedAt":"2026-01-01T01:00:00Z","endReason":"host_ended",
+              "memberCount":2,"playedCount":3,"suggestCount":1}]}
+            """.trimIndent(),
+        )
+        assertEquals(1, history.size)
+        assertEquals("h1", history.first().id)
+        assertEquals(2, history.first().memberCount)
+        val detail = PartyJson.parseHistoryDetail(
+            """
+            {
+              "id":"h1","sessionId":"s1","hostUser":"host","joinCode":"abc","listeningMode":"host_speaker",
+              "startedAt":"2026-01-01T00:00:00Z","endedAt":"2026-01-01T01:00:00Z","endReason":"host_ended",
+              "memberCount":1,"playedCount":1,"suggestCount":0,
+              "members":[{"memberId":"h","displayName":"Host","role":"host"}],
+              "played":[{"id":"p1","trackId":"t1","title":"Song","artist":"A","startedAt":"2026-01-01T00:10:00Z"}],
+              "suggestions":[]
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Host", detail.members.first().label)
+        assertEquals("Song", detail.played.first().title)
+    }
 }
