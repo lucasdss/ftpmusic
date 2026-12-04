@@ -157,4 +157,33 @@ object PartyApplyPolicy {
         dualTrackIds: List<String>,
         sessionTrackIds: List<String>,
     ): Boolean = dualTrackIds == sessionTrackIds
+
+    /**
+     * A seek: position moved, and play/pause, entry, track, and volume did not.
+     * Volume is included so a volume nudge that still carries a drifted
+     * playhead is not treated as a seek.
+     */
+    fun isPurePositionSeek(prev: PartyTransport?, next: PartyTransport): Boolean {
+        if (prev == null) return false
+        return prev.state == next.state &&
+            prev.entryId == next.entryId &&
+            prev.trackId == next.trackId &&
+            prev.volume == next.volume &&
+            prev.positionMs != next.positionMs
+    }
+
+    /**
+     * Pure seeks move the player whenever the positions differ. Every other
+     * apply keeps [HEARTBEAT_SEEK_GAP_MS] so a playhead about one heartbeat
+     * behind does not rewind the speaker on pause or volume.
+     */
+    fun shouldSeekPlayer(
+        pureSeek: Boolean,
+        playerPositionMs: Long,
+        sessionPositionMs: Long,
+    ): Boolean {
+        if (sessionPositionMs < 0) return false
+        val delta = kotlin.math.abs(playerPositionMs - sessionPositionMs)
+        return if (pureSeek) delta > 0 else delta > HEARTBEAT_SEEK_GAP_MS
+    }
 }

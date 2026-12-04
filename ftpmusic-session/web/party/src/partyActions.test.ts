@@ -81,6 +81,29 @@ describe('transportOp / queueOp action payloads', () => {
     return import('./api')
   }
 
+  it('transportOp posts a single seek with positionMs', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 's1', revision: 2 }),
+    })
+    const { transportOp } = await loadApi()
+    await transportOp('s1', {
+      op: 'seek',
+      positionMs: 1500,
+      expectedRevision: 1,
+      clientTag: 't',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(String(init.body))).toEqual({
+      op: 'seek',
+      positionMs: 1500,
+      expectedRevision: 1,
+      clientTag: 't',
+    })
+  })
+
   it.each([
     ['play'],
     ['pause'],

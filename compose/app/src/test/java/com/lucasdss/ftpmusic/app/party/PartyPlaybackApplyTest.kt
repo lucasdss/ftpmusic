@@ -17,6 +17,7 @@ import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.playback.QueueManager
 import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
 import com.lucasdss.ftpmusic.app.playback.queueEntryId
+import io.mockk.clearMocks
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -203,6 +204,39 @@ class PartyPlaybackApplyTest {
         every { mockPlayer.mediaItemCount } returns 2
         m.applyPartyTransport(index = 0, playing = true, positionMs = 0L)
         verify { mockPlayer.seekTo(0L) }
+    }
+
+    @Test
+    fun applyPartyTransport_pureSeek_insideTwoSecondBand() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 11_500L, pureSeek = true)
+        verify { mockPlayer.seekTo(11_500L) }
+    }
+
+    @Test
+    fun applyPartyTransport_shortDrift_withoutPureSeek_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 11_500L)
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
     }
 
     @Test

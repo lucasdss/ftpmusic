@@ -436,7 +436,29 @@ export default function App() {
             </div>
             <h2 className="title">{track?.title || 'Nothing playing'}</h2>
             <p className="artist">{track?.artist || 'Add songs from Search'}</p>
-            <ProgressBar store={store} durationSec={track?.duration} />
+            <ProgressBar
+              store={store}
+              durationSec={track?.duration}
+              disabled={transportBusy}
+              onSeek={
+                !listenAlong &&
+                canControl(session, isHostUser) &&
+                !nodeOffline &&
+                (track?.duration ?? 0) > 0
+                  ? (positionMs) =>
+                      withMutation(
+                        () =>
+                          transportOp(session.id, {
+                            op: 'seek',
+                            positionMs,
+                            expectedRevision: session.revision,
+                            clientTag: clientTag(),
+                          }),
+                        'transport',
+                      )
+                  : undefined
+              }
+            />
             {listenAlong && mySuggestions.length > 0 && (
               <GuestSuggestionsStrip suggestions={mySuggestions} />
             )}

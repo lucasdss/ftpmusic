@@ -133,7 +133,10 @@ class PartyPlaybackNode @Inject constructor(
                     intentPositionMs = seated.positionMs,
                 )
                 if (needTransport) {
-                    applyTransport(seated)
+                    applyTransport(
+                        seated,
+                        PartyApplyPolicy.isPurePositionSeek(prev?.transport, session.transport),
+                    )
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
                     }
@@ -330,7 +333,10 @@ class PartyPlaybackNode @Inject constructor(
                     intentPositionMs = seated.positionMs,
                 )
                 if (needTransport) {
-                    applyTransport(seated)
+                    applyTransport(
+                        seated,
+                        PartyApplyPolicy.isPurePositionSeek(prev?.transport, session.transport),
+                    )
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
                     }
@@ -401,11 +407,12 @@ class PartyPlaybackNode @Inject constructor(
         playbackManager.noteLocalQueueMutation(3_000L)
     }
 
-    private fun applyTransport(intent: PartyPlaybackIntent) {
+    private fun applyTransport(intent: PartyPlaybackIntent, pureSeek: Boolean) {
         playbackManager.applyPartyTransport(
             index = intent.startIndex,
             playing = intent.playing,
             positionMs = intent.positionMs,
+            pureSeek = pureSeek,
         )
     }
 

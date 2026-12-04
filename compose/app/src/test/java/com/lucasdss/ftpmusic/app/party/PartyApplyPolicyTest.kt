@@ -302,6 +302,46 @@ class PartyApplyPolicyTest {
         assertFalse(PartyApplyPolicy.shouldApplyHostCasSession(doc, doc))
     }
 
+    @Test
+    fun purePositionSeek_movesInsideTwoSecondBand_pauseAndVolumeDoNot() {
+        val prev = PartyTransport(
+            state = "playing",
+            trackId = "t1",
+            entryId = "e1",
+            positionMs = 10_000L,
+            volume = 0.8f,
+        )
+        val seek = prev.copy(positionMs = 11_500L)
+        assertTrue(PartyApplyPolicy.isPurePositionSeek(prev, seek))
+        assertTrue(
+            PartyApplyPolicy.shouldSeekPlayer(
+                pureSeek = true,
+                playerPositionMs = 10_000L,
+                sessionPositionMs = 11_500L,
+            ),
+        )
+        assertFalse(
+            PartyApplyPolicy.shouldSeekPlayer(
+                pureSeek = true,
+                playerPositionMs = 11_500L,
+                sessionPositionMs = 11_500L,
+            ),
+        )
+
+        val pause = prev.copy(state = "paused", positionMs = 11_500L)
+        assertFalse(PartyApplyPolicy.isPurePositionSeek(prev, pause))
+        assertFalse(
+            PartyApplyPolicy.shouldSeekPlayer(
+                pureSeek = false,
+                playerPositionMs = 10_000L,
+                sessionPositionMs = 11_500L,
+            ),
+        )
+
+        val volume = prev.copy(volume = 0.4f, positionMs = 11_500L)
+        assertFalse(PartyApplyPolicy.isPurePositionSeek(prev, volume))
+    }
+
     private fun assertEquals(expected: Int, actual: Int) {
         org.junit.Assert.assertEquals(expected, actual)
     }

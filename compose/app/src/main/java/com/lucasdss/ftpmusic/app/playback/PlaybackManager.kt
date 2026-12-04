@@ -9,6 +9,7 @@ import com.lucasdss.ftpmusic.app.data.db.QueueJournalEntity
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyActiveFence
+import com.lucasdss.ftpmusic.app.party.PartyApplyPolicy
 import com.lucasdss.ftpmusic.app.party.PartyHostCommander
 import com.lucasdss.ftpmusic.app.party.PartySessionMirror
 import com.lucasdss.ftpmusic.app.util.MimeTypeResolver
@@ -1348,7 +1349,12 @@ class PlaybackManager @Inject constructor(
     /**
      * Web Jam transport projection: jump to index + play/pause/seek without Dual rebuild.
      */
-    fun applyPartyTransport(index: Int, playing: Boolean, positionMs: Long) {
+    fun applyPartyTransport(
+        index: Int,
+        playing: Boolean,
+        positionMs: Long,
+        pureSeek: Boolean = false,
+    ) {
         val merged = dualQueue.getMerged()
         if (merged.isEmpty()) return
         val si = index.coerceIn(0, merged.lastIndex)
@@ -1364,8 +1370,9 @@ class PlaybackManager @Inject constructor(
             } else {
                 player.pause()
             }
-            // Allow seek-to-0 (SPA skip zeros position); still ignore tiny deltas.
-            if (positionMs >= 0 && kotlin.math.abs(player.currentPosition - positionMs) > 2_000) {
+            // Pure position seeks always land. Pause, skip, and volume keep the
+            // 2s deadband so a heartbeat about 1s behind does not rewind.
+            if (PartyApplyPolicy.shouldSeekPlayer(pureSeek, player.currentPosition, positionMs)) {
                 PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
                 player.seekTo(positionMs)
             }
