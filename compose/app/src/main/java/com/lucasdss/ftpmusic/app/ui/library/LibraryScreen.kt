@@ -574,174 +574,179 @@ fun LibraryContent(
                                     }
                                 }
                             } else {
-                                val playlistListState = rememberLazyListState(
+                                val playlistGridState = rememberLazyGridState(
                                     cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(
                                         aheadFraction = 0.5f,
                                         behindFraction = 0.2f,
                                     ),
                                 )
-                                LazyColumn(
-                                    state = playlistListState,
+                                // Lambda so the grid builder does not rebuild on every fling tick.
+                                val playlistScrollInProgress = {
+                                    playlistGridState.isScrollInProgress
+                                }
+                                LazyVerticalGrid(
+                                    state = playlistGridState,
+                                    columns = GridCells.Fixed(2),
+                                    modifier = Modifier
+                                        .padding(horizontal = spacingM())
+                                        .testTag("library_playlists_grid"),
                                     contentPadding = PaddingValues(
                                         top = spacingS(),
                                         bottom = listBottomPad,
                                     ),
+                                    horizontalArrangement = Arrangement.spacedBy(gridGapH()),
+                                    verticalArrangement = Arrangement.spacedBy(gridGapV()),
                                 ) {
                                     items(filteredPlaylists, key = { it.id }, contentType = { "playlist" }) { pl ->
                                         Box {
-                                            Row(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = spacingL(), vertical = spacingM()),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                CollectionCoverArt(
-                                                    name = pl.name,
-                                                    fixedCoverKind = pl.fixedCoverKind,
-                                                    fixedCoverValue = pl.fixedCoverValue,
-                                                    derivedCoverArtIds = listOfNotNull(pl.coverArt),
-                                                    serverCoverArtId = pl.coverArt,
-                                                    primaryArtist = pl.primaryArtist,
-                                                    primaryAlbum = pl.primaryAlbum,
-                                                    decodeSize = 52.dp,
-                                                    contentDescription = "${pl.name} cover. Long-press to edit.",
-                                                    modifier = Modifier
-                                                        .size(52.dp)
-                                                        .clip(RoundedCornerShape(cornerM()))
-                                                        .combinedClickable(
-                                                            onClick = { onPlaylistClick(pl.id) },
-                                                            onLongClick = { coverEditPlaylistId = pl.id },
-                                                        )
-                                                        .semantics { testTag = "library_playlist_cover_${pl.id}" },
-                                                )
-                                                Spacer(Modifier.width(12.dp))
-                                                Row(
+                                            Column {
+                                                Box(
                                                     Modifier
-                                                        .weight(1f)
-                                                        .combinedClickable(
-                                                            onClick = { onPlaylistClick(pl.id) },
-                                                            onLongClick = { menuPlaylist = pl },
-                                                        ),
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(1f)
+                                                        .clip(RoundedCornerShape(cornerM())),
                                                 ) {
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(
-                                                            pl.name,
-                                                            color = Color.White,
-                                                            fontSize = textHeadingS(),
-                                                            fontWeight = FontWeight.Medium,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Text(
-                                                                "${pl.trackCount} tracks",
-                                                                color = Muted,
-                                                                fontSize = textLabelM(),
+                                                    CollectionCoverArt(
+                                                        name = pl.name,
+                                                        fixedCoverKind = pl.fixedCoverKind,
+                                                        fixedCoverValue = pl.fixedCoverValue,
+                                                        derivedCoverArtIds = listOfNotNull(pl.coverArt),
+                                                        serverCoverArtId = pl.coverArt,
+                                                        primaryArtist = pl.primaryArtist,
+                                                        primaryAlbum = pl.primaryAlbum,
+                                                        decodeSize = 160.dp,
+                                                        subject = CollectionCoverSubject.PLAYLIST,
+                                                        contentDescription = "${pl.name} cover. Long-press to edit.",
+                                                        allowFallbackFetch = !playlistScrollInProgress(),
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .combinedClickable(
+                                                                onClick = { onPlaylistClick(pl.id) },
+                                                                onLongClick = { coverEditPlaylistId = pl.id },
                                                             )
-                                                            when (pl.syncBadge) {
-                                                                PlaylistSyncBadge.SYNCED -> {
-                                                                    Spacer(Modifier.width(8.dp))
-                                                                    Surface(
-                                                                        color = BrandTeal.copy(alpha = 0.12f),
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                    ) {
-                                                                        Text(
-                                                                            "Synced",
-                                                                            modifier = Modifier.padding(
-                                                                                horizontal = 5.dp,
-                                                                                vertical = 1.dp,
-                                                                            ),
-                                                                            color = BrandTeal,
-                                                                            fontSize = textMicro(),
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                        )
-                                                                    }
+                                                            .semantics { testTag = "library_playlist_cover_${pl.id}" },
+                                                    )
+                                                    // Compact sync / download chips on the art.
+                                                    Row(
+                                                        Modifier
+                                                            .align(Alignment.BottomStart)
+                                                            .padding(spacingXS()),
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        when (pl.syncBadge) {
+                                                            PlaylistSyncBadge.SYNCED -> {
+                                                                Surface(
+                                                                    color = BrandTeal.copy(alpha = 0.85f),
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        "Synced",
+                                                                        modifier = Modifier.padding(
+                                                                            horizontal = 5.dp,
+                                                                            vertical = 1.dp,
+                                                                        ),
+                                                                        color = Color.White,
+                                                                        fontSize = textMicro(),
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    )
                                                                 }
-                                                                PlaylistSyncBadge.PENDING -> {
-                                                                    Spacer(Modifier.width(8.dp))
-                                                                    Surface(
-                                                                        color = Color(0xFFFFA726).copy(alpha = 0.12f),
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                    ) {
-                                                                        Text(
-                                                                            "Pending",
-                                                                            modifier = Modifier.padding(
-                                                                                horizontal = 5.dp,
-                                                                                vertical = 1.dp,
-                                                                            ),
-                                                                            color = Color(0xFFFFA726),
-                                                                            fontSize = textMicro(),
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                        )
-                                                                    }
-                                                                }
-                                                                PlaylistSyncBadge.CONFLICT -> {
-                                                                    Spacer(Modifier.width(8.dp))
-                                                                    Surface(
-                                                                        color = DestructiveRed.copy(alpha = 0.12f),
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                    ) {
-                                                                        Text(
-                                                                            "Conflict",
-                                                                            modifier = Modifier.padding(
-                                                                                horizontal = 5.dp,
-                                                                                vertical = 1.dp,
-                                                                            ),
-                                                                            color = DestructiveRed,
-                                                                            fontSize = textMicro(),
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                        )
-                                                                    }
-                                                                }
-                                                                PlaylistSyncBadge.NONE -> Unit
                                                             }
-                                                            when (pl.downloadBadge) {
-                                                                PlaylistDownloadBadge.FULL -> {
-                                                                    Spacer(Modifier.width(8.dp))
-                                                                    Surface(
-                                                                        color = BrandPurple.copy(alpha = 0.12f),
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                    ) {
-                                                                        Text(
-                                                                            "Downloaded",
-                                                                            modifier = Modifier.padding(
-                                                                                horizontal = 5.dp,
-                                                                                vertical = 1.dp,
-                                                                            ),
-                                                                            color = BrandPurple,
-                                                                            fontSize = textMicro(),
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                        )
-                                                                    }
+                                                            PlaylistSyncBadge.PENDING -> {
+                                                                Surface(
+                                                                    color = Color(0xFFFFA726).copy(alpha = 0.9f),
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        "Pending",
+                                                                        modifier = Modifier.padding(
+                                                                            horizontal = 5.dp,
+                                                                            vertical = 1.dp,
+                                                                        ),
+                                                                        color = Color.Black,
+                                                                        fontSize = textMicro(),
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    )
                                                                 }
-                                                                PlaylistDownloadBadge.PARTIAL -> {
-                                                                    Spacer(Modifier.width(8.dp))
-                                                                    Surface(
-                                                                        color = BrandPurple.copy(alpha = 0.08f),
-                                                                        shape = RoundedCornerShape(4.dp),
-                                                                    ) {
-                                                                        Text(
-                                                                            "Partial",
-                                                                            modifier = Modifier.padding(
-                                                                                horizontal = 5.dp,
-                                                                                vertical = 1.dp,
-                                                                            ),
-                                                                            color = BrandPurple,
-                                                                            fontSize = textMicro(),
-                                                                            fontWeight = FontWeight.SemiBold,
-                                                                        )
-                                                                    }
-                                                                }
-                                                                PlaylistDownloadBadge.NONE -> Unit
                                                             }
+                                                            PlaylistSyncBadge.CONFLICT -> {
+                                                                Surface(
+                                                                    color = DestructiveRed.copy(alpha = 0.9f),
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        "Conflict",
+                                                                        modifier = Modifier.padding(
+                                                                            horizontal = 5.dp,
+                                                                            vertical = 1.dp,
+                                                                        ),
+                                                                        color = Color.White,
+                                                                        fontSize = textMicro(),
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    )
+                                                                }
+                                                            }
+                                                            PlaylistSyncBadge.NONE -> Unit
+                                                        }
+                                                        when (pl.downloadBadge) {
+                                                            PlaylistDownloadBadge.FULL -> {
+                                                                Surface(
+                                                                    color = BrandPurple.copy(alpha = 0.9f),
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        "Offline",
+                                                                        modifier = Modifier.padding(
+                                                                            horizontal = 5.dp,
+                                                                            vertical = 1.dp,
+                                                                        ),
+                                                                        color = Color.White,
+                                                                        fontSize = textMicro(),
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    )
+                                                                }
+                                                            }
+                                                            PlaylistDownloadBadge.PARTIAL -> {
+                                                                Surface(
+                                                                    color = BrandPurple.copy(alpha = 0.7f),
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        "Partial",
+                                                                        modifier = Modifier.padding(
+                                                                            horizontal = 5.dp,
+                                                                            vertical = 1.dp,
+                                                                        ),
+                                                                        color = Color.White,
+                                                                        fontSize = textMicro(),
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    )
+                                                                }
+                                                            }
+                                                            PlaylistDownloadBadge.NONE -> Unit
                                                         }
                                                     }
-                                                    Icon(
-                                                        Icons.Default.ChevronRight,
-                                                        null,
-                                                        tint = Color(0xFF444444),
-                                                        modifier = Modifier.size(18.dp),
+                                                }
+                                                Spacer(Modifier.height(spacingBelowArt()))
+                                                Column(
+                                                    Modifier.combinedClickable(
+                                                        onClick = { onPlaylistClick(pl.id) },
+                                                        onLongClick = { menuPlaylist = pl },
+                                                    ),
+                                                ) {
+                                                    Text(
+                                                        pl.name,
+                                                        color = Color.White,
+                                                        fontSize = textBodyM(),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        "${pl.trackCount} tracks",
+                                                        color = Muted,
+                                                        fontSize = textLabelM(),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
@@ -792,10 +797,6 @@ fun LibraryContent(
                                                 )
                                             }
                                         }
-                                        HorizontalDivider(
-                                            color = Surface,
-                                            modifier = Modifier.padding(horizontal = spacingL()),
-                                        )
                                     }
                                 }
                             }

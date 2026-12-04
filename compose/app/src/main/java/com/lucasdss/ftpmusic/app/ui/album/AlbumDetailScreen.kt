@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,9 +27,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +72,27 @@ import com.lucasdss.ftpmusic.app.ui.library.PlaylistView
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.library.rememberPreferredCoverArt
 
+/**
+ * Cover + sticky Play/Shuffle/⋮ precede meta and track rows when tracks exist.
+ * [albumDetailLazyHeaderCount] adds rating / public / soft-error / Desired slots.
+ */
+internal const val ALBUM_DETAIL_LAZY_HEADER_COUNT = 2
+
+internal fun albumDetailLazyHeaderCount(
+    hasTracks: Boolean,
+    showPublicRating: Boolean,
+    showSoftError: Boolean,
+    showDesired: Boolean,
+): Int {
+    // cover always; sticky only with tracks; rating always after sticky (or after cover).
+    var count = 1 + if (hasTracks) 1 else 0
+    count += 1 // star rating
+    if (showPublicRating) count += 1
+    if (showSoftError) count += 1
+    if (showDesired) count += 1
+    return count
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumDetailScreen(
@@ -95,13 +120,23 @@ fun AlbumDetailScreen(
     LaunchedEffect(albumId) { viewModel.loadAlbum(albumId) }
 
     val context = LocalContext.current
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.2f),
+    )
+    var stickyActionsHeightPx by remember { mutableIntStateOf(0) }
     val autoCenter = LocalListChromePrefs.current.autoCenterNowPlaying
     val trackIds = remember(state.tracks) { state.tracks.map { it.id } }
-    // hero + rating + publicRating + optional action row
-    val headerCount = if (state.tracks.isNotEmpty()) 4 else 3
-    val nowPlayingLazyIndex = remember(trackIds, currentTrackId, headerCount) {
-        resolveLazyIndex(headerCount = headerCount, trackIndex = indexOfTrackId(trackIds, currentTrackId))
+    val hasAlbumContent = state.album != null || state.tracks.isNotEmpty()
+    val showSoftError = state.error != null && hasAlbumContent
+    val showPublicRating = state.publicRating != null
+    val lazyHeaderCount = albumDetailLazyHeaderCount(
+        hasTracks = state.tracks.isNotEmpty(),
+        showPublicRating = showPublicRating,
+        showSoftError = showSoftError,
+        showDesired = state.showAddDesired,
+    )
+    val nowPlayingLazyIndex = remember(trackIds, currentTrackId, lazyHeaderCount) {
+        resolveLazyIndex(headerCount = lazyHeaderCount, trackIndex = indexOfTrackId(trackIds, currentTrackId))
     }
     ScrollToNowPlayingEffect(
         enabled = autoCenter && state.tracks.isNotEmpty() && !state.isLoading && state.error == null,
@@ -109,6 +144,7 @@ fun AlbumDetailScreen(
         targetLazyIndex = nowPlayingLazyIndex,
         scrollKey = currentTrackId,
         onlyIfNotVisible = true,
+        topInsetPx = stickyActionsHeightPx,
     )
     val fallbackService = remember { CoverArtFallbackService.getInstance(context) }
     val artUrl = rememberPreferredCoverArt(
@@ -120,15 +156,17 @@ fun AlbumDetailScreen(
     ) ?: state.album?.coverArt?.let { viewModel.buildCoverArtUrl(it) }
 
     if (state.isLoading) {
-        Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = BrandTeal)
+        Box(Modifier.fillMaxSize().background(Background)) {
+            DetailBackButton(onBack = onBack)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = BrandTeal)
+            }
         }
         return
     }
 
     // Soft failure: keep painted content. Hard empty + error: Retry (ADR-0173).
     // Desired CTA is for empty catalog without a hard load failure — do not hide Retry.
-    val hasAlbumContent = state.album != null || state.tracks.isNotEmpty()
     if (state.error != null && !hasAlbumContent) {
         Box(Modifier.fillMaxSize().background(Background)) {
             DetailBackButton(onBack = onBack)
@@ -153,9 +191,14 @@ fun AlbumDetailScreen(
     )
     ArtBackdrop(scheme = coverScheme) {
         LazyColumn(state = listState) {
-            // ═══ Hero section — full-width art with gradient overlay ═══
-            item {
-                Box(Modifier.fillMaxWidth().height(heroHeaderHeight())) {
+            // ═══ Hero — full-bleed square (Mix parity) ═══
+            item(key = "album_detail_cover", contentType = "album_cover") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .semantics { testTag = "album_cover_art" },
+                ) {
                     if (artUrl != null) {
                         AsyncImage(
                             model = artUrl,
@@ -173,13 +216,14 @@ fun AlbumDetailScreen(
                             )
                         }
                     }
-                    // Gradient overlay — scrim keeps title readable on light covers
+                    // Bottom band scrim — square stays visible; title readable.
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
-                                listOf(
-                                    coverScheme.bgTop.copy(alpha = 0.3f),
-                                    Background.copy(alpha = 0.98f),
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1.0f to Background.copy(alpha = 0.94f),
                                 ),
                             ),
                         ),
@@ -296,8 +340,36 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // Album user rating — just below hero art
-            item {
+            if (state.tracks.isNotEmpty()) {
+                stickyHeader(key = "album_detail_actions", contentType = "album_actions") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to coverScheme.bgTop,
+                                        0.55f to coverScheme.bgMid,
+                                        1.0f to coverScheme.bgMid,
+                                    ),
+                                ),
+                            )
+                            .onSizeChanged { stickyActionsHeightPx = it.height }
+                            .semantics { testTag = "album_detail_sticky_actions" },
+                    ) {
+                        DetailActionRow(
+                            playLabel = "Play",
+                            onPlay = { viewModel.playAll() },
+                            onShuffle = { viewModel.shuffle() },
+                            onMore = { showAlbumSheet = true },
+                        )
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    }
+                }
+            }
+
+            // Rating / Desired sit below sticky so Play stays pinned.
+            item(key = "album_detail_rating", contentType = "album_rating") {
                 val alb = state.album
                 val r = state.albumRating.takeIf { it > 0 } ?: (alb?.rating ?: 0)
                 InteractiveStarRating(
@@ -310,29 +382,30 @@ fun AlbumDetailScreen(
                 )
             }
 
-            // Public rating (MusicBrainz)
-            item {
-                state.publicRating?.let { pr ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = spacingXL(), vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "★ %.1f".format(pr),
-                            color = Color(0xFFFFC107),
-                            fontSize = textLabelM(),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        state.publicRatingVotes?.let { votes ->
-                            Spacer(Modifier.width(4.dp))
-                            Text("($votes votes · MusicBrainz)", color = Color(0xFF666666), fontSize = textLabelM())
+            if (showPublicRating) {
+                item(key = "album_detail_public_rating", contentType = "album_public_rating") {
+                    state.publicRating?.let { pr ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = spacingXL(), vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "★ %.1f".format(pr),
+                                color = Color(0xFFFFC107),
+                                fontSize = textLabelM(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            state.publicRatingVotes?.let { votes ->
+                                Spacer(Modifier.width(4.dp))
+                                Text("($votes votes · MusicBrainz)", color = Color(0xFF666666), fontSize = textLabelM())
+                            }
                         }
                     }
                 }
             }
 
-            if (state.error != null && hasAlbumContent) {
-                item {
+            if (showSoftError) {
+                item(key = "album_detail_soft_error", contentType = "album_soft_error") {
                     Text(
                         state.error ?: "",
                         color = Color(0xFFFF6B6B),
@@ -341,19 +414,8 @@ fun AlbumDetailScreen(
                     )
                 }
             }
-            // ═══ Action row: Play | Shuffle | ⋮ ═══
-            if (state.tracks.isNotEmpty()) {
-                item {
-                    DetailActionRow(
-                        playLabel = "Play",
-                        onPlay = { viewModel.playAll() },
-                        onShuffle = { viewModel.shuffle() },
-                        onMore = { showAlbumSheet = true },
-                    )
-                }
-            }
             if (state.showAddDesired) {
-                item {
+                item(key = "album_detail_desired", contentType = "album_desired") {
                     TextButton(
                         onClick = { viewModel.toggleDesired() },
                         modifier = Modifier.padding(horizontal = spacingL()),

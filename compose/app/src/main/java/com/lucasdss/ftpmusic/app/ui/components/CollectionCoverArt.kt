@@ -44,6 +44,8 @@ fun CollectionCoverArt(
     /** Pack-first for GENRE / MIX / PLAYLIST (ADR 0151 amendment). */
     skipDerived: Boolean = true,
     dominantGenre: String? = null,
+    /** Skip CoverArtImage fallback fetch while a parent list is flinging. */
+    allowFallbackFetch: Boolean = true,
 ) {
     val resolvedCover = rememberResolvedCollectionCover(
         name = name,
@@ -78,6 +80,7 @@ fun CollectionCoverArt(
                         contentDescription = contentDescription,
                         modifier = Modifier.fillMaxSize(),
                         decodeSize = decodeSize,
+                        allowFallbackFetch = allowFallbackFetch,
                     )
                 } else {
                     CollectionLettermark(

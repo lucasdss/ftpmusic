@@ -670,7 +670,11 @@ private fun TracksTab(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = spacingXL()),
             contentPadding = PaddingValues(vertical = spacingS()),
         ) {
-            itemsIndexed(state.tracks, key = { _, track -> track.id }) { index, track ->
+            itemsIndexed(
+                state.tracks,
+                key = { _, track -> track.id },
+                contentType = { _, _ -> "song" },
+            ) { index, track ->
                 val isActive = currentTrackId != null && track.id == currentTrackId && isPlaying
                 TrackRow(
                     track = track,
@@ -1008,6 +1012,7 @@ private fun TrackRow(
         onMore = onLongClick,
         onClick = onClick,
         onLongClick = onLongClick,
+        // Horizontal pad comes from the songs LazyColumn (spacingXL); vertical matches Mix/Album.
         modifier = Modifier.padding(vertical = spacingM()),
         leadingContent = when {
             isActive -> {

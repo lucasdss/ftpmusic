@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +61,7 @@ import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.TextRole
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -76,6 +79,15 @@ import com.lucasdss.ftpmusic.app.ui.components.indexOfTrackId
 import com.lucasdss.ftpmusic.app.ui.components.rememberCollectionCoverEditController
 import com.lucasdss.ftpmusic.app.ui.components.rememberResolvedCollectionCover
 import com.lucasdss.ftpmusic.app.ui.components.resolveLazyIndex
+
+/**
+ * Cover item + sticky Play/Shuffle/⋮ precede track rows.
+ * [playlistDetailLazyHeaderCount] adds the tools cluster when present.
+ */
+internal const val PLAYLIST_DETAIL_LAZY_HEADER_COUNT = 2
+
+internal fun playlistDetailLazyHeaderCount(showTools: Boolean): Int =
+    PLAYLIST_DETAIL_LAZY_HEADER_COUNT + if (showTools) 1 else 0
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -105,7 +117,6 @@ fun PlaylistDetailScreen(
 
     var menuTrackIndex by remember { mutableIntStateOf(-1) }
     var shareTrack by remember { mutableStateOf<Track?>(null) }
-    var showPlaylistMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showRemoveLocalConfirm by remember { mutableStateOf(false) }
@@ -153,11 +164,13 @@ fun PlaylistDetailScreen(
     val autoCenter = LocalListChromePrefs.current.autoCenterNowPlaying
     // Auto-center against display order (sorted/filtered), not Room source order.
     val displayTrackIds = remember(displayTracks) { displayTracks.map { it.second.id } }
-    // cover + optional actions + divider before track rows
-    val headerCount = if (state.tracks.isNotEmpty()) 3 else 2
-    val nowPlayingLazyIndex = remember(displayTrackIds, currentTrackId, headerCount) {
+    val showTools = PlaylistDetailChrome.showOverflowMenu(state.tracks.size) ||
+        PlaylistDetailChrome.showPlayShuffle(state.tracks.size)
+    var stickyActionsHeightPx by remember { mutableIntStateOf(0) }
+    val lazyHeaderCount = playlistDetailLazyHeaderCount(showTools)
+    val nowPlayingLazyIndex = remember(displayTrackIds, currentTrackId, lazyHeaderCount) {
         resolveLazyIndex(
-            headerCount = headerCount,
+            headerCount = lazyHeaderCount,
             trackIndex = indexOfTrackId(displayTrackIds, currentTrackId),
         )
     }
@@ -167,6 +180,7 @@ fun PlaylistDetailScreen(
         targetLazyIndex = nowPlayingLazyIndex,
         scrollKey = currentTrackId,
         onlyIfNotVisible = true,
+        topInsetPx = stickyActionsHeightPx,
     )
 
     val derivedCoverIds = remember(state.tracks) {
@@ -180,121 +194,30 @@ fun PlaylistDetailScreen(
         serverCoverArtId = state.playlist?.coverArt,
         primaryArtist = state.tracks.firstOrNull()?.artist,
         primaryAlbum = state.tracks.firstOrNull()?.album,
-        decodeSizePx = 160,
+        decodeSizePx = 200,
         subject = CollectionCoverSubject.PLAYLIST,
         scope = "playlist|$playlistId",
     )
     val serverScope = com.lucasdss.ftpmusic.app.di.ServerConfigState.value.url.ifBlank { "default" }
     val coverScheme = rememberCoverScheme(cover = resolvedCover, serverScope = serverScope)
+    val heroDecode = LocalConfiguration.current.screenWidthDp.dp
+    val playlistName = state.playlist?.name ?: "Playlist"
 
     ArtBackdrop(scheme = coverScheme) {
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column(
-                        Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClick = { showPlaylistMenu = true },
-                        ),
-                    ) {
-                        Text(
-                            state.playlist?.name ?: "Playlist",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = textHeadingM(),
-                            fontWeight = FontWeight.Bold,
-                            color = coverScheme.onBg,
-                        )
-                        if (state.playlist != null) {
-                            Text(
-                                PlaylistDetailChrome.detailSubtitle(
-                                    trackCount = state.playlist?.trackCount ?: state.tracks.size,
-                                    isPublic = state.playlist?.isPublic == true,
-                                ),
-                                fontSize = textLabelM(),
-                                color = coverScheme.onBgSecondary,
-                            )
-                        }
-                        // Playlist action menu
-                        DropdownMenu(expanded = showPlaylistMenu, onDismissRequest = { showPlaylistMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Rename") },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    showRenameDialog =
-                                        true
-                                },
-                                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                            )
-                            if (state.canEditVisibility) {
-                                val isPublic = state.playlist?.isPublic == true
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (isPublic) {
-                                                stringResource(R.string.playlist_make_private)
-                                            } else {
-                                                stringResource(R.string.playlist_make_public)
-                                            },
-                                        )
-                                    },
-                                    onClick = {
-                                        showPlaylistMenu = false
-                                        viewModel.setPlaylistVisibility(!isPublic)
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (isPublic) Icons.Default.Lock else Icons.Default.Public,
-                                            null,
-                                        )
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Copy") },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    viewModel.copyPlaylist()
-                                },
-                                leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sync from server") },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    viewModel.syncFromServer()
-                                },
-                                leadingIcon = { Icon(Icons.Default.Sync, null) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete") },
-                                onClick = {
-                                    showPlaylistMenu = false
-                                    showDeleteConfirm =
-                                        true
-                                },
-                                leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFE84040)) },
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    DetailBackButton(onBack = onBack, inset = false)
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
             if (state.isLoading && state.playlist == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandTeal)
+                Box(Modifier.fillMaxSize()) {
+                    DetailBackButton(onBack = onBack)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = BrandTeal)
+                    }
                 }
             } else if (state.error != null && state.playlist == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxSize()) {
+                    DetailBackButton(onBack = onBack)
+                    Column(
+                        Modifier.align(Alignment.Center).padding(horizontal = spacing2XL()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text("Error: ${state.error}", color = Color(0xFF888888))
                         Spacer(Modifier.height(spacingS()))
                         TextButton(onClick = { viewModel.loadPlaylist(playlistId) }) {
@@ -305,13 +228,16 @@ fun PlaylistDetailScreen(
             } else {
                 // Sync conflicts: AppHeader IssueStatusIcon + sheet (ADR-0120).
                 LazyColumn(state = listState) {
-                    // Cover art header — always present (fixed / derived / lettermark).
-                    item {
+                    // Full-bleed square. Title on art; Play/Shuffle/⋮ stick below.
+                    item(key = "playlist_detail_cover", contentType = "playlist_cover") {
                         val pl = state.playlist
                         val derived = state.tracks.mapNotNull { it.coverArt }.distinct().take(4)
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = spacingL()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .background(Color(0xFF1E1E3E))
+                                .semantics { testTag = "playlist_cover_art" },
                         ) {
                             CollectionCoverArt(
                                 name = pl?.name ?: "Playlist",
@@ -321,28 +247,72 @@ fun PlaylistDetailScreen(
                                 serverCoverArtId = pl?.coverArt,
                                 primaryArtist = state.tracks.firstOrNull()?.artist,
                                 primaryAlbum = state.tracks.firstOrNull()?.album,
-                                decodeSize = 160.dp,
+                                decodeSize = heroDecode,
                                 lettermarkLarge = true,
+                                lettermarkFontSize = asp(64f, TextRole.Heading),
                                 subject = CollectionCoverSubject.PLAYLIST,
                                 contentDescription = "Playlist cover. Long-press to edit.",
                                 modifier = Modifier
-                                    .size(adp(160f))
-                                    .clip(RoundedCornerShape(cornerS()))
+                                    .fillMaxSize()
                                     .combinedClickable(
                                         onClick = { coverEdit.openSheet() },
                                         onLongClick = { coverEdit.openSheet() },
-                                    )
-                                    .semantics { testTag = "playlist_cover_art" },
+                                    ),
                             )
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Transparent,
+                                            0.62f to Color.Transparent,
+                                            1.0f to Background.copy(alpha = 0.94f),
+                                        ),
+                                    ),
+                                ),
+                            )
+                            DetailBackButton(onBack = onBack)
+                            Column(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = spacingXL(), vertical = spacingL()),
+                            ) {
+                                Text(
+                                    playlistName,
+                                    color = Color.White,
+                                    fontSize = textDisplay(),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    PlaylistDetailChrome.detailSubtitle(
+                                        trackCount = pl?.trackCount ?: state.tracks.size,
+                                        isPublic = pl?.isPublic == true,
+                                    ),
+                                    color = coverScheme.onBgSecondary,
+                                    fontSize = textLabelM(),
+                                    modifier = Modifier.padding(top = spacingXS()),
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(spacingS()))
                     }
 
-                    // Action buttons — overflow always available (empty playlists can sync/rename).
-                    if (PlaylistDetailChrome.showOverflowMenu(state.tracks.size) ||
-                        PlaylistDetailChrome.showPlayShuffle(state.tracks.size)
-                    ) {
-                        item {
+                    stickyHeader(key = "playlist_detail_actions", contentType = "playlist_actions") {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to coverScheme.bgTop,
+                                            0.55f to coverScheme.bgMid,
+                                            1.0f to coverScheme.bgMid,
+                                        ),
+                                    ),
+                                )
+                                .onSizeChanged { stickyActionsHeightPx = it.height }
+                                .semantics { testTag = "playlist_detail_sticky_actions" },
+                        ) {
                             DetailActionRow(
                                 playLabel = "Play",
                                 onPlay = { viewModel.playAll() },
@@ -350,6 +320,12 @@ fun PlaylistDetailScreen(
                                 onMore = { showPlaylistSheet = true },
                                 enabled = PlaylistDetailChrome.showPlayShuffle(state.tracks.size),
                             )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        }
+                    }
+
+                    if (showTools) {
+                        item(key = "playlist_detail_tools", contentType = "playlist_tools") {
                             Spacer(Modifier.height(spacingS()))
                             // "+ Add Songs" — YouTube Music-style entry into the picker
                             Box(
@@ -474,9 +450,6 @@ fun PlaylistDetailScreen(
                         }
                     }
 
-                    // Divider
-                    item { HorizontalDivider() }
-
                     // Track list
                     if (state.tracks.isEmpty() && state.pendingEntries.isEmpty() && !state.isLoading) {
                         item {
@@ -571,7 +544,7 @@ fun PlaylistDetailScreen(
                             },
                             // No long-click in edit mode — avoids fighting the drag handle.
                             onLongClick = if (editMode) null else ({ menuTrackIndex = index }),
-                            modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingS()),
+                            modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingM()),
                             leadingContent = when {
                                 editMode -> {
                                     {
@@ -789,8 +762,6 @@ fun PlaylistDetailScreen(
                     item { Spacer(Modifier.height(adp(80f))) }
                 }
             }
-        }
-    }
     } // ArtBackdrop
 
     shareTrack?.let { track ->
