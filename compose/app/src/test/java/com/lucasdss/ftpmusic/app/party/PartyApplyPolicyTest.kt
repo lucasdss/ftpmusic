@@ -47,6 +47,46 @@ class PartyApplyPolicyTest {
     }
 
     @Test
+    fun heartbeatSamplePlayer_prefersLocalExoWhenNotCasting() {
+        assertEquals(
+            "exo",
+            PartyApplyPolicy.heartbeatSamplePlayer(
+                isCasting = false,
+                primaryPlayer = "stale-primary",
+                localExoPlayer = "exo",
+            ),
+        )
+        assertEquals(
+            "primary-fallback",
+            PartyApplyPolicy.heartbeatSamplePlayer(
+                isCasting = false,
+                primaryPlayer = "primary-fallback",
+                localExoPlayer = null,
+            ),
+        )
+    }
+
+    @Test
+    fun heartbeatSamplePlayer_usesPrimaryWhileCasting() {
+        assertEquals(
+            "cast",
+            PartyApplyPolicy.heartbeatSamplePlayer(
+                isCasting = true,
+                primaryPlayer = "cast",
+                localExoPlayer = "exo",
+            ),
+        )
+        assertEquals(
+            null,
+            PartyApplyPolicy.heartbeatSamplePlayer(
+                isCasting = true,
+                primaryPlayer = null,
+                localExoPlayer = "exo",
+            ),
+        )
+    }
+
+    @Test
     fun heartbeatInterval_playingCadenceAfterSeekLands() {
         assertEquals(
             PartyApplyPolicy.HEARTBEAT_PLAYING_MS,
@@ -179,6 +219,17 @@ class PartyApplyPolicyTest {
                 intentPositionMs = 5_000L,
             ),
         )
+        assertFalse(
+            PartyApplyPolicy.shouldApplyTransportAfterSkip(
+                localIndex = 2,
+                intentStartIndex = 2,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 45_000L,
+                intentPositionMs = 0L,
+                considerPosition = false,
+            ),
+        )
     }
 
     @Test
@@ -195,6 +246,62 @@ class PartyApplyPolicyTest {
                 intentPlaying = true,
                 localPositionMs = 90_000L,
                 intentPositionMs = 12_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun queueEchoWithDualAlreadyMatching_doesNotRewindFromStaleSessionPos() {
+        // Host-immediate queue CAS: Dual already matches, SSE echo still carries
+        // near-zero session position while the speaker is mid-track.
+        assertFalse(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = false,
+                sameTransportEntry = true,
+                skipQueueRebuild = true,
+                localIndex = 16,
+                intentStartIndex = 16,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 401_603L,
+                intentPositionMs = 230L,
+            ),
+        )
+    }
+
+    @Test
+    fun queueEchoWithDualAlreadyMatching_stillAppliesPause() {
+        assertTrue(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = false,
+                sameTransportEntry = true,
+                skipQueueRebuild = true,
+                localIndex = 2,
+                intentStartIndex = 2,
+                localPlaying = true,
+                intentPlaying = false,
+                localPositionMs = 90_000L,
+                intentPositionMs = 230L,
+            ),
+        )
+    }
+
+    @Test
+    fun skipRebuild_withRealTransportSeek_stillApplies() {
+        assertTrue(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = true,
+                sameTransportEntry = true,
+                skipQueueRebuild = true,
+                localIndex = 2,
+                intentStartIndex = 2,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 40_000L,
+                intentPositionMs = 120_000L,
             ),
         )
     }

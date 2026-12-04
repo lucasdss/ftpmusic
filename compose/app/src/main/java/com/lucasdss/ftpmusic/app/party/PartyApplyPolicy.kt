@@ -44,6 +44,18 @@ object PartyApplyPolicy {
     }
 
     /**
+     * Local shared-speaker heartbeats must sample the service-owned ExoPlayer.
+     * [PlayerHolder.player] can point at a stale/cast seat while local audio
+     * still advances on exo — falling back to mirrored session position then
+     * freezes the authoritative playhead and later queue applies rewind.
+     */
+    fun <P> heartbeatSamplePlayer(
+        isCasting: Boolean,
+        primaryPlayer: P?,
+        localExoPlayer: P?,
+    ): P? = if (isCasting) primaryPlayer else (localExoPlayer ?: primaryPlayer)
+
+    /**
      * Skip Dual rebuild when SSE echoes a queue Dual already mirrors.
      *
      * Entry-order changes must **never** skip: duplicate trackIds can keep the
@@ -65,6 +77,10 @@ object PartyApplyPolicy {
     /**
      * When queue rebuild was skipped because Dual already matches, only nudge
      * transport if play/pause or position diverges beyond [seekThresholdMs].
+     *
+     * [considerPosition] is false for queue-only echoes: host-immediate CAS can
+     * leave Dual already matching while session.positionMs is still stale near
+     * zero — treating that gap as a seek rewinds the live speaker.
      */
     fun shouldApplyTransportAfterSkip(
         localIndex: Int,
@@ -74,9 +90,11 @@ object PartyApplyPolicy {
         localPositionMs: Long?,
         intentPositionMs: Long,
         seekThresholdMs: Long = 2_000L,
+        considerPosition: Boolean = true,
     ): Boolean {
         if (localIndex != intentStartIndex) return true
         if (localPlaying != null && localPlaying != intentPlaying) return true
+        if (!considerPosition) return false
         if (localPositionMs == null) return true
         return kotlin.math.abs(localPositionMs - intentPositionMs) > seekThresholdMs
     }
@@ -106,6 +124,8 @@ object PartyApplyPolicy {
                 intentPlaying = intentPlaying,
                 localPositionMs = localPositionMs,
                 intentPositionMs = intentPositionMs,
+                // Queue echo with Dual already matching: ignore stale playhead.
+                considerPosition = transportChanged,
             )
         }
         if (queueChanged && sameTransportEntry && !transportChanged) {

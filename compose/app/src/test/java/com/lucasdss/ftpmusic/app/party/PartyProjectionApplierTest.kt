@@ -1,8 +1,10 @@
 package com.lucasdss.ftpmusic.app.party
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PartyProjectionApplierTest {
@@ -69,5 +71,54 @@ class PartyProjectionApplierTest {
         )
 
         assertSame(current, next)
+    }
+
+    @Test
+    fun projectionThenQueueEcho_keepsFreshPlayheadAndSkipsRewindApply() {
+        // Stale welcome/delta left position near zero; heartbeat projection
+        // refreshes lastSession before a queue-only echo arrives.
+        val stale = session(positionMs = 230L)
+        val projected = PartyProjectionApplier.apply(
+            session = stale,
+            projection = PartyProjectionEvent(
+                positionMs = 401_603L,
+                state = "playing",
+                trackId = "t1",
+                entryId = "e1",
+                updatedAt = "2026-12-04T20:20:24Z",
+            ),
+        )
+        checkNotNull(projected)
+        assertEquals(401_603L, projected.transport.positionMs)
+
+        val queueEcho = projected.copy(
+            revision = projected.revision + 1,
+            queue = projected.queue + PartyQueueEntry("e3", "t3"),
+        )
+        assertTrue(PartyQueueApplier.queueChanged(projected, queueEcho))
+        assertFalse(PartyQueueApplier.transportChanged(projected, queueEcho))
+
+        // Dual already mirrors the echoed track list after host-immediate apply.
+        assertFalse(
+            PartyApplyPolicy.shouldApplyTransport(
+                queueChanged = true,
+                transportChanged = false,
+                sameTransportEntry = true,
+                skipQueueRebuild = true,
+                localIndex = 0,
+                intentStartIndex = 0,
+                localPlaying = true,
+                intentPlaying = true,
+                localPositionMs = 401_800L,
+                intentPositionMs = queueEcho.transport.positionMs,
+            ),
+        )
+        assertFalse(
+            PartyApplyPolicy.shouldSeekPlayer(
+                pureSeek = false,
+                playerPositionMs = 401_800L,
+                sessionPositionMs = queueEcho.transport.positionMs,
+            ),
+        )
     }
 }

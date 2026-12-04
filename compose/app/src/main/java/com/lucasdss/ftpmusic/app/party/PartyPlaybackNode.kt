@@ -444,11 +444,11 @@ class PartyPlaybackNode @Inject constructor(
             if (!scope.isActive || this.sessionId != sessionId) break
             try {
                 val snap = withContext(Dispatchers.Main) {
-                    val p = if (PlayerHolder.isCasting) {
-                        PlayerHolder.player
-                    } else {
-                        PlayerHolder.exoPlayer ?: PlayerHolder.player
-                    }
+                    val p = PartyApplyPolicy.heartbeatSamplePlayer(
+                        isCasting = PlayerHolder.isCasting,
+                        primaryPlayer = PlayerHolder.player,
+                        localExoPlayer = PlayerHolder.exoPlayer,
+                    )
                     val sid = lastSession
                     val dualIds = playbackManager.currentQueueMediaIdList()
                     val idx = playbackManager.currentQueueIndex()
