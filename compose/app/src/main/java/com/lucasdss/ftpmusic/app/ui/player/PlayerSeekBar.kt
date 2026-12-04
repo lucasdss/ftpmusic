@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -105,6 +106,7 @@ fun PlayerSeekBar(
             fillBrush = Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
             trackColor = Color.White.copy(alpha = 0.15f),
             fillColor = null,
+            hapticsEnabled = hapticsEnabled,
         )
         PlayerSeekStyle.CapsuleThin -> LinearSeekTrack(
             position = position,
@@ -116,6 +118,7 @@ fun PlayerSeekBar(
             fillBrush = Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
             trackColor = Color.White.copy(alpha = 0.18f),
             fillColor = null,
+            hapticsEnabled = hapticsEnabled,
         )
         PlayerSeekStyle.AppleCapsule -> LinearSeekTrack(
             position = position,
@@ -128,6 +131,7 @@ fun PlayerSeekBar(
             trackColor = Color.White.copy(alpha = 0.22f),
             fillColor = accent.copy(alpha = 0.95f).takeIf { accent != BrandTeal }
                 ?: Color.White.copy(alpha = 0.85f),
+            hapticsEnabled = hapticsEnabled,
         )
     }
 }
@@ -211,7 +215,9 @@ private fun LinearSeekTrack(
     fillBrush: Brush?,
     trackColor: Color,
     fillColor: Color?,
+    hapticsEnabled: Boolean = true,
 ) {
+    val view = LocalView.current
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val rawFraction = if (isDragging) {
@@ -253,7 +259,7 @@ private fun LinearSeekTrack(
                         }
                     }
                 }
-                .pointerInput(duration) {
+                .pointerInput(duration, hapticsEnabled) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             if (duration > 0) {
@@ -268,8 +274,13 @@ private fun LinearSeekTrack(
                         onDragCancel = { isDragging = false },
                         onHorizontalDrag = { _, dragAmount ->
                             if (duration > 0 && isDragging) {
-                                val delta = dragAmount / size.width
-                                dragFraction = (dragFraction + delta).coerceIn(0f, 1f)
+                                val next = (dragFraction + dragAmount / size.width).coerceIn(0f, 1f)
+                                PlayerHaptics.fire(
+                                    view,
+                                    hapticsEnabled,
+                                    PlayerHapticsPolicy.dragKind(dragFraction, next, duration),
+                                )
+                                dragFraction = next
                             }
                         },
                     )

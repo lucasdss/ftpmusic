@@ -1,7 +1,7 @@
 # ADR 0173 — App-wide UI/UX consistency pass
 
 Date: 2026-11-30
-Status: Accepted
+Status: Accepted (haptics bullet superseded by ADR-0184)
 Related: ADR-0069, ADR-0141, ADR-0143, ADR-0114, ADR-0107,
 specs/ui-ux-consistency-spec.md
 

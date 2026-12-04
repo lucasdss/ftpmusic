@@ -1,5 +1,8 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,14 +12,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
@@ -46,6 +58,21 @@ fun AppearanceSettingsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var systemTouch by remember {
+        mutableStateOf(SystemTouchFeedback.read(context.contentResolver))
+    }
+    var showSystemHapticsDialog by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemTouch = SystemTouchFeedback.read(context.contentResolver)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     SettingsPageScaffold(title = stringResource(R.string.settings_page_appearance), onBack = onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SectionLabel("List chrome")
@@ -222,10 +249,24 @@ fun AppearanceSettingsScreen(
                 )
                 SectionDivider()
                 SectionToggleRow(
-                    label = "Player haptics",
-                    subtitle = "Subtle vibration when scrubbing and on play/pause",
+                    label = stringResource(R.string.settings_player_haptics),
+                    subtitle = if (
+                        SystemTouchFeedback.systemOffWhileEnabled(
+                            state.playerHapticsEnabled,
+                            systemTouch,
+                        )
+                    ) {
+                        stringResource(R.string.settings_player_haptics_sub_system_off)
+                    } else {
+                        stringResource(R.string.settings_player_haptics_sub)
+                    },
                     checked = state.playerHapticsEnabled,
-                    onToggle = { viewModel.setPlayerHapticsEnabled(it) },
+                    onToggle = { enabled ->
+                        viewModel.setPlayerHapticsEnabled(enabled)
+                        if (SystemTouchFeedback.shouldExplainOnEnable(enabled, systemTouch)) {
+                            showSystemHapticsDialog = true
+                        }
+                    },
                 )
             }
 
@@ -268,6 +309,34 @@ fun AppearanceSettingsScreen(
                 }
             }
         }
+    }
+    if (showSystemHapticsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSystemHapticsDialog = false },
+            title = { Text(stringResource(R.string.settings_player_haptics_system_title)) },
+            text = { Text(stringResource(R.string.settings_player_haptics_system_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSystemHapticsDialog = false
+                        val intent = Intent(Settings.ACTION_SOUND_SETTINGS)
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            // Sound settings is the public screen. Some devices have no match.
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_player_haptics_system_open"),
+                ) {
+                    Text(stringResource(R.string.settings_player_haptics_system_open))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSystemHapticsDialog = false }) {
+                    Text(stringResource(R.string.settings_player_haptics_system_dismiss))
+                }
+            },
+        )
     }
 }
 

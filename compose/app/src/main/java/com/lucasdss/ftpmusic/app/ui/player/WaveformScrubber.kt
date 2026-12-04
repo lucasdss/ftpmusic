@@ -34,11 +34,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -69,8 +68,7 @@ fun WaveformScrubber(
     val gap = 1.5f.dp
     val step = barWidth + gap
     val reduceMotion = LocalReduceMotion.current
-    val haptics = LocalHapticFeedback.current
-    val hasVibrator = true
+    val view = LocalView.current
 
     var scrubbing by remember { mutableStateOf(false) }
     var previewFraction by remember { mutableFloatStateOf(fraction) }
@@ -151,7 +149,7 @@ fun WaveformScrubber(
                                 true
                             }
                         }
-                        .pointerInput(displayBars, duration, hapticsEnabled, reduceMotion) {
+                        .pointerInput(displayBars, duration, hapticsEnabled) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 scrubbing = true
@@ -161,7 +159,7 @@ fun WaveformScrubber(
                                     stepPx,
                                     displayCount,
                                 )
-                                var prevFrac = previewFraction
+                                var prevFrac = frac
                                 previewFraction = frac
                                 var verticalPull = 0f
                                 var horizontalAccum = 0f
@@ -185,34 +183,15 @@ fun WaveformScrubber(
                                             trackWidthPx = trackWidthPx,
                                             verticalPullPx = verticalPull,
                                         )
-                                        val minuteKind = PlayerHapticsPolicy.minuteCrossingKind(
-                                            prevFrac,
-                                            frac,
-                                            duration,
+                                        PlayerHaptics.fire(
+                                            view,
+                                            hapticsEnabled,
+                                            PlayerHapticsPolicy.dragKind(prevFrac, frac, duration),
                                         )
-                                        if (PlayerHapticsPolicy.shouldFire(
-                                                hapticsEnabled,
-                                                reduceMotion,
-                                                hasVibrator,
-                                                minuteKind,
-                                            )
-                                        ) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
                                         prevFrac = frac
                                         previewFraction = frac
                                     }
                                     if (!yielded) {
-                                        val boundary = PlayerHapticsPolicy.boundaryKind(frac)
-                                        if (PlayerHapticsPolicy.shouldFire(
-                                                hapticsEnabled,
-                                                reduceMotion,
-                                                hasVibrator,
-                                                boundary,
-                                            )
-                                        ) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
                                         onSeek(frac.coerceIn(0f, 1f))
                                     }
                                 } finally {

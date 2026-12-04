@@ -598,6 +598,40 @@ class SettingsViewModelTest {
         assertFalse(vm.state.value.hideNavLabels)
     }
 
+    @Test
+    fun `player haptics default to enabled`() {
+        assertTrue(viewModel.state.value.playerHapticsEnabled)
+    }
+
+    @Test
+    fun `setPlayerHapticsEnabled false persists to storage`() {
+        viewModel.setPlayerHapticsEnabled(false)
+        assertFalse(viewModel.state.value.playerHapticsEnabled)
+        verify { storage.put(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED, "false") }
+    }
+
+    @Test
+    fun `setPlayerHapticsEnabled true persists to storage`() {
+        viewModel.setPlayerHapticsEnabled(false)
+        viewModel.setPlayerHapticsEnabled(true)
+        assertTrue(viewModel.state.value.playerHapticsEnabled)
+        verify { storage.put(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED, "true") }
+    }
+
+    @Test
+    fun `stored player haptics pref is restored on init`() {
+        every { storage.get(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED) } returns "false"
+        val vm = createViewModel()
+        assertFalse(vm.state.value.playerHapticsEnabled)
+    }
+
+    @Test
+    fun `invalid player haptics pref defaults to true on init`() {
+        every { storage.get(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED) } returns "yes"
+        val vm = createViewModel()
+        assertTrue(vm.state.value.playerHapticsEnabled)
+    }
+
     // ── ADR-0104: List chrome prefs ─────────────────────────────────────
 
     @Test

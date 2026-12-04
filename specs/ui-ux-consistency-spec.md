@@ -31,7 +31,7 @@ Home Daily Mixes trailing Refresh icon remains **regenerate all mixes**.
 
 ### Haptics
 
-Player scrub/transport only. Gate: Appearance + reduce-motion. No list/nav.
+Player scrub and transport only (play, pause, skip, committed album-art swipe). Gate: Appearance. System Touch feedback stays the platform mute. No list/nav. Reduce-motion does not silence haptics (ADR-0184).
 
 ### Lexicon
 

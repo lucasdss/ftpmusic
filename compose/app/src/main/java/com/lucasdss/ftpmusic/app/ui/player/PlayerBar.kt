@@ -62,10 +62,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -634,11 +633,10 @@ private fun PlayerMiniBar(
                 }
                 Spacer(Modifier.width(spacingS()))
                 // Controls — Play/Pause (+ buffering) + Skip Next
-                val miniHaptics = LocalHapticFeedback.current
-                val miniReduceMotion = LocalReduceMotion.current
+                val miniView = LocalView.current
                 Box(
                     Modifier.size(adp(48f)).background(Color.White.copy(alpha = 0.08f), CircleShape).clickable {
-                        firePlayPauseHaptic(miniHaptics, playerHapticsEnabled, miniReduceMotion)
+                        PlayerHaptics.fire(miniView, playerHapticsEnabled, PlayerHapticsPolicy.playPauseKind())
                         onPlayPause()
                     },
                     contentAlignment = Alignment.Center,
@@ -664,6 +662,7 @@ private fun PlayerMiniBar(
                 Spacer(Modifier.width(spacingXS()))
                 Box(
                     Modifier.size(adp(48f)).background(Color.White.copy(alpha = 0.08f), CircleShape).clickable {
+                        PlayerHaptics.fire(miniView, playerHapticsEnabled, PlayerHapticsPolicy.playPauseKind())
                         onSkipNext()
                     },
                     contentAlignment = Alignment.Center,
@@ -1070,8 +1069,7 @@ private fun ColumnScope.PlayerMainBody(
     onShowLyrics: () -> Unit,
     onDismissPlaybackError: () -> Unit = {},
 ) {
-    val transportHaptics = LocalHapticFeedback.current
-    val transportReduceMotion = LocalReduceMotion.current
+    val transportView = LocalView.current
     with(state) {
         Column(Modifier.weight(1f).padding(bottom = spacing3XL())) {
             // Playback errors: AppHeader IssueStatusIcon + sheet (ADR-0120).
@@ -1094,8 +1092,22 @@ private fun ColumnScope.PlayerMainBody(
                     prevCoverArtUrl = prevArt,
                     isCasting = isCasting,
                     canSwipe = queueSize > 1,
-                    onNext = onSkipNext,
-                    onPrev = onSkipPrev,
+                    onNext = {
+                        PlayerHaptics.fire(
+                            transportView,
+                            playerHapticsEnabled,
+                            PlayerHapticsPolicy.playPauseKind(),
+                        )
+                        onSkipNext()
+                    },
+                    onPrev = {
+                        PlayerHaptics.fire(
+                            transportView,
+                            playerHapticsEnabled,
+                            PlayerHapticsPolicy.playPauseKind(),
+                        )
+                        onSkipPrev()
+                    },
                     artSize = artSizeDp,
                     modifier = Modifier.fillMaxWidth().padding(bottom = spacingL()),
                 )
@@ -1247,7 +1259,14 @@ private fun ColumnScope.PlayerMainBody(
                         modifier = Modifier.size(iconSmall()),
                     )
                 }
-                IconButton(onClick = onSkipPrev) {
+                IconButton(onClick = {
+                    PlayerHaptics.fire(
+                        transportView,
+                        playerHapticsEnabled,
+                        PlayerHapticsPolicy.playPauseKind(),
+                    )
+                    onSkipPrev()
+                }) {
                     Icon(
                         Icons.Default.SkipPrevious,
                         stringResource(R.string.player_previous),
@@ -1266,10 +1285,10 @@ private fun ColumnScope.PlayerMainBody(
                             ),
                         )
                         .clickable {
-                            firePlayPauseHaptic(
-                                transportHaptics,
+                            PlayerHaptics.fire(
+                                transportView,
                                 playerHapticsEnabled,
-                                transportReduceMotion,
+                                PlayerHapticsPolicy.playPauseKind(),
                             )
                             onPlayPause()
                         }
@@ -1295,7 +1314,14 @@ private fun ColumnScope.PlayerMainBody(
                         )
                     }
                 }
-                IconButton(onClick = onSkipNext) {
+                IconButton(onClick = {
+                    PlayerHaptics.fire(
+                        transportView,
+                        playerHapticsEnabled,
+                        PlayerHapticsPolicy.playPauseKind(),
+                    )
+                    onSkipNext()
+                }) {
                     Icon(
                         Icons.Default.SkipNext,
                         stringResource(R.string.player_next),
@@ -2897,7 +2923,7 @@ data class PlayerBarState(
     val waveformBars: List<Float> = emptyList(),
     /** NP playback error strip (ADR-0094). */
     val playbackError: String? = null,
-    /** Appearance: scrub/transport haptics (View LocalHapticFeedback). Default ON. */
+    /** Appearance: scrub and transport haptics. Default ON. */
     val playerHapticsEnabled: Boolean = true,
 )
 
@@ -2961,23 +2987,6 @@ internal fun lastLyricIndexBefore(lines: List<LyricLine>, positionMs: Long): Int
         }
     }
     return result
-}
-
-private fun firePlayPauseHaptic(
-    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    appearanceEnabled: Boolean,
-    reduceMotion: Boolean,
-) {
-    if (!PlayerHapticsPolicy.shouldFire(
-            appearanceEnabled,
-            reduceMotion,
-            hasVibrator = true,
-            PlayerHapticsPolicy.playPauseKind(),
-        )
-    ) {
-        return
-    }
-    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
 }
 
 /** Colors extracted from album cover art for gradient backgrounds. */

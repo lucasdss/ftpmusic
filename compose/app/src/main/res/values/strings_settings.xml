@@ -74,6 +74,13 @@
     <string name="settings_summary_cellular_local">Local only on cellular</string>
     <string name="settings_summary_typography">%1$s · fonts, icons, and cover art</string>
     <string name="settings_summary_appearance">Lists, covers, haptics</string>
+    <string name="settings_player_haptics">Player haptics</string>
+    <string name="settings_player_haptics_sub">Scrub ticks, and a short confirmation on play, pause, and skip.</string>
+    <string name="settings_player_haptics_sub_system_off">System Touch feedback is off, so this currently has no effect.</string>
+    <string name="settings_player_haptics_system_title">Touch feedback is off</string>
+    <string name="settings_player_haptics_system_body">Player haptics follow the system Touch feedback switch. Turn it on in sound settings, then play, skip, and scrub will respond.</string>
+    <string name="settings_player_haptics_system_open">Sound settings</string>
+    <string name="settings_player_haptics_system_dismiss">OK</string>
     <string name="settings_summary_notifications">Playback &amp; system permission</string>
     <string name="settings_summary_home_sections">%1$d sections shown</string>
     <string name="settings_summary_custom_mixes">Manage mixes on Home</string>

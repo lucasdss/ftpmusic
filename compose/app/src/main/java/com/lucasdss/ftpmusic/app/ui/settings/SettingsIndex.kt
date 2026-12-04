@@ -249,6 +249,8 @@ object SettingsIndex {
                 "anime",
                 "haptics",
                 "vibration",
+                "scrub",
+                "touch feedback",
             ),
             testTag = "settings_nav_appearance",
             keywordAnchors = mapOf(
