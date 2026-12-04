@@ -38,6 +38,9 @@ func main() {
 	hub := sse.NewHub()
 	validator := auth.NewValidator(gw, cfg.AuthCacheTTL)
 	svc := party.NewService(store, hub, gw, validator, cfg.IdleTTL, cfg.NodeLeaseTTL, cfg.PublicBaseURL, cfg.SearchRatePerM)
+	svc.MaxDuration = cfg.MaxDuration
+	svc.MaxGuests = cfg.MaxGuests
+	svc.MaxPartyGuests = cfg.MaxPartyGuests
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

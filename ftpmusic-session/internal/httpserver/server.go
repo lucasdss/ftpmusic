@@ -137,6 +137,18 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid join code", http.StatusForbidden)
 			return
 		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			http.Error(w, "session ended", http.StatusGone)
+			return
+		}
+		if errors.Is(err, kv.ErrPartyFull) {
+			http.Error(w, "party is full", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, kv.ErrServerFull) {
+			http.Error(w, "server is full", http.StatusForbidden)
+			return
+		}
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -312,6 +324,10 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if err := s.svc.Heartbeat(r.Context(), id, member, req); err != nil {
 		if errors.Is(err, party.ErrNoPlaybackLease) {
 			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			http.Error(w, "session ended", http.StatusGone)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusForbidden)

@@ -79,7 +79,10 @@ Canonical files:
 | `PUBLIC_BASE_URL` | Absolute URLs in API responses | `https://music.example.com` |
 | `KV_PATH` | SQLite party SoT | `/data/session.db` |
 | `STATIC_DIR` | Built SPA | `/app/web/party/dist` |
-| `PARTY_IDLE_TTL` | Idle session GC | `4h` |
+| `PARTY_IDLE_TTL` | End the party after this long without activity. Playing resets it. | `30m` |
+| `PARTY_MAX_DURATION` | Hard stop from creation, including while music is playing | `6h` |
+| `MAX_GUESTS` | Guests across all live parties. The host does not count. | `24` |
+| `PARTY_MAX_GUESTS` | Guests in one party. The host does not count. | `8` |
 | `LISTEN_ADDR` | Gateway bind | `:8080` |
 | `SEARCH_RATE_PER_MIN` | Per-member search cap | `30` |
 | `NODE_LEASE_TTL` | Playback-node “online” window | `45s` |

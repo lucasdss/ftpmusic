@@ -129,8 +129,10 @@ type CreateSessionRequest struct {
 	SeedPlaying    bool          `json:"seedPlaying"`
 	ListeningMode  ListeningMode `json:"listeningMode"`
 	Pin            string        `json:"pin"`
-	IdleTTLSeconds int           `json:"idleTtlSeconds"`
-	DisplayName    string        `json:"displayName"`
+	// IdleTTLSeconds is accepted and ignored. Idle and lifetime are server settings
+	// (PARTY_IDLE_TTL and PARTY_MAX_DURATION), not per-request deadlines.
+	IdleTTLSeconds int    `json:"idleTtlSeconds"`
+	DisplayName    string `json:"displayName"`
 }
 
 // JoinRequest is the body for POST /sessions/{id}/join.

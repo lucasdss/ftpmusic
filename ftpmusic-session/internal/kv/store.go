@@ -20,7 +20,27 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict is returned when expectedRevision does not match.
 	ErrConflict = errors.New("revision conflict")
+	// ErrSessionEnded is returned when idle time or the hard duration has already elapsed.
+	ErrSessionEnded = errors.New("session ended")
+	// ErrPartyFull is returned when a party is already at PARTY_MAX_GUESTS.
+	ErrPartyFull = errors.New("party is full")
+	// ErrServerFull is returned when live parties are already at MAX_GUESTS.
+	ErrServerFull = errors.New("server is full")
 )
+
+type guestCapsKey struct{}
+
+// GuestCaps is the join limit carried on the Mutate context.
+type GuestCaps struct {
+	Party  int
+	Global int
+}
+
+// WithGuestCaps attaches per-party and server-wide guest caps to ctx.
+// A negative cap is not enforced. Zero means no further guest can join.
+func WithGuestCaps(ctx context.Context, party, global int) context.Context {
+	return context.WithValue(ctx, guestCapsKey{}, GuestCaps{Party: party, Global: global})
+}
 
 // MemberRecord binds a memberToken hash to a session membership.
 type MemberRecord struct {
@@ -41,6 +61,9 @@ type HostCredRecord struct {
 type Store struct {
 	db *sql.DB
 	mu sync.Mutex // serializes mutate + clientTag checks across connections
+	// IdleTTL is how long a party may go without qualifying activity.
+	// Zero skips the idle check. ExpiresAt is still enforced.
+	IdleTTL time.Duration
 }
 
 // Open creates or opens the SQLite database at path.
@@ -309,8 +332,14 @@ func (s *Store) PatchProjection(ctx context.Context, sessionID string, applyFn f
 	if err != nil {
 		return model.SessionDocument{}, err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE sessions SET doc = ? WHERE id = ? AND revision = ?`,
-		string(raw), sessionID, doc.Revision)
+	var res sql.Result
+	if next.LastActivityAt.IsZero() {
+		res, err = tx.ExecContext(ctx, `UPDATE sessions SET doc = ? WHERE id = ? AND revision = ?`,
+			string(raw), sessionID, doc.Revision)
+	} else {
+		res, err = tx.ExecContext(ctx, `UPDATE sessions SET doc = ?, last_activity_at = ? WHERE id = ? AND revision = ?`,
+			string(raw), next.LastActivityAt.UTC().Format(time.RFC3339Nano), sessionID, doc.Revision)
+	}
 	if err != nil {
 		return model.SessionDocument{}, err
 	}
@@ -359,6 +388,21 @@ func (s *Store) Mutate(ctx context.Context, sessionID string, expectedRevision i
 		return model.SessionDocument{}, nil, false, err
 	}
 	doc.Revision = revision
+	if SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return model.SessionDocument{}, nil, false, ErrSessionEnded
+	}
+	if caps, ok := guestCapsFrom(ctx); ok {
+		inParty, global, err := countGuestsTx(ctx, tx)
+		if err != nil {
+			return model.SessionDocument{}, nil, false, err
+		}
+		if caps.Party >= 0 && inParty[sessionID] >= caps.Party {
+			return model.SessionDocument{}, nil, false, ErrPartyFull
+		}
+		if caps.Global >= 0 && global >= caps.Global {
+			return model.SessionDocument{}, nil, false, ErrServerFull
+		}
+	}
 
 	if clientTag != "" {
 		var tagRev int64
@@ -540,6 +584,54 @@ func (s *Store) TouchActivity(ctx context.Context, sessionID string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID)
 	return err
+}
+
+// SessionEnded reports whether the hard duration has passed or idle time has elapsed.
+// A zero IdleTTL skips the idle check. A zero LastActivityAt is not idle.
+// A zero ExpiresAt is not a hard stop.
+func SessionEnded(doc model.SessionDocument, idleTTL time.Duration, now time.Time) bool {
+	now = now.UTC()
+	if !doc.ExpiresAt.IsZero() && !doc.ExpiresAt.After(now) {
+		return true
+	}
+	if idleTTL <= 0 || doc.LastActivityAt.IsZero() {
+		return false
+	}
+	return doc.LastActivityAt.Before(now.Add(-idleTTL))
+}
+
+func guestCapsFrom(ctx context.Context) (GuestCaps, bool) {
+	caps, ok := ctx.Value(guestCapsKey{}).(GuestCaps)
+	return caps, ok
+}
+
+func countGuestsTx(ctx context.Context, tx *sql.Tx) (map[string]int, int, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, doc FROM sessions`)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	per := map[string]int{}
+	global := 0
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, 0, err
+		}
+		var doc model.SessionDocument
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			return nil, 0, err
+		}
+		n := 0
+		for _, m := range doc.Members {
+			if m.Role == model.RoleGuest {
+				n++
+			}
+		}
+		per[id] = n
+		global += n
+	}
+	return per, global, rows.Err()
 }
 
 func nullIfEmpty(s string) any {

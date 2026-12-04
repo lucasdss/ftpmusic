@@ -63,7 +63,9 @@ paths:
                   enum: [host_speaker, listen_along]
                   default: host_speaker
                 pin: { type: string }
-                idleTtlSeconds: { type: integer, default: 14400 }
+                idleTtlSeconds:
+                  type: integer
+                  description: Ignored. Idle and lifetime are PARTY_IDLE_TTL and PARTY_MAX_DURATION.
                 displayName: { type: string }
       responses:
         "201":

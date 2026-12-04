@@ -1049,3 +1049,129 @@ func TestArchiveAndHistoryHostScoped(t *testing.T) {
 		t.Fatalf("wrong host should miss, err=%v", err)
 	}
 }
+
+func TestJoinRejectsIdleAndHardStopWithoutRefreshingActivity(t *testing.T) {
+	svc, store := testService(t)
+	svc.IdleTTL = 30 * time.Minute
+	store.IdleTTL = svc.IdleTTL
+	ctx := context.Background()
+	idleAt := time.Now().UTC().Add(-31 * time.Minute)
+	seedSession(t, store, model.SessionDocument{
+		ID: "idle", JoinCode: "idlecode01", HostUser: "host", Revision: 1,
+		Members:   []Member{{MemberID: "h", Username: "host", Role: RoleHost}},
+		CreatedAt: idleAt, LastActivityAt: idleAt, ExpiresAt: time.Now().UTC().Add(time.Hour),
+		Transport: Transport{State: TransportPaused, UpdatedAt: idleAt},
+	}, "")
+	before, _, err := store.GetSession(ctx, "idle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Join(ctx, "idle", JoinRequest{JoinCode: "idlecode01", DisplayName: "Ada"})
+	if !errors.Is(err, kv.ErrSessionEnded) {
+		t.Fatalf("idle join err=%v", err)
+	}
+	after, _, err := store.GetSession(ctx, "idle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.LastActivityAt.Equal(before.LastActivityAt) || len(after.Members) != 1 {
+		t.Fatalf("idle join refreshed the party: %+v", after)
+	}
+	if _, err := svc.Resolve(ctx, "idlecode01"); !errors.Is(err, kv.ErrNotFound) {
+		t.Fatalf("idle resolve err=%v", err)
+	}
+
+	past := time.Now().UTC().Add(-time.Minute)
+	seedSession(t, store, model.SessionDocument{
+		ID: "hard", JoinCode: "hardcode01", HostUser: "host", Revision: 1,
+		Members:   []Member{{MemberID: "h", Username: "host", Role: RoleHost}},
+		CreatedAt: past.Add(-time.Hour), LastActivityAt: time.Now().UTC(), ExpiresAt: past,
+		Transport: Transport{State: TransportPlaying, UpdatedAt: time.Now().UTC()},
+	}, "")
+	_, err = svc.Join(ctx, "hard", JoinRequest{JoinCode: "hardcode01", DisplayName: "Ada"})
+	if !errors.Is(err, kv.ErrSessionEnded) {
+		t.Fatalf("hard-stop join err=%v", err)
+	}
+}
+
+func TestJoinCapsCountGuestsNotTheHost(t *testing.T) {
+	svc, store := testService(t)
+	svc.MaxPartyGuests = 2
+	svc.MaxGuests = 3
+	ctx := context.Background()
+	guests := []Member{
+		{MemberID: "h", Username: "host", Role: RoleHost},
+		{MemberID: "g1", Username: "g1", Role: RoleGuest},
+		{MemberID: "g2", Username: "g2", Role: RoleGuest},
+	}
+	seedSession(t, store, model.SessionDocument{
+		ID: "full", JoinCode: "fullcode01", HostUser: "host", Revision: 1,
+		Members: guests,
+	}, "")
+	_, err := svc.Join(ctx, "full", JoinRequest{JoinCode: "fullcode01", DisplayName: "Ada"})
+	if !errors.Is(err, kv.ErrPartyFull) {
+		t.Fatalf("party cap err=%v", err)
+	}
+
+	seedSession(t, store, model.SessionDocument{
+		ID: "open", JoinCode: "opencode001", HostUser: "host", Revision: 1,
+		Members: []Member{{MemberID: "h2", Username: "host", Role: RoleHost}},
+	}, "")
+	seedSession(t, store, model.SessionDocument{
+		ID: "others", JoinCode: "othercode1", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "h3", Username: "host", Role: RoleHost},
+			{MemberID: "g3", Username: "g3", Role: RoleGuest},
+			{MemberID: "g4", Username: "g4", Role: RoleGuest},
+			{MemberID: "g5", Username: "g5", Role: RoleGuest},
+		},
+	}, "")
+	_, err = svc.Join(ctx, "open", JoinRequest{JoinCode: "opencode001", DisplayName: "Ada"})
+	if !errors.Is(err, kv.ErrServerFull) {
+		t.Fatalf("server cap err=%v", err)
+	}
+}
+
+func TestPlayingHeartbeatResetsIdleAndPauseDoesNot(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-20 * time.Minute)
+	node := &PlaybackNode{DeviceID: "phone", LastSeen: past}
+	seedSession(t, store, model.SessionDocument{
+		ID: "play", JoinCode: "playcode01", HostUser: "host", Revision: 1,
+		Members:   []Member{{MemberID: "h", Username: "host", Role: RoleHost}},
+		CreatedAt: past, LastActivityAt: past, ExpiresAt: time.Now().UTC().Add(time.Hour),
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: past},
+		PlaybackNode: node,
+	}, "")
+	host := kv.MemberRecord{SessionID: "play", MemberID: "h", Username: "host", Role: RoleHost}
+	if err := svc.Heartbeat(ctx, "play", host, HeartbeatRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	played, _, err := store.GetSession(ctx, "play")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !played.LastActivityAt.After(past.Add(time.Minute)) {
+		t.Fatalf("playing heartbeat left activity at %s", played.LastActivityAt)
+	}
+
+	seedSession(t, store, model.SessionDocument{
+		ID: "pause", JoinCode: "pausecode1", HostUser: "host", Revision: 1,
+		Members:   []Member{{MemberID: "h", Username: "host", Role: RoleHost}},
+		CreatedAt: past, LastActivityAt: past, ExpiresAt: time.Now().UTC().Add(time.Hour),
+		Transport:    Transport{State: TransportPaused, EntryID: "e1", TrackID: "t1", UpdatedAt: past},
+		PlaybackNode: node,
+	}, "")
+	host.SessionID = "pause"
+	if err := svc.Heartbeat(ctx, "pause", host, HeartbeatRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	paused, _, err := store.GetSession(ctx, "pause")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !paused.LastActivityAt.Equal(past) {
+		t.Fatalf("pause heartbeat moved activity to %s", paused.LastActivityAt)
+	}
+}

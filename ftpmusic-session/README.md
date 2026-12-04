@@ -109,4 +109,7 @@ See [`.env.example`](.env.example). Important knobs:
 - `STATIC_DIR` — built SPA (`web/party/dist`)
 - `PUBLIC_BASE_URL` — absolute URLs in create/join responses (also default CORS origin)
 - `CORS_ORIGINS` — optional comma-separated extra browser Origins for credentialed CORS
-- `PARTY_IDLE_TTL` — idle GC (default 4h); per-session `expiresAt` is also honored
+- `PARTY_IDLE_TTL` — end the party after this long without activity (default 30m). Playing resets it. Pause does not.
+- `PARTY_MAX_DURATION` — hard stop from creation, including while music is playing (default 6h)
+- `MAX_GUESTS` — guests across all live parties (default 24). The host does not count.
+- `PARTY_MAX_GUESTS` — guests in one party (default 8). The host does not count.

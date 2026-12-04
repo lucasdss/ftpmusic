@@ -20,7 +20,10 @@ services:
     environment:
       ND_BASE_URL: http://navidrome:4533
       KV_PATH: /data/session.db
-      PARTY_IDLE_TTL: 4h
+      PARTY_IDLE_TTL: 30m
+      PARTY_MAX_DURATION: 6h
+      MAX_GUESTS: 24
+      PARTY_MAX_GUESTS: 8
       STATIC_DIR: /app/web/party/dist
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:4533}
       LISTEN_ADDR: ":8080"

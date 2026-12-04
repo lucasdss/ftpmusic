@@ -779,7 +779,10 @@ services:
     environment:
       ND_BASE_URL: http://navidrome:4533
       KV_PATH: /data/session.db
-      PARTY_IDLE_TTL: 4h
+      PARTY_IDLE_TTL: 30m
+      PARTY_MAX_DURATION: 6h
+      MAX_GUESTS: 24
+      PARTY_MAX_GUESTS: 8
     ports: [ "4533:8080" ]           # clients see classic ND port or 443 via TLS terminator
     volumes: [ "session-data:/data" ]
 ```

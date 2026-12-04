@@ -41,17 +41,20 @@ var (
 
 // Service owns party session lifecycle and mutations.
 type Service struct {
-	Store        *kv.Store
-	Hub          *sse.Hub
-	GW           *proxy.Gateway
-	Auth         *auth.Validator
-	IdleTTL      time.Duration
-	NodeLeaseTTL time.Duration
-	PublicBase   string
-	SearchRate   int
-	rate         rateLimiter
-	projMu       sync.Mutex
-	lastProjAt   map[string]time.Time // sessionID -> last SSE projection
+	Store          *kv.Store
+	Hub            *sse.Hub
+	GW             *proxy.Gateway
+	Auth           *auth.Validator
+	IdleTTL        time.Duration
+	MaxDuration    time.Duration
+	MaxGuests      int
+	MaxPartyGuests int
+	NodeLeaseTTL   time.Duration
+	PublicBase     string
+	SearchRate     int
+	rate           rateLimiter
+	projMu         sync.Mutex
+	lastProjAt     map[string]time.Time // sessionID -> last SSE projection
 }
 
 type rateLimiter struct {
@@ -67,17 +70,23 @@ type minuteBucket struct {
 
 // NewService constructs a party service.
 func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *auth.Validator, idleTTL, nodeLeaseTTL time.Duration, publicBase string, searchRate int) *Service {
+	if store != nil {
+		store.IdleTTL = idleTTL
+	}
 	return &Service{
-		Store:        store,
-		Hub:          hub,
-		GW:           gw,
-		Auth:         validator,
-		IdleTTL:      idleTTL,
-		NodeLeaseTTL: nodeLeaseTTL,
-		PublicBase:   strings.TrimRight(publicBase, "/"),
-		SearchRate:   searchRate,
-		rate:         rateLimiter{buckets: make(map[string]*minuteBucket)},
-		lastProjAt:   make(map[string]time.Time),
+		Store:          store,
+		Hub:            hub,
+		GW:             gw,
+		Auth:           validator,
+		IdleTTL:        idleTTL,
+		MaxDuration:    6 * time.Hour,
+		MaxGuests:      24,
+		MaxPartyGuests: 8,
+		NodeLeaseTTL:   nodeLeaseTTL,
+		PublicBase:     strings.TrimRight(publicBase, "/"),
+		SearchRate:     searchRate,
+		rate:           rateLimiter{buckets: make(map[string]*minuteBucket)},
+		lastProjAt:     make(map[string]time.Time),
 	}
 }
 
@@ -99,11 +108,11 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 	if err != nil {
 		return CreateSessionResponse{}, err
 	}
-	ttl := s.IdleTTL
-	if req.IdleTTLSeconds > 0 {
-		ttl = time.Duration(req.IdleTTLSeconds) * time.Second
-	}
 	now := time.Now().UTC()
+	maxDuration := s.MaxDuration
+	if maxDuration <= 0 {
+		maxDuration = 6 * time.Hour
+	}
 	display := req.DisplayName
 	if display == "" {
 		display = user
@@ -134,7 +143,7 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 		},
 		PinRequired:    pinHash != "",
 		CreatedAt:      now,
-		ExpiresAt:      now.Add(ttl),
+		ExpiresAt:      now.Add(maxDuration),
 		LastActivityAt: now,
 	}
 
@@ -233,6 +242,7 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		JoinedAt:    time.Now().UTC(),
 	}
 
+	ctx = kv.WithGuestCaps(ctx, s.MaxPartyGuests, s.MaxGuests)
 	next, changes, _, err := s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
 		cur.Members = append(cur.Members, member)
 		return cur, []Change{{Type: "member_joined", Data: member}}, nil
@@ -278,6 +288,9 @@ func (s *Service) Resolve(ctx context.Context, code string) (ResolveResponse, er
 	doc, _, err := s.Store.GetSessionByJoinCode(ctx, code)
 	if err != nil {
 		return ResolveResponse{}, err
+	}
+	if kv.SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return ResolveResponse{}, kv.ErrNotFound
 	}
 	return ResolveResponse{
 		SessionID:   doc.ID,
@@ -648,15 +661,22 @@ func (s *Service) Heartbeat(ctx context.Context, sessionID string, member kv.Mem
 	if doc.PlaybackNode == nil || doc.PlaybackNode.DeviceID == "" {
 		return ErrNoPlaybackLease
 	}
+	if kv.SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return kv.ErrSessionEnded
+	}
 	// C8: heartbeat is lease + playhead projection only. Never overwrite
 	// Transport.State / EntryID / TrackID from live player — those are CAS intents
 	// (pause/skip) and clobbering them makes host NP controls feel dead.
+	// Playing is activity: it resets the idle clock. Pause does not.
 	var next SessionDocument
 	for attempt := 0; attempt < 3; attempt++ {
 		next, err = s.Store.PatchProjection(ctx, sessionID, func(cur SessionDocument) (SessionDocument, error) {
 			now := time.Now().UTC()
 			if cur.PlaybackNode != nil {
 				cur.PlaybackNode.LastSeen = now
+			}
+			if cur.Transport.State == TransportPlaying {
+				cur.LastActivityAt = now
 			}
 			if heartbeatAcceptsPosition(cur, req, now) {
 				cur.Transport.PositionMs = *req.PositionMs
