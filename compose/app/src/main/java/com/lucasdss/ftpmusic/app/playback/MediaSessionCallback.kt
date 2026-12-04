@@ -95,6 +95,7 @@ class MediaSessionCallback(
     /** ADR-0154: when true, remap remote Stop → Pause (Symfonium-class). */
     private val ignoreRemoteStop: () -> Boolean = { false },
     private val partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander? = null,
+    private val partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
@@ -331,8 +332,19 @@ class MediaSessionCallback(
             ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_NOT_SUPPORTED))
         return scope.future {
             try {
+                if (parentId == AutoBrowseIds.PARTY) {
+                    val partyKids = AutoPartyBrowse.children(partyHostState())
+                    return@future LibraryResult.ofItemList(
+                        ImmutableList.copyOf(partyKids),
+                        autoLibraryRootParams(params),
+                    )
+                }
                 primeQueueSnapshotIfNeeded(parentId)
-                val kids = catalog.children(parentId, page, pageSize)
+                val kids = catalog.children(parentId, page, pageSize).toMutableList()
+                if (parentId == AutoBrowseIds.ROOT && page == 0) {
+                    // Party folder first — drive-time start + join code (not catalog).
+                    kids.add(0, AutoPartyBrowse.partyFolder(partyHostState()))
+                }
                 // ADR-0146: same list content-style at each browse level.
                 LibraryResult.ofItemList(ImmutableList.copyOf(kids), autoLibraryRootParams(params))
             } catch (e: Exception) {
@@ -351,6 +363,14 @@ class MediaSessionCallback(
             ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_NOT_SUPPORTED))
         return scope.future {
             try {
+                if (AutoBrowseIds.isPartyNode(mediaId)) {
+                    val partyItem = AutoPartyBrowse.item(mediaId, partyHostState())
+                    return@future if (partyItem != null) {
+                        LibraryResult.ofItem(partyItem, null)
+                    } else {
+                        LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                    }
+                }
                 primeQueueSnapshotIfNeeded(mediaId)
                 val item = catalog.item(mediaId)
                 if (item != null) {
@@ -365,6 +385,32 @@ class MediaSessionCallback(
         }
     }
 
+    private fun partyHostState(): com.lucasdss.ftpmusic.app.party.PartyHostState =
+        partySessionController?.state?.value
+            ?: com.lucasdss.ftpmusic.app.party.PartyHostState()
+
+    /** Auto browse tap on Listen along / Shared speaker — create session, keep queue. */
+    private suspend fun startPartyFromAuto(mediaId: String) {
+        val mode = AutoPartyBrowse.modeForStartMediaId(mediaId) ?: return
+        val controller = partySessionController ?: return
+        val current = controller.state.value
+        if (current.active || current.starting) return
+        val result = controller.startParty(listeningMode = mode)
+        if (!result.error.isNullOrBlank()) {
+            val ctx = appContext
+            if (ctx != null) {
+                withContext(mainDispatcher) {
+                    android.widget.Toast.makeText(
+                        ctx,
+                        result.error,
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            android.util.Log.w("ftpmusic", "[MediaSessionCallback] Auto party start failed: ${result.error}")
+        }
+    }
+
     override fun onAddMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
@@ -374,6 +420,10 @@ class MediaSessionCallback(
         if (mediaItems.size != 1) return Futures.immediateFuture(mediaItems)
         val first = mediaItems.first()
         val mediaId = first.mediaId ?: return Futures.immediateFuture(mediaItems)
+        // Party start actions are lifecycle commands — never expand into a timeline.
+        if (AutoBrowseIds.isPartyStartAction(mediaId) || AutoBrowseIds.isPartyNode(mediaId)) {
+            return Futures.immediateFuture(emptyList())
+        }
         // Radio items already carry stream URI — do not album-expand.
         if (AutoBrowseIds.isRadioMediaId(mediaId) ||
             first.mediaMetadata.extras?.getString("type") == "radio"
@@ -409,6 +459,13 @@ class MediaSessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val mediaId = mediaItems.singleOrNull()?.mediaId
+        if (mediaId != null && AutoBrowseIds.isPartyStartAction(mediaId)) {
+            return scope.future {
+                startPartyFromAuto(mediaId)
+                // Fail the future so Media3 does not wipe the playing timeline.
+                error("Party start handled via PartySessionController")
+            }
+        }
         if (mediaId != null && AutoBrowseIds.isQueueTrack(mediaId)) {
             return scope.future {
                 val entryId = AutoBrowseIds.parseQueueTrack(mediaId)

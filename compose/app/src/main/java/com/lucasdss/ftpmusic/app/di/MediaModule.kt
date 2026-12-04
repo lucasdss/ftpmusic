@@ -74,6 +74,7 @@ object MediaModule {
         playbackManager: com.lucasdss.ftpmusic.app.playback.PlaybackManager,
         storage: SecureStorage,
         partyHostCommander: com.lucasdss.ftpmusic.app.party.PartyHostCommander,
+        partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController,
     ): MediaSessionCallback = MediaSessionCallback(
         trackDao = trackDao,
         metadataDao = metadataDao,
@@ -97,6 +98,7 @@ object MediaModule {
             com.lucasdss.ftpmusic.app.playback.BtResumeStorage.ignoreRemoteStop(storage)
         },
         partyHostCommander = partyHostCommander,
+        partySessionController = partySessionController,
     )
 
     @Provides

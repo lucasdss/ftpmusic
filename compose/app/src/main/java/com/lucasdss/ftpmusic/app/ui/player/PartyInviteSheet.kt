@@ -20,10 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +39,9 @@ import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.spacingXL
+
+/** Invite QR display size (party-create-readability-auto-spec). */
+const val PartyInviteQrDp = 260
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +104,11 @@ fun PartyInviteContent(
 ) {
     val accent = PartyModeChrome.accent(listeningMode)
     val qr: Bitmap? = remember(spaUrl) { PartyQrEncoder.encode(spaUrl, 640) }
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -138,7 +148,7 @@ fun PartyInviteContent(
                 bitmap = qr.asImageBitmap(),
                 contentDescription = stringResource(R.string.player_party_qr_cd),
                 modifier = Modifier
-                    .size(220.dp)
+                    .size(PartyInviteQrDp.dp)
                     .testTag("party_invite_qr"),
             )
         } else {

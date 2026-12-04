@@ -32,6 +32,12 @@ object AutoBrowseIds {
     const val QUEUE_AUTOPLAY = "auto_queue_autoplay"
     const val QUEUE_LATE = "auto_queue_late"
 
+    /** Party Mode Auto browse (party-create-readability-auto-spec). */
+    const val PARTY = "auto_party"
+    const val PARTY_START_HOST_SPEAKER = "auto_party_start_host_speaker"
+    const val PARTY_START_LISTEN_ALONG = "auto_party_start_listen_along"
+    const val PARTY_ACTIVE_INFO = "auto_party_active_info"
+
     private const val PLAYLIST_PREFIX = "auto_playlist:"
     private const val ALBUM_PREFIX = "auto_album:"
     private const val ARTIST_PREFIX = "auto_artist:"
@@ -91,6 +97,15 @@ object AutoBrowseIds {
         mediaId == HOME_FAV_ARTISTS ||
         mediaId == HOME_FAV_RADIO
 
+    fun isPartyNode(mediaId: String): Boolean =
+        mediaId == PARTY ||
+            mediaId == PARTY_START_HOST_SPEAKER ||
+            mediaId == PARTY_START_LISTEN_ALONG ||
+            mediaId == PARTY_ACTIVE_INFO
+
+    fun isPartyStartAction(mediaId: String): Boolean =
+        mediaId == PARTY_START_HOST_SPEAKER || mediaId == PARTY_START_LISTEN_ALONG
+
     fun isBrowseNode(mediaId: String): Boolean = mediaId == ROOT ||
         isHomeNode(mediaId) ||
         mediaId == RECENT ||
@@ -102,6 +117,7 @@ object AutoBrowseIds {
         mediaId == ARTISTS ||
         mediaId == GENRES ||
         mediaId == RADIO ||
+        isPartyNode(mediaId) ||
         isQueueBand(mediaId) ||
         isQueueTrack(mediaId) ||
         mediaId.startsWith(PLAYLIST_PREFIX) ||

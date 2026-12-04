@@ -2671,6 +2671,7 @@ class MediaService : MediaLibraryService() {
             setMediaNotificationProvider(provider)
             wireReactionSurfaceUpdates()
             wireAutoQueueBrowseUpdates()
+            wireAutoPartyBrowseUpdates()
 
             // Connect Player listener so UI reads Player state directly
             playbackProvider.connect()
@@ -5591,6 +5592,20 @@ class MediaService : MediaLibraryService() {
         }
     }
 
+    /** Party Auto browse: refresh root + Party folder when host state changes. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun wireAutoPartyBrowseUpdates() {
+        scope.launch {
+            partySessionController.state
+                .debounce(100L)
+                .collect {
+                    withContext(Dispatchers.Main.immediate) {
+                        notifyAutoPartyBrowseChildren()
+                    }
+                }
+        }
+    }
+
     /** ADR-0138: refresh Queue browse after Dual edits or playhead advance. */
     private fun notifyAutoQueueBrowseChildren() {
         try {
@@ -5604,6 +5619,18 @@ class MediaService : MediaLibraryService() {
             android.util.Log.w(
                 "ftpmusic",
                 "[MediaService] Auto queue notifyChildrenChanged failed: ${e.message}",
+            )
+        }
+    }
+
+    private fun notifyAutoPartyBrowseChildren() {
+        try {
+            mediaSession.notifyChildrenChanged(AutoBrowseIds.ROOT, Int.MAX_VALUE, null)
+            mediaSession.notifyChildrenChanged(AutoBrowseIds.PARTY, Int.MAX_VALUE, null)
+        } catch (e: Exception) {
+            android.util.Log.w(
+                "ftpmusic",
+                "[MediaService] Auto party notifyChildrenChanged failed: ${e.message}",
             )
         }
     }

@@ -55,4 +55,11 @@ class PartyModeConfirmSelectionTest {
         onCancel()
         assertEquals(0, startCount)
     }
+
+    @Test
+    fun `readability overlay floors match spec`() {
+        assertEquals(15, PartyModeConfirmSelection.LABEL_SP)
+        assertEquals(13, PartyModeConfirmSelection.HINT_SP)
+        assertEquals(120, PartyModeConfirmSelection.ART_DP)
+    }
 }

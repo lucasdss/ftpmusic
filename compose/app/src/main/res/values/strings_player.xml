@@ -132,7 +132,7 @@
     <string name="player_party_ended">Party ended</string>
     <string name="player_party_join_code">Code %1$s</string>
     <string name="player_party_confirm_title">Start Party Mode?</string>
-    <string name="player_party_confirm_body">Your current queue becomes the party queue. Choose how guests listen:</string>
+    <string name="player_party_confirm_body">Queue becomes the party. Choose how guests listen:</string>
     <string name="player_party_mode_host_speaker">Shared speaker</string>
     <string name="player_party_mode_host_speaker_hint">Guests control this phone’s speaker from the link</string>
     <string name="player_party_mode_listen_along">Listen along</string>

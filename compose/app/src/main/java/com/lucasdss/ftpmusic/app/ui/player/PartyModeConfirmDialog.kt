@@ -62,6 +62,15 @@ import com.lucasdss.ftpmusic.app.ui.spacingXS
 
 /** Pure selection helpers for the Start Party mode picker (unit-testable). */
 object PartyModeConfirmSelection {
+    /** Readability overlay (party-create-readability-auto-spec): labels ≥15sp. */
+    const val LABEL_SP = 15
+
+    /** Selected hint floor. */
+    const val HINT_SP = 13
+
+    /** Art height at picker-ui-spec upper bound (96–120). */
+    const val ART_DP = 120
+
     fun defaultMode(): PartyListeningMode = PartyListeningMode.HostSpeaker
 
     /** Left → right visual order in the picker. */
@@ -105,7 +114,7 @@ fun PartyModeConfirmDialog(
                 Text(
                     stringResource(R.string.player_party_confirm_body),
                     color = Foreground,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                 )
                 Spacer(Modifier.height(spacingM()))
                 PartyModePickerRow(
@@ -117,7 +126,7 @@ fun PartyModeConfirmDialog(
                 Text(
                     selectedHint,
                     color = Muted,
-                    fontSize = 12.sp,
+                    fontSize = PartyModeConfirmSelection.HINT_SP.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
@@ -232,14 +241,15 @@ private fun PartyModeCard(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val artHeight = PartyModeConfirmSelection.ART_DP.dp
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(104.dp)
+                .height(artHeight)
                 .graphicsLayer {
                     scaleX = if (selected) 1.03f else 1f
                     scaleY = if (selected) 1.03f else 1f
-                    alpha = if (selected) 1f else 0.75f
+                    alpha = if (selected) 1f else 0.85f
                 }
                 .clip(RoundedCornerShape(10.dp))
                 .background(Surface2),
@@ -252,15 +262,15 @@ private fun PartyModeCard(
                 colorFilter = if (selected) null else GreyscaleFilter,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
+                    .height(artHeight),
             )
         }
         Spacer(Modifier.height(spacingXS()))
         Text(
             stringResource(labelRes(mode)),
-            color = if (selected) BrandTeal else Muted,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) BrandTeal else Foreground,
+            fontSize = PartyModeConfirmSelection.LABEL_SP.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
