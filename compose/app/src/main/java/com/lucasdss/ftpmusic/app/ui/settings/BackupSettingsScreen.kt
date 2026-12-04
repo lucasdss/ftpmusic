@@ -3,8 +3,11 @@ package com.lucasdss.ftpmusic.app.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,25 +25,31 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.data.backup.BackupRetention
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.Dimmed
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionLabel
@@ -51,6 +60,8 @@ import com.lucasdss.ftpmusic.app.ui.cornerS
 import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textLabelS
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun BackupSettingsScreen(
@@ -65,9 +76,16 @@ fun BackupSettingsScreen(
     var showRestorePassphrase by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
+        viewModel.refresh()
         viewModel.toastEvents.collect { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
+    }
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) viewModel.setFolder(uri)
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -94,6 +112,118 @@ fun BackupSettingsScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
+            SectionLabel(stringResource(R.string.settings_backup_section_auto))
+            SectionCard {
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    SectionToggleRow(
+                        label = stringResource(R.string.settings_backup_auto_title),
+                        subtitle = stringResource(R.string.settings_backup_auto_sub),
+                        checked = state.automaticEnabled,
+                        onToggle = viewModel::setAutomaticEnabled,
+                        testTagId = "settings_backup_auto",
+                    )
+                    val lastLabel = if (state.lastSuccessAt <= 0L) {
+                        stringResource(R.string.settings_backup_last_never)
+                    } else {
+                        val formatted = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                            .format(Date(state.lastSuccessAt))
+                        stringResource(R.string.settings_backup_last_run, formatted)
+                    }
+                    Text(
+                        lastLabel,
+                        color = Dimmed,
+                        fontSize = textLabelM(),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .testTag("settings_backup_last"),
+                    )
+                    if (state.folderCopyFailed) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(R.string.settings_backup_folder_failed),
+                            color = Dimmed,
+                            fontSize = textLabelS(),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val fewer = stringResource(R.string.settings_backup_keep_fewer)
+                        val more = stringResource(R.string.settings_backup_keep_more)
+                        TextButton(
+                            onClick = { viewModel.setRetentionDays(state.retentionDays - 1) },
+                            enabled = state.retentionDays > BackupRetention.MIN_DAYS && !state.busy,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = fewer }
+                                .testTag("settings_backup_days_less"),
+                        ) {
+                            Text("−", color = BrandTeal)
+                        }
+                        Text(
+                            stringResource(R.string.settings_backup_keep_days, state.retentionDays),
+                            color = Color.White,
+                            fontSize = textLabelM(),
+                        )
+                        TextButton(
+                            onClick = { viewModel.setRetentionDays(state.retentionDays + 1) },
+                            enabled = state.retentionDays < BackupRetention.MAX_DAYS && !state.busy,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = more }
+                                .testTag("settings_backup_days_more"),
+                        ) {
+                            Text("+", color = BrandTeal)
+                        }
+                    }
+                    Text(
+                        state.folderLabel ?: stringResource(R.string.settings_backup_folder_none),
+                        color = Dimmed,
+                        fontSize = textLabelM(),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Text(
+                        stringResource(R.string.settings_backup_folder_hint),
+                        color = Dimmed,
+                        fontSize = textLabelS(),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    Row(Modifier.padding(horizontal = 8.dp)) {
+                        TextButton(
+                            onClick = { folderLauncher.launch(null) },
+                            enabled = !state.busy,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("settings_backup_folder_choose"),
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_backup_folder_choose),
+                                color = BrandTeal,
+                            )
+                        }
+                        if (state.folderLabel != null) {
+                            TextButton(
+                                onClick = viewModel::clearFolder,
+                                enabled = !state.busy,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.settings_backup_folder_clear),
+                                    color = BrandTeal,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(spacingS()))
             SectionLabel(stringResource(R.string.settings_backup_section_export))
             SectionCard {
                 Column(Modifier.padding(16.dp)) {
@@ -156,6 +286,31 @@ fun BackupSettingsScreen(
                         color = Color(0xFF888888),
                         fontSize = textLabelS(),
                     )
+                    if (state.localEpochs.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        state.localEpochs.forEach { epoch ->
+                            val whenLabel = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                .format(Date(epoch))
+                            TextButton(
+                                onClick = {
+                                    val uri = viewModel.uriForLocal(epoch)
+                                    if (uri != null) {
+                                        pendingRestoreUri = uri
+                                        showRestoreConfirm = true
+                                    }
+                                },
+                                enabled = !state.busy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.settings_backup_restore_local, whenLabel),
+                                    color = BrandTeal,
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     PassphraseFields(
                         passphrase = state.restorePassphrase,

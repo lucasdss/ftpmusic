@@ -38,6 +38,7 @@ class ConfigRestoreService @Inject constructor(
     private val authHelper: SubsonicAuthHelper,
     private val serverConfigStore: ServerConfigStore,
     private val processRestarter: BackupProcessRestarter,
+    private val flight: BackupFlight = BackupFlight(),
 ) {
     /**
      * Validate + apply backup from SAF URI. On success replaces the DB, queues
@@ -48,6 +49,14 @@ class ConfigRestoreService @Inject constructor(
      * failures before DB swap can roll back.
      */
     suspend fun restoreFromUri(
+        uri: Uri,
+        passphrase: String?,
+    ): BackupRestoreResult {
+        return flight.tryWithLock { restoreLocked(uri, passphrase) }
+            ?: BackupRestoreResult.Failed(ConfigBackupService.MSG_BUSY)
+    }
+
+    private suspend fun restoreLocked(
         uri: Uri,
         passphrase: String?,
     ): BackupRestoreResult = withContext(Dispatchers.IO) {

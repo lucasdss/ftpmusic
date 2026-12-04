@@ -88,7 +88,7 @@
     <string name="settings_summary_lastfm_empty">No API key</string>
     <string name="settings_summary_headers">%1$d headers</string>
     <string name="settings_summary_about">Version, updates, diagnostics</string>
-    <string name="settings_summary_backup">Export settings and library data</string>
+    <string name="settings_summary_backup">Automatic copies while charging, or export a zip</string>
 
     <!-- Sub-page titles -->
     <string name="settings_page_server">Server</string>
@@ -122,6 +122,20 @@
     <string name="settings_page_advanced">Advanced</string>
     <string name="settings_page_about">About</string>
     <string name="settings_page_backup">Backup &amp; restore</string>
+    <string name="settings_backup_section_auto">Automatic</string>
+    <string name="settings_backup_auto_title">Automatic backup</string>
+    <string name="settings_backup_auto_sub">About once a day while charging, when the screen is not in use. Audio is not included.</string>
+    <string name="settings_backup_keep_days">Keep for %1$d days</string>
+    <string name="settings_backup_keep_fewer">Keep fewer days</string>
+    <string name="settings_backup_keep_more">Keep more days</string>
+    <string name="settings_backup_last_never">Not yet</string>
+    <string name="settings_backup_last_run">Last backup %1$s</string>
+    <string name="settings_backup_folder_none">On this phone only</string>
+    <string name="settings_backup_folder_choose">Choose folder</string>
+    <string name="settings_backup_folder_clear">Clear folder</string>
+    <string name="settings_backup_folder_hint">Optional. A cloud folder is copied only if that app can run. The zip includes your server address and listening history, not your password.</string>
+    <string name="settings_backup_folder_failed">Saved on this phone. Folder copy failed.</string>
+    <string name="settings_backup_restore_local">Restore %1$s</string>
     <string name="settings_backup_section_export">Export</string>
     <string name="settings_backup_section_restore">Restore</string>
     <string name="settings_backup_export_hint">Save a zip to local storage, Google Drive, or another provider. Includes settings, your library database, and collection covers. Audio files are not copied.</string>
@@ -137,7 +151,7 @@
     <string name="settings_backup_export">Export backup</string>
     <string name="settings_backup_restore">Restore backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>
-    <string name="settings_backup_restore_confirm_body">This replaces local settings and the library database. Downloaded audio will re-download. The app will restart.</string>
+    <string name="settings_backup_restore_confirm_body">This replaces local settings and the library database. Downloaded audio will re-download. The app will restart. A backup without secrets clears the server password on this device.</string>
     <string name="settings_about_privacy_title">Privacy policy</string>
     <string name="settings_about_privacy_subtitle">How FTP Music handles credentials, library data, and diagnostics</string>
 

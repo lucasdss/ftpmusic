@@ -5,13 +5,15 @@ import android.net.Uri
 import com.lucasdss.ftpmusic.app.BuildConfig
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverStore
 import com.lucasdss.ftpmusic.app.data.db.AppDatabase
-import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.security.SecretRead
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.CastPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,12 +21,15 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 sealed class BackupExportResult {
     data class Ok(val downloadedCount: Int) : BackupExportResult()
+
+    data object Busy : BackupExportResult()
 
     data class Failed(val message: String) : BackupExportResult()
 }
@@ -35,7 +40,7 @@ class ConfigBackupService @Inject constructor(
     private val storage: SecureStorage,
     private val castPreferences: CastPreferences,
     private val db: AppDatabase,
-    private val trackDao: TrackDao,
+    private val flight: BackupFlight = BackupFlight(),
 ) {
     fun suggestedFileName(): String {
         val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -46,10 +51,38 @@ class ConfigBackupService @Inject constructor(
         uri: Uri,
         includeSecrets: Boolean,
         passphrase: String?,
+    ): BackupExportResult = export(includeSecrets, passphrase) {
+        context.contentResolver.openOutputStream(uri)
+    }
+
+    suspend fun exportToFile(
+        dest: File,
+        includeSecrets: Boolean,
+        passphrase: String?,
+    ): BackupExportResult = export(includeSecrets, passphrase) {
+        dest.parentFile?.mkdirs()
+        FileOutputStream(dest)
+    }
+
+    private suspend fun export(
+        includeSecrets: Boolean,
+        passphrase: String?,
+        open: () -> OutputStream?,
     ): BackupExportResult = withContext(Dispatchers.IO) {
         if (includeSecrets && passphrase.isNullOrEmpty()) {
             return@withContext BackupExportResult.Failed("Passphrase required when including secrets")
         }
+        flight.tryWithLock {
+            writeExport(includeSecrets, passphrase, open)
+        } ?: BackupExportResult.Busy
+    }
+
+    private fun writeExport(
+        includeSecrets: Boolean,
+        passphrase: String?,
+        open: () -> OutputStream?,
+    ): BackupExportResult {
+        var dbCopy: File? = null
         try {
             val prefsJson = buildPrefsJson()
             val secretsBlob = if (includeSecrets) {
@@ -58,57 +91,54 @@ class ConfigBackupService @Inject constructor(
             } else {
                 null
             }
-            // Checkpoint/copy first, then read download IDs from the same snapshot
-            // so manifest intent matches the exported DB.
-            val dbCopy = checkpointAndCopyDb()
-            try {
-                val downloadIds = readDownloadedTrackIdsFromCopy(dbCopy)
-                    ?: trackDao.getDownloadedTrackIds()
-                val manifest = BackupManifest(
-                    schemaVersion = BackupManifest.CURRENT_SCHEMA,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    roomDbVersion = AppDatabase.VERSION,
-                    createdAt = System.currentTimeMillis(),
-                    includeSecrets = includeSecrets,
-                    downloadedTrackIds = downloadIds,
-                )
-                context.contentResolver.openOutputStream(uri)?.use { raw ->
-                    ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
-                        zip.putNextEntry(ZipEntry(ENTRY_MANIFEST))
-                        zip.write(manifest.toJson().toString().toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-
-                        zip.putNextEntry(ZipEntry(ENTRY_PREFS))
-                        zip.write(prefsJson.toString().toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-
-                        if (secretsBlob != null) {
-                            zip.putNextEntry(ZipEntry(ENTRY_SECRETS))
-                            zip.write(secretsBlob.toByteArray(Charsets.UTF_8))
-                            zip.closeEntry()
-                        }
-
-                        zip.putNextEntry(ZipEntry(ENTRY_DB))
-                        FileInputStream(dbCopy).use { it.copyTo(zip) }
-                        zip.closeEntry()
-
-                        addCovers(zip)
-                    }
-                } ?: return@withContext BackupExportResult.Failed("Could not open destination")
-                BackupExportResult.Ok(downloadIds.size)
-            } finally {
-                dbCopy.delete()
+            dbCopy = snapshotDatabase()
+            val downloadIds = readDownloadedTrackIdsFromCopy(dbCopy)
+                ?: throw IllegalStateException(MSG_SNAPSHOT)
+            val manifest = BackupManifest(
+                schemaVersion = BackupManifest.CURRENT_SCHEMA,
+                appVersion = BuildConfig.VERSION_NAME,
+                roomDbVersion = AppDatabase.VERSION,
+                createdAt = System.currentTimeMillis(),
+                includeSecrets = includeSecrets,
+                downloadedTrackIds = downloadIds,
+            )
+            val coverFiles = coverFiles()
+            val uncompressed = dbCopy.length() +
+                coverFiles.sumOf { it.length() } +
+                manifest.toJson().toString().length +
+                prefsJson.toString().length +
+                (secretsBlob?.length ?: 0)
+            if (uncompressed > BackupZipExtractor.MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                return BackupExportResult.Failed(MSG_TOO_LARGE)
             }
+            val raw = open() ?: return BackupExportResult.Failed(MSG_OPEN)
+            raw.use { stream ->
+                ZipOutputStream(BufferedOutputStream(stream)).use { zip ->
+                    putBytes(zip, ENTRY_MANIFEST, manifest.toJson().toString())
+                    putBytes(zip, ENTRY_PREFS, prefsJson.toString())
+                    if (secretsBlob != null) {
+                        putBytes(zip, ENTRY_SECRETS, secretsBlob)
+                    }
+                    zip.putNextEntry(ZipEntry(ENTRY_DB))
+                    FileInputStream(dbCopy).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                    addCovers(zip, coverFiles)
+                }
+            }
+            return BackupExportResult.Ok(downloadIds.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            BackupExportResult.Failed(e.message ?: e.javaClass.simpleName)
+            return BackupExportResult.Failed(failureMessage(e))
+        } finally {
+            dbCopy?.delete()
         }
     }
 
     private fun buildPrefsJson(): JSONObject {
         val json = JSONObject()
         for (key in BackupKeys.PREF_KEYS) {
-            val value = storage.get(key) ?: continue
-            json.put(key, value)
+            json.putStored(key, storage.read(key))
         }
         json.put(BackupKeys.CAST_FROM_PHONE, castPreferences.castFromPhone.toString())
         json.put(BackupKeys.CAST_USE_HTTP, castPreferences.useHttpForCast.toString())
@@ -118,28 +148,45 @@ class ConfigBackupService @Inject constructor(
     private fun buildSecretsJson(): JSONObject {
         val json = JSONObject()
         for (key in BackupKeys.SECRET_KEYS) {
-            val value = storage.get(key) ?: continue
-            json.put(key, value)
+            json.putStored(key, storage.read(key))
         }
         return json
     }
 
-    private fun checkpointAndCopyDb(): File {
+    /**
+     * Hold the Room connection in exclusive locking mode, checkpoint, and copy
+     * the main file only when the checkpoint reports zero busy frames.
+     * Checkpointing inside an explicit transaction does not run.
+     */
+    private fun snapshotDatabase(): File {
+        val sqlite = db.openHelper.writableDatabase
+        var exclusive = false
         try {
-            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { /* drain */ }
-        } catch (_: Exception) {
-            // Best-effort; still copy the main file.
+            sqlite.query("PRAGMA locking_mode = EXCLUSIVE").use { }
+            exclusive = true
+            sqlite.query("PRAGMA user_version").use { }
+            sqlite.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+                if (!cursor.moveToFirst() || cursor.getInt(0) != 0) {
+                    throw IllegalStateException(MSG_SNAPSHOT)
+                }
+            }
+            val src = context.getDatabasePath(DB_NAME)
+            if (!src.isFile || src.length() == 0L) {
+                throw IllegalStateException(MSG_SNAPSHOT)
+            }
+            val dest = File(context.cacheDir, "ftpmusic-backup-export-${System.currentTimeMillis()}.db")
+            src.copyTo(dest, overwrite = true)
+            return dest
+        } finally {
+            if (exclusive) {
+                try {
+                    sqlite.query("PRAGMA locking_mode = NORMAL").use { }
+                } catch (_: Exception) {
+                }
+            }
         }
-        val src = context.getDatabasePath(DB_NAME)
-        val dest = File(context.cacheDir, "ftpmusic-backup-export-${System.currentTimeMillis()}.db")
-        src.copyTo(dest, overwrite = true)
-        return dest
     }
 
-    /**
-     * Read download IDs from the checkpointed copy so manifest matches zip DB.
-     * @return null when the copy cannot be queried (caller may fall back to live DAO).
-     */
     private fun readDownloadedTrackIdsFromCopy(dbFile: File): List<String>? {
         return try {
             android.database.sqlite.SQLiteDatabase.openDatabase(
@@ -164,15 +211,41 @@ class ConfigBackupService @Inject constructor(
         }
     }
 
-    private fun addCovers(zip: ZipOutputStream) {
+    private fun coverFiles(): List<File> {
         val root = File(context.filesDir, CollectionCoverStore.DIR)
-        if (!root.isDirectory) return
-        root.walkTopDown().filter { it.isFile }.forEach { file ->
+        if (!root.isDirectory) return emptyList()
+        return root.walkTopDown()
+            .filter { it.isFile && !it.name.endsWith(".tmp") }
+            .toList()
+    }
+
+    private fun addCovers(zip: ZipOutputStream, files: List<File>) {
+        val root = File(context.filesDir, CollectionCoverStore.DIR)
+        for (file in files) {
             val rel = file.relativeTo(root).path.replace('\\', '/')
             zip.putNextEntry(ZipEntry("$ENTRY_COVERS_DIR$rel"))
             FileInputStream(file).use { it.copyTo(zip) }
             zip.closeEntry()
         }
+    }
+
+    private fun putBytes(zip: ZipOutputStream, name: String, text: String) {
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(text.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+
+    private fun JSONObject.putStored(key: String, result: SecretRead) {
+        when (result) {
+            is SecretRead.Ok -> put(key, result.value)
+            SecretRead.Missing -> Unit
+            is SecretRead.Failed -> throw IllegalStateException(MSG_READ)
+        }
+    }
+
+    private fun failureMessage(e: Exception): String {
+        val msg = e.message
+        return if (msg != null && msg in KNOWN_FAILURES) msg else MSG_EXPORT
     }
 
     companion object {
@@ -183,5 +256,20 @@ class ConfigBackupService @Inject constructor(
         const val ENTRY_DB = "ftpmusic.db"
         const val ENTRY_COVERS_DIR = "collection_covers/"
         const val MIME_ZIP = "application/zip"
+
+        const val MSG_SNAPSHOT = "Could not snapshot the library"
+        const val MSG_TOO_LARGE = "Backup is too large to restore"
+        const val MSG_OPEN = "Could not open destination"
+        const val MSG_READ = "Could not read settings"
+        const val MSG_EXPORT = "Could not export backup"
+        const val MSG_BUSY = "Backup already running"
+
+        private val KNOWN_FAILURES = setOf(
+            MSG_SNAPSHOT,
+            MSG_TOO_LARGE,
+            MSG_OPEN,
+            MSG_READ,
+            "Passphrase required when including secrets",
+        )
     }
 }

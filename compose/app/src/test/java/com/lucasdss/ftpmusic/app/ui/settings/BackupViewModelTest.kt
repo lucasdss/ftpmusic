@@ -1,8 +1,12 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
 import android.net.Uri
+import com.lucasdss.ftpmusic.app.data.backup.BackupArchive
 import com.lucasdss.ftpmusic.app.data.backup.BackupExportResult
+import com.lucasdss.ftpmusic.app.data.backup.BackupFolderCopy
 import com.lucasdss.ftpmusic.app.data.backup.BackupRestoreResult
+import com.lucasdss.ftpmusic.app.data.backup.BackupScheduleStore
+import com.lucasdss.ftpmusic.app.data.backup.BackupScheduler
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
 import com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
 import io.mockk.coEvery
@@ -27,6 +31,10 @@ import org.junit.Test
 class BackupViewModelTest {
     private val backupService: ConfigBackupService = mockk()
     private val restoreService: ConfigRestoreService = mockk()
+    private val schedule: BackupScheduleStore = mockk(relaxed = true)
+    private val scheduler: BackupScheduler = mockk(relaxed = true)
+    private val archive: BackupArchive = mockk(relaxed = true)
+    private val folder: BackupFolderCopy = mockk(relaxed = true)
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var viewModel: BackupViewModel
 
@@ -34,7 +42,15 @@ class BackupViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         every { backupService.suggestedFileName() } returns "ftpmusic-backup-20260101.zip"
-        viewModel = BackupViewModel(backupService, restoreService)
+        every { archive.epochs() } returns emptyList()
+        viewModel = BackupViewModel(
+            backupService,
+            restoreService,
+            schedule,
+            scheduler,
+            archive,
+            folder,
+        )
     }
 
     @After

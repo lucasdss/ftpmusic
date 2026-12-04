@@ -70,6 +70,10 @@ class FtpmusicApp :
 
     @Inject lateinit var configRestoreService: com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
 
+    @Inject lateinit var backupScheduleStore: com.lucasdss.ftpmusic.app.data.backup.BackupScheduleStore
+
+    @Inject lateinit var backupScheduler: com.lucasdss.ftpmusic.app.data.backup.BackupScheduler
+
     override fun onCreate() {
         super.onCreate()
         // N7: a process boundary in the ring. Without it a process death reads
@@ -183,6 +187,11 @@ class FtpmusicApp :
         // Start metadata sync — initial run, then periodic via WorkManager
         metadataSyncWorker.start()
         schedulePeriodicMetadataSync()
+        try {
+            backupScheduler.sync(backupScheduleStore.enabled())
+        } catch (e: Exception) {
+            Log.w("ftpmusic-backup", "schedule backup failed: ${e.javaClass.simpleName}")
+        }
         observeForegroundSyncHealth()
         // ADR-0140: cold-start Play update probe (issue tray); fail-soft.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

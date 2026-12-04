@@ -157,7 +157,7 @@ class SettingsLeavesSmokeComposeTest {
         composeRule.setContent { BackupSettingsScreen(viewModel = backupVm) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.settings_page_backup)).assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_backup_export").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_backup_export").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_backup_include_secrets")
             .performScrollTo()
             .performClick()

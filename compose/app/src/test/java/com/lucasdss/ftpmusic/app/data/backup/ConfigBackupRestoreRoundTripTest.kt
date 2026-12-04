@@ -4,10 +4,9 @@ import android.app.Application
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.lucasdss.ftpmusic.app.data.db.AppDatabase
-import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.security.SecretRead
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.CastPreferences
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
@@ -32,44 +31,50 @@ class ConfigBackupRestoreRoundTripTest {
     private val storage: SecureStorage = mockk(relaxed = true)
     private val castPreferences: CastPreferences = mockk(relaxed = true)
     private val db: AppDatabase = mockk(relaxed = true)
-    private val trackDao: TrackDao = mockk(relaxed = true)
+    private var checkpointBusy = 0
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        every { storage.get(SecureStorage.KEY_URL) } returns "https://music.example"
-        every { storage.get(SecureStorage.KEY_USERNAME) } returns "alice"
-        every { storage.get(any()) } answers {
-            val key = firstArg<String>()
-            when (key) {
-                SecureStorage.KEY_URL -> "https://music.example"
-                SecureStorage.KEY_USERNAME -> "alice"
-                else -> null
+        every { storage.read(any()) } answers {
+            when (firstArg<String>()) {
+                SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")
+                SecureStorage.KEY_USERNAME -> SecretRead.Ok("alice")
+                else -> SecretRead.Missing
             }
         }
         every { castPreferences.castFromPhone } returns true
         every { castPreferences.useHttpForCast } returns false
-        coEvery { trackDao.getDownloadedTrackIds() } returns listOf("id-1", "id-2")
         val openHelper = mockk<androidx.sqlite.db.SupportSQLiteOpenHelper>(relaxed = true)
         val sqliteDb = mockk<androidx.sqlite.db.SupportSQLiteDatabase>(relaxed = true)
         every { db.openHelper } returns openHelper
         every { openHelper.writableDatabase } returns sqliteDb
-        every { sqliteDb.query(any<String>()) } returns mockk(relaxed = true)
-        // Empty main DB file for copy
-        val dbFile = context.getDatabasePath(ConfigBackupService.DB_NAME)
-        dbFile.parentFile?.mkdirs()
-        dbFile.writeBytes(ByteArray(32) { 7 })
+        every { sqliteDb.query(any<String>()) } answers {
+            val sql = firstArg<String>()
+            val cursor = mockk<android.database.Cursor>(relaxed = true)
+            if (sql.contains("wal_checkpoint")) {
+                every { cursor.moveToFirst() } returns true
+                every { cursor.getInt(0) } answers { checkpointBusy }
+            }
+            cursor
+        }
+        BackupTestFixtures.writeSqliteDb(
+            context.getDatabasePath(ConfigBackupService.DB_NAME),
+            userVersion = 1,
+            downloadedIds = listOf("id-1", "id-2"),
+        )
     }
+
+    private fun service() = ConfigBackupService(
+        context = context,
+        storage = storage,
+        castPreferences = castPreferences,
+        db = db,
+    )
 
     @Test
     fun `export zip contains manifest prefs and db then extracts safely`() = runBlocking {
-        val service = ConfigBackupService(
-            context = context,
-            storage = storage,
-            castPreferences = castPreferences,
-            db = db,
-            trackDao = trackDao,
-        )
+        val service = service()
         val out = File(context.cacheDir, "roundtrip-${System.currentTimeMillis()}.zip")
         val result = service.exportToUri(
             uri = Uri.fromFile(out),
@@ -101,22 +106,15 @@ class ConfigBackupRestoreRoundTripTest {
 
     @Test
     fun `export with secrets writes decryptable secrets blob`() = runBlocking {
-        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "s3cret"
-        every { storage.get(any()) } answers {
+        every { storage.read(any()) } answers {
             when (firstArg<String>()) {
-                SecureStorage.KEY_URL -> "https://music.example"
-                SecureStorage.KEY_USERNAME -> "alice"
-                SecureStorage.KEY_PASSWORD -> "s3cret"
-                else -> null
+                SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")
+                SecureStorage.KEY_USERNAME -> SecretRead.Ok("alice")
+                SecureStorage.KEY_PASSWORD -> SecretRead.Ok("s3cret")
+                else -> SecretRead.Missing
             }
         }
-        val service = ConfigBackupService(
-            context = context,
-            storage = storage,
-            castPreferences = castPreferences,
-            db = db,
-            trackDao = trackDao,
-        )
+        val service = service()
         val out = File(context.cacheDir, "secrets-rt-${System.currentTimeMillis()}.zip")
         val result = service.exportToUri(
             uri = Uri.fromFile(out),
@@ -141,14 +139,7 @@ class ConfigBackupRestoreRoundTripTest {
             userVersion = 1,
             downloadedIds = listOf("from-copy-1", "from-copy-2"),
         )
-        coEvery { trackDao.getDownloadedTrackIds() } returns listOf("stale-dao-id")
-        val service = ConfigBackupService(
-            context = context,
-            storage = storage,
-            castPreferences = castPreferences,
-            db = db,
-            trackDao = trackDao,
-        )
+        val service = service()
         val out = File(context.cacheDir, "ids-from-copy-${System.currentTimeMillis()}.zip")
         val result = service.exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null)
         assertTrue(result is BackupExportResult.Ok)
@@ -161,5 +152,25 @@ class ConfigBackupRestoreRoundTripTest {
                 .readText(),
         )
         assertEquals(listOf("from-copy-1", "from-copy-2"), manifest.downloadedTrackIds)
+    }
+
+    @Test
+    fun `busy checkpoint does not create a zip`() = runBlocking {
+        checkpointBusy = 1
+        val out = File(context.cacheDir, "busy-${System.currentTimeMillis()}.zip")
+        val result = service().exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null)
+        assertTrue(result is BackupExportResult.Failed)
+        assertEquals(ConfigBackupService.MSG_SNAPSHOT, (result as BackupExportResult.Failed).message)
+        assertFalse(out.exists())
+    }
+
+    @Test
+    fun `keystore failure does not create a zip`() = runBlocking {
+        every { storage.read(any()) } returns SecretRead.Failed(IllegalStateException("locked"))
+        val out = File(context.cacheDir, "read-fail-${System.currentTimeMillis()}.zip")
+        val result = service().exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null)
+        assertTrue(result is BackupExportResult.Failed)
+        assertEquals(ConfigBackupService.MSG_READ, (result as BackupExportResult.Failed).message)
+        assertFalse(out.exists())
     }
 }
