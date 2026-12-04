@@ -4,6 +4,7 @@ import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.CachedAlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.db.GenreDao
+import com.lucasdss.ftpmusic.app.data.db.GenreEntity
 import com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
@@ -1177,6 +1178,45 @@ class LibraryViewModelTest {
         val state = viewModel.state.first { it.genres.isNotEmpty() }
 
         assertEquals(listOf("Rock", "Jazz", "Blues"), state.genres)
+    }
+
+    @Test
+    fun `loadGenres pads a single recent genre from popularity`() = runTest(testDispatcher) {
+        every { storage.get(SecureStorage.KEY_USERNAME) } returns "user"
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
+        coEvery { api.getArtists(any()) } returns buildArtistResponse(emptyList())
+        coEvery { api.getAlbumList2("newest", 50, 0, any()) } returns buildAlbumListResponse(emptyList())
+        coEvery { api.getAlbumList2("newest", 10, 0, any()) } returns buildAlbumListResponse(emptyList())
+        coEvery { trackDao.getRecentlyPlayed(20) } returns emptyList()
+
+        coEvery { genreDao.getRecentlyPlayedGenres() } returns listOf("Ambient")
+        coEvery { genreDao.getAllByPopularity() } returns listOf(
+            GenreEntity(name = "Rock", songCount = 20),
+            GenreEntity(name = "Ambient", songCount = 4),
+            GenreEntity(name = "Jazz", songCount = 3),
+        )
+
+        viewModel =
+            LibraryViewModel(
+                api, trackDao, genreDao, genreMixDao, playlistDao,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                downloadManager, storage, playbackManager,
+                mockk<OfflineModeManager>(relaxed = true),
+                mockk<com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository>(relaxed = true),
+                mockk<com.lucasdss.ftpmusic.app.data.db.RadioFavoriteDao>(relaxed = true),
+                dailyMixRepository = dailyMixRepository,
+                userCoverLibrary = mockk(relaxed = true),
+                genreCoverRepository = mockk(relaxed = true),
+                ioDispatcher = testDispatcher,
+            )
+        viewModel.loadGenres()
+        val state = viewModel.state.first { it.genres.size >= 2 }
+
+        assertEquals(listOf("Ambient", "Rock", "Jazz"), state.genres)
     }
 
     // ── Radio stations tests ───────────────────────────────────────────────

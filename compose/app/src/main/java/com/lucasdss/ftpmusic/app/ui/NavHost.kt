@@ -1,10 +1,5 @@
 package com.lucasdss.ftpmusic.app.ui
 import androidx.activity.ComponentActivity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -73,6 +69,7 @@ import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.IssueStatusIcon
 import com.lucasdss.ftpmusic.app.ui.components.IssueStatusSheet
 import com.lucasdss.ftpmusic.app.ui.components.rememberAppHeaderScrollState
+import com.lucasdss.ftpmusic.app.ui.components.miniPlayerScrollSlide
 import com.lucasdss.ftpmusic.app.ui.components.rememberMiniPlayerScrollVisibility
 import com.lucasdss.ftpmusic.app.ui.components.withMiniPlayerScrollVisibility
 import com.lucasdss.ftpmusic.app.ui.favorites.FavoritesScreen
@@ -123,6 +120,49 @@ data class BottomNavItem(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 )
+
+/**
+ * Mini player. Position ticks stay in this function so the shell does not
+ * recompose at 5 Hz. On primary tabs the caller slides it with
+ * [miniPlayerScrollSlide]; detail routes keep it in the bottom bar.
+ */
+@Composable
+private fun ShellMiniPlayer(
+    playbackViewModel: PlaybackViewModel,
+    playbackState: com.lucasdss.ftpmusic.app.playback.PlaybackState,
+    coverArtUrl: String?,
+    colors: PlayerBarColors,
+    onOpenNowPlaying: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val position by playbackViewModel.positionMs.collectAsStateWithLifecycle(0L)
+    val onPlayPause = remember(playbackViewModel) { { playbackViewModel.playPause() } }
+    val onSkipPrev = remember(playbackViewModel) { { playbackViewModel.skipPrev() } }
+    val onSkipNext = remember(playbackViewModel) { { playbackViewModel.skipNext() } }
+    val onSeek = remember(playbackViewModel) { { fraction: Float -> playbackViewModel.seekTo(fraction) } }
+    PlayerBar(
+        state = PlayerBarState(
+            title = playbackState.title,
+            artist = playbackState.artist,
+            isPlaying = playbackState.isPlaying,
+            isBuffering = playbackState.isBuffering,
+            coverArtUrl = coverArtUrl,
+            isCasting = playbackState.isCasting,
+            castDeviceName = playbackState.castDeviceName,
+            priorityQueueSize = playbackState.priorityQueueSize,
+            isQueueSynced = playbackState.isQueueSynced,
+            colors = colors,
+        ),
+        position = position,
+        duration = playbackState.duration,
+        onPlayPause = onPlayPause,
+        onSkipPrev = onSkipPrev,
+        onSkipNext = onSkipNext,
+        onSeek = onSeek,
+        onClick = onOpenNowPlaying,
+        modifier = modifier,
+    )
+}
 
 @Suppress("ThrowsCount") // CancellationException rethrows in nested LaunchedEffects
 @Composable
@@ -411,48 +451,21 @@ fun FtpmusicNavHost() {
     Scaffold(
         bottomBar = {
             Column(Modifier.navigationBarsPadding()) {
-                // Unified player bar — adapts to isCasting automatically.
-                // ADR-0070: hide idle mini (Spotify / Apple / YT) when no track.
-                // ADR-0114: discrete hide while primary-tab lists scroll; nav stays.
-                val showMiniSlot =
-                    !isFullPlayer && !isLoginScreen && playbackState.isVisible && miniScroll.visible
-                AnimatedVisibility(
-                    visible = showMiniSlot,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    // P1: collect the position tick HERE (bottomBar scope), not
-                    // in the NavHost scope — only this subtree recomposes 5 Hz.
-                    val position by playbackViewModel.positionMs.collectAsStateWithLifecycle(0L)
-                    // P3: stable callbacks so the mini player tree skips when
-                    // only the position tick changed.
-                    val miniOnPlayPause = remember(playbackViewModel) { { playbackViewModel.playPause() } }
-                    val miniOnSkipPrev = remember(playbackViewModel) { { playbackViewModel.skipPrev() } }
-                    val miniOnSkipNext = remember(playbackViewModel) { { playbackViewModel.skipNext() } }
-                    val miniOnSeek =
-                        remember(playbackViewModel) { { fraction: Float -> playbackViewModel.seekTo(fraction) } }
-                    val miniOnClick = remember(navController) { { navController.navigate("nowplaying") } }
-                    PlayerBar(
-                        state = PlayerBarState(
-                            title = playbackState.title,
-                            artist = playbackState.artist,
-                            isPlaying = playbackState.isPlaying,
-                            isBuffering = playbackState.isBuffering,
-                            coverArtUrl = miniCoverUrl,
-                            isCasting = playbackState.isCasting,
-                            castDeviceName = playbackState.castDeviceName,
-                            priorityQueueSize = playbackState.priorityQueueSize,
-                            isQueueSynced = playbackState.isQueueSynced,
-                            colors = miniPlayerColors,
-                        ),
-                        position = position,
-                        duration = playbackState.duration,
-                        onPlayPause = miniOnPlayPause,
-                        onSkipPrev = miniOnSkipPrev,
-                        onSkipNext = miniOnSkipNext,
-                        onSeek = miniOnSeek,
-                        onClick = miniOnClick,
-                        modifier = Modifier,
+                // ADR-0070: hide idle mini when no track. Primary tabs overlay the
+                // mini and slide it (miniPlayerScrollSlide) so Scaffold height stays
+                // fixed during a fling. Detail routes keep it in this bar: they do
+                // not hide the mini on scroll.
+                val trackLoaded = playbackState.isVisible && !isFullPlayer && !isLoginScreen
+                if (trackLoaded && !showHeader) {
+                    val openNowPlaying = remember(navController) {
+                        { navController.navigate("nowplaying") }
+                    }
+                    ShellMiniPlayer(
+                        playbackViewModel = playbackViewModel,
+                        playbackState = playbackState,
+                        coverArtUrl = miniCoverUrl,
+                        colors = miniPlayerColors,
+                        onOpenNowPlaying = openNowPlaying,
                     )
                 }
                 if (showBottomBar) {
@@ -591,7 +604,8 @@ fun FtpmusicNavHost() {
                 AppHeaderOffsetPx { headerScroll.offsetPx }
             }
             // ADR-0143: reserve mini height in list contentPadding while a track is
-            // loaded (not tied to miniScroll.visible — absorbs reveal remasure).
+            // loaded. The mini overlays primary tabs, so this pad clears it without
+            // a second gap, and it stays put while the bar slides.
             val miniBottomPad = resolveMiniPlayerBottomContentPadding(
                 trackLoaded = playbackState.isVisible && !isFullPlayer && !isLoginScreen,
                 miniHeight = miniPlayerHeight(),
@@ -1663,6 +1677,37 @@ fun FtpmusicNavHost() {
                         .zIndex(1f)
                         .padding(top = spacingL(), end = spacingL()),
                 )
+            }
+
+            // Primary-tab mini sits over the list. The clip box keeps the slide
+            // off the nav bar. List bottom padding still clears the bar when it
+            // is showing, and the revealed band is list content when it hides.
+            val trackLoaded = playbackState.isVisible && !isFullPlayer && !isLoginScreen
+            if (trackLoaded && showHeader) {
+                val openNowPlaying = remember(navController) {
+                    { navController.navigate("nowplaying") }
+                }
+                val miniTravelPx = with(density) { miniPlayerHeight().roundToPx() }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(miniPlayerHeight())
+                        .zIndex(1f)
+                        .clipToBounds(),
+                ) {
+                    ShellMiniPlayer(
+                        playbackViewModel = playbackViewModel,
+                        playbackState = playbackState,
+                        coverArtUrl = miniCoverUrl,
+                        colors = miniPlayerColors,
+                        onOpenNowPlaying = openNowPlaying,
+                        modifier = Modifier.miniPlayerScrollSlide(
+                            visible = miniScroll.visible,
+                            travelPx = miniTravelPx,
+                        ),
+                    )
+                }
             }
 
             if (showIssueSheet && issueHeaderState.issues.isNotEmpty()) {

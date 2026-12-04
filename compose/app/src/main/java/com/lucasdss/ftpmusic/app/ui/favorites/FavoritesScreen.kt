@@ -1525,6 +1525,7 @@ private fun LikedFavoritesList(
     LazyColumn(
         Modifier.testTag("favorites_liked_list"),
         state = listState,
+        contentPadding = PaddingValues(bottom = LocalMiniPlayerBottomContentPadding.current),
     ) {
         if (state.tracks.isNotEmpty()) {
             item { FavoriteSectionHeader("Tracks", Icons.Filled.ThumbUp) }
@@ -1634,6 +1635,7 @@ private fun DislikedFavoritesList(
     LazyColumn(
         Modifier.testTag("favorites_disliked_list"),
         state = listState,
+        contentPadding = PaddingValues(bottom = LocalMiniPlayerBottomContentPadding.current),
     ) {
         if (state.dislikedTracks.isNotEmpty()) {
             item { FavoriteSectionHeader("Tracks", Icons.Filled.ThumbDown, tint = dislikeTint) }

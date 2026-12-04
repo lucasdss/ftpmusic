@@ -1013,7 +1013,7 @@ fun LibraryContent(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + miniBottomPad)
                     .semantics { testTag = "library_create_playlist_fab" },
                 containerColor = BrandTeal,
             ) {
@@ -1037,7 +1037,7 @@ fun LibraryContent(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + miniBottomPad)
                     .semantics { testTag = "library_add_radio_fab" },
                 containerColor = BrandTeal,
             ) {

@@ -223,6 +223,33 @@ data class MixCard(
     val activeVersion: Int = 1,
 )
 
+/** Tuned In chip cap. The shelf stays a bounded FlowRow. */
+internal const val HOME_TUNED_IN_LIMIT = 8
+
+/**
+ * Recently played genres first, then popularity, blanks dropped, names unique.
+ * A one-genre listening session no longer replaces the rest of the shelf.
+ */
+internal fun mergeHomeGenres(
+    recent: List<String>,
+    popular: List<String>,
+    limit: Int = HOME_TUNED_IN_LIMIT,
+): List<String> {
+    if (limit <= 0) return emptyList()
+    val out = ArrayList<String>(limit)
+    val seen = HashSet<String>(limit * 2)
+    fun add(name: String) {
+        if (out.size >= limit) return
+        if (name.isBlank() || !seen.add(name)) return
+        out.add(name)
+    }
+    for (name in recent) add(name)
+    if (out.size < limit) {
+        for (name in popular) add(name)
+    }
+    return out
+}
+
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val api: SubsonicApi,
@@ -353,6 +380,9 @@ class LibraryViewModel @Inject constructor(
 
     /** Single-flight Recently Added TTL path (init + first Home RESUMED). */
     private val homeRecentMutex = Mutex()
+
+    /** Resume and pull-to-refresh both call [loadGenresInternal]; the later call waits. */
+    private val genresLoadMutex = Mutex()
 
     init {
         if (username().isNotEmpty()) {
@@ -874,32 +904,34 @@ class LibraryViewModel @Inject constructor(
     }
 
     private suspend fun loadGenresInternal() {
-        try {
-            val recentGenres = genreDao.getRecentlyPlayedGenres()
-            if (recentGenres.isNotEmpty()) {
-                _state.value = _state.value.copy(genres = recentGenres.take(8))
+        genresLoadMutex.withLock {
+            try {
+                val recentGenres = genreDao.getRecentlyPlayedGenres()
+                val popularNames = genreDao.getAllByPopularity().map { it.name }
+                val merged = mergeHomeGenres(recentGenres, popularNames)
+                if (merged.isEmpty()) {
+                    if (isLocalOnly()) {
+                        _state.value = _state.value.copy(genres = emptyList())
+                        return@withLock
+                    }
+                    syncGenres()
+                    val synced = mergeHomeGenres(
+                        genreDao.getRecentlyPlayedGenres(),
+                        genreDao.getAllByPopularity().map { it.name },
+                    )
+                    _state.value = _state.value.copy(genres = synced)
+                    if (synced.isNotEmpty()) refreshGenreCoversInternal()
+                    return@withLock
+                }
+                _state.value = _state.value.copy(genres = merged)
                 refreshGenreCoversInternal()
-                return
+                // Hourly catalog refresh only when nothing has been played yet.
+                // A played genre still pads from the local popularity table above.
+                if (recentGenres.isEmpty() && !isLocalOnly()) maybeSyncGenres()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("ftpmusic-library", "loadGenres: ${e.message}")
             }
-            val allGenres = genreDao.getAllByPopularity()
-            if (allGenres.isNotEmpty()) {
-                _state.value = _state.value.copy(genres = allGenres.map { it.name }.take(8))
-                refreshGenreCoversInternal()
-                // Background refresh only when online
-                if (!isLocalOnly()) maybeSyncGenres()
-                return
-            }
-            // No cached genres — fetch from API only when online
-            if (isLocalOnly()) {
-                _state.value = _state.value.copy(genres = emptyList())
-                return
-            }
-            syncGenres()
-            val synced = genreDao.getAllByPopularity()
-            _state.value = _state.value.copy(genres = synced.map { it.name }.take(4))
-            refreshGenreCoversInternal()
-        } catch (e: Exception) {
-            android.util.Log.w("ftpmusic-library", "loadGenres: ${e.message}")
         }
     }
 

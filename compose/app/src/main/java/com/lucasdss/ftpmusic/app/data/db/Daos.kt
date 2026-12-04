@@ -877,8 +877,17 @@ interface GenreDao {
     @Query("SELECT * FROM genres WHERE name IN (:names)")
     suspend fun getGenresByNames(names: List<String>): List<GenreEntity>
 
+    /**
+     * Latest play per genre. `ORDER BY last_played_at` without `GROUP BY` is not
+     * recency: one listening session then fills the whole limit with that genre.
+     * Cap matches [com.lucasdss.ftpmusic.app.ui.library.HOME_TUNED_IN_LIMIT].
+     */
     @Query(
-        "SELECT DISTINCT t.genre FROM tracks t WHERE t.genre IS NOT NULL AND t.play_count > 0 ORDER BY t.last_played_at DESC LIMIT 10",
+        "SELECT t.genre FROM tracks t " +
+            "WHERE t.genre IS NOT NULL AND t.genre != '' AND t.play_count > 0 " +
+            "GROUP BY t.genre " +
+            "ORDER BY MAX(t.last_played_at) DESC " +
+            "LIMIT 8",
     )
     suspend fun getRecentlyPlayedGenres(): List<String>
 }

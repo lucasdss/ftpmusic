@@ -1,17 +1,26 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
+import com.lucasdss.ftpmusic.app.ui.theme.LocalReduceMotion
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -62,6 +71,28 @@ class MiniPlayerScrollVisibility internal constructor(
     companion object {
         const val IDLE_DELAY_MS = 200L
     }
+}
+
+/**
+ * Slide the mini player off the list without changing its layout height.
+ * [travelPx] is the bar height. The fraction is read in layout and draw, so a
+ * fling does not remeasure the list. Parent must clip, or the bar draws over the nav.
+ */
+@Composable
+fun Modifier.miniPlayerScrollSlide(visible: Boolean, travelPx: Int): Modifier {
+    val reduceMotion = LocalReduceMotion.current
+    val hidden = remember { Animatable(if (visible) 0f else 1f) }
+    LaunchedEffect(visible, reduceMotion, travelPx) {
+        val target = if (visible) 0f else 1f
+        if (reduceMotion || travelPx <= 0) {
+            hidden.snapTo(target)
+        } else {
+            hidden.animateTo(target, tween(durationMillis = 180))
+        }
+    }
+    return this
+        .offset { IntOffset(0, (hidden.value * travelPx).roundToInt()) }
+        .graphicsLayer { alpha = 1f - hidden.value }
 }
 
 @Composable

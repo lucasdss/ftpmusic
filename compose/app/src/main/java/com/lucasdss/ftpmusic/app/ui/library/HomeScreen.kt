@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.data.db.AlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.ui.*
@@ -223,7 +224,9 @@ fun HomeScreen(
                     viewModel.softRefreshHome()
                 }
             }
-            val scrollInProgress = listState.isScrollInProgress
+            // Read inside album cards only. A screen-level read rebuilds this
+            // list when a fling starts and when it stops.
+            val scrollInProgress = remember(listState) { { listState.isScrollInProgress } }
             val cardDecode = albumCardWidth()
             val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
             Column(
@@ -471,58 +474,12 @@ fun HomeScreen(
                                     .semantics { testTag = "home_fav_albums_row" },
                             ) {
                                 items(state.starredAlbums, key = { it.id }, contentType = { "album" }) { album ->
-                                    Column(
-                                        Modifier.width(albumCardWidth()).clickable { onAlbumClick(album.id) },
-                                    ) {
-                                        Box(
-                                            Modifier.width(albumCardWidth()).aspectRatio(1f)
-                                                .clip(RoundedCornerShape(cornerM())).background(Color(0xFF1E1E1E)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            val url = rememberPreferredCoverArt(
-                                                coverArtId = album.coverArtUrl,
-                                                artist = album.artist,
-                                                album = album.name,
-                                                size = with(LocalDensity.current) {
-                                                    cardDecode.roundToPx().coerceAtLeast(1)
-                                                },
-                                            )
-                                            if (url != null) {
-                                                CoverArtImage(
-                                                    url = url,
-                                                    contentDescription = album.name,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    fallbackArtist = album.artist,
-                                                    fallbackAlbum = album.name,
-                                                    decodeSize = cardDecode,
-                                                    allowFallbackFetch = !scrollInProgress,
-                                                )
-                                            } else {
-                                                Icon(
-                                                    Icons.Default.Album,
-                                                    null,
-                                                    tint = Color(0xFF444444),
-                                                    modifier = Modifier.size(36.dp),
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(spacingBelowArt()))
-                                        Text(
-                                            album.name,
-                                            color = Color.White,
-                                            fontSize = textBodyM(),
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            album.artist ?: "Unknown artist",
-                                            color = NavUnselected,
-                                            fontSize = textLabelM(),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    HomeStarredAlbumCard(
+                                        album = album,
+                                        decodeSize = cardDecode,
+                                        scrollInProgress = scrollInProgress,
+                                        onClick = { onAlbumClick(album.id) },
+                                    )
                                 }
                             }
                         }
@@ -842,16 +799,78 @@ private fun HomeSectionHeader(
 }
 
 @Composable
+private fun HomeStarredAlbumCard(
+    album: AlbumEntity,
+    decodeSize: androidx.compose.ui.unit.Dp,
+    scrollInProgress: () -> Boolean,
+    onClick: () -> Unit,
+) {
+    val scrolling = scrollInProgress()
+    Column(Modifier.width(albumCardWidth()).clickable { onClick() }) {
+        Box(
+            Modifier
+                .width(albumCardWidth())
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(cornerM()))
+                .background(Color(0xFF1E1E1E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val url = rememberPreferredCoverArt(
+                coverArtId = album.coverArtUrl,
+                artist = album.artist,
+                album = album.name,
+                size = with(LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(1) },
+            )
+            if (url != null) {
+                CoverArtImage(
+                    url = url,
+                    contentDescription = album.name,
+                    modifier = Modifier.fillMaxSize(),
+                    fallbackArtist = album.artist,
+                    fallbackAlbum = album.name,
+                    decodeSize = decodeSize,
+                    allowFallbackFetch = !scrolling,
+                )
+            } else {
+                Icon(
+                    Icons.Default.Album,
+                    null,
+                    tint = Color(0xFF444444),
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(spacingBelowArt()))
+        Text(
+            album.name,
+            color = Color.White,
+            fontSize = textBodyM(),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            album.artist ?: "Unknown artist",
+            color = NavUnselected,
+            fontSize = textLabelM(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun AlbumCardDesign(
     album: Album,
     isActive: Boolean = false,
-    scrollInProgress: Boolean = false,
+    scrollInProgress: () -> Boolean = { false },
     decodeSize: androidx.compose.ui.unit.Dp = albumCardWidth(),
     downloadStatus: String = "none",
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
 ) {
+    val scrolling = scrollInProgress()
     Column(Modifier.width(albumCardWidth()).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Box(
             Modifier
@@ -875,7 +894,7 @@ private fun AlbumCardDesign(
                     fallbackArtist = album.artist,
                     fallbackAlbum = album.name,
                     decodeSize = decodeSize,
-                    allowFallbackFetch = !scrollInProgress,
+                    allowFallbackFetch = !scrolling,
                 )
             } else {
                 Icon(Icons.Default.Album, null, tint = Color(0xFF444444), modifier = Modifier.size(36.dp))
@@ -888,7 +907,7 @@ private fun AlbumCardDesign(
                         .background(Color.Black.copy(alpha = 0.4f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ScrollAwareEqBars(scrollInProgress = scrollInProgress)
+                    ScrollAwareEqBars(scrollInProgress = scrolling)
                 }
             }
             AlbumDownloadBadge(downloadStatus, Modifier.align(Alignment.BottomEnd).padding(4.dp))
