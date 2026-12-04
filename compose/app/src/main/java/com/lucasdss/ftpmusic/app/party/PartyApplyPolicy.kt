@@ -8,6 +8,7 @@ object PartyApplyPolicy {
     const val HEARTBEAT_PLAYING_MS = 1_000L
     const val HEARTBEAT_PAUSED_MS = 15_000L
     const val HEARTBEAT_SEEK_GAP_MS = 2_000L
+    const val HEARTBEAT_SETTLE_WINDOW_MS = 2_000L
 
     /**
      * Shorter cadence while the player has not reached a seek. Session still
@@ -17,8 +18,11 @@ object PartyApplyPolicy {
         sessionPlaying: Boolean,
         playerPositionMs: Long,
         sessionPositionMs: Long,
+        settling: Boolean = false,
     ): Long {
-        if (kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS) {
+        if (settling &&
+            kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS
+        ) {
             return HEARTBEAT_AFTER_POSITION_MS
         }
         if (sessionPlaying) return HEARTBEAT_PLAYING_MS
@@ -26,8 +30,14 @@ object PartyApplyPolicy {
     }
 
     /** Session position while the player is still on the pre-seek playhead. */
-    fun heartbeatReportPositionMs(playerPositionMs: Long, sessionPositionMs: Long): Long {
-        if (kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS) {
+    fun heartbeatReportPositionMs(
+        playerPositionMs: Long,
+        sessionPositionMs: Long,
+        settling: Boolean = false,
+    ): Long {
+        if (settling &&
+            kotlin.math.abs(playerPositionMs - sessionPositionMs) > HEARTBEAT_SEEK_GAP_MS
+        ) {
             return sessionPositionMs
         }
         return playerPositionMs
@@ -72,9 +82,9 @@ object PartyApplyPolicy {
     }
 
     /**
-     * Queue-only same-entry deltas must not re-seek from stale session positionMs
-     * (heartbeat projection is not applied on Android). Transport apply only when
-     * transport identity/state actually changed, or Dual already matched (skip rebuild).
+     * Queue-only same-entry deltas must not re-seek from stale session positionMs.
+     * Transport apply only when transport identity/state actually changed, or Dual
+     * already matched (skip rebuild).
      */
     fun shouldApplyTransport(
         queueChanged: Boolean,

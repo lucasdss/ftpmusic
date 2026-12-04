@@ -57,6 +57,14 @@ data class PartyTransport(
     val updatedAt: String = "",
 )
 
+data class PartyProjectionEvent(
+    val positionMs: Long? = null,
+    val state: String = "",
+    val trackId: String = "",
+    val entryId: String = "",
+    val updatedAt: String = "",
+)
+
 data class PartyHealth(
     val ok: Boolean,
     val ndReachable: Boolean,

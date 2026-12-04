@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
+import android.os.SystemClock
 import android.util.Log
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
@@ -50,6 +51,7 @@ class PartyPlaybackNode @Inject constructor(
     private var deviceId: String? = null
     private var lastSession: PartySessionDocument? = null
     @Volatile private var heartbeatNow: Boolean = false
+    @Volatile private var settleUntilElapsedMs: Long = 0L
 
     fun start(sessionId: String, memberToken: String, deviceId: String? = null) {
         stopInternal(clearFence = false)
@@ -158,6 +160,7 @@ class PartyPlaybackNode @Inject constructor(
         deviceId = null
         lastSession = null
         heartbeatNow = false
+        settleUntilElapsedMs = 0L
         commander.localTransportApplier = null
         if (clearFence) fence.setActive(false)
     }
@@ -240,6 +243,14 @@ class PartyPlaybackNode @Inject constructor(
                     return
                 }
                 applySession(snap)
+            }
+            "projection" -> {
+                val updated = PartyProjectionApplier.apply(
+                    session = lastSession,
+                    projection = runCatching { PartyJson.parseProjection(data) }.getOrNull() ?: return,
+                ) ?: return
+                lastSession = updated
+                mirror.updateSession(updated)
             }
             "suggestion" -> {
                 val sug = runCatching { PartyJson.parseSuggestion(data) }.getOrNull() ?: return
@@ -408,6 +419,7 @@ class PartyPlaybackNode @Inject constructor(
     }
 
     private fun applyTransport(intent: PartyPlaybackIntent, pureSeek: Boolean) {
+        settleUntilElapsedMs = SystemClock.elapsedRealtime() + PartyApplyPolicy.HEARTBEAT_SETTLE_WINDOW_MS
         playbackManager.applyPartyTransport(
             index = intent.startIndex,
             playing = intent.playing,
@@ -432,7 +444,11 @@ class PartyPlaybackNode @Inject constructor(
             if (!scope.isActive || this.sessionId != sessionId) break
             try {
                 val snap = withContext(Dispatchers.Main) {
-                    val p = PlayerHolder.player
+                    val p = if (PlayerHolder.isCasting) {
+                        PlayerHolder.player
+                    } else {
+                        PlayerHolder.exoPlayer ?: PlayerHolder.player
+                    }
                     val sid = lastSession
                     val dualIds = playbackManager.currentQueueMediaIdList()
                     val idx = playbackManager.currentQueueIndex()
@@ -454,14 +470,17 @@ class PartyPlaybackNode @Inject constructor(
                         transportUpdatedAt = sid?.transport?.updatedAt.orEmpty(),
                     )
                 }
+                val settling = SystemClock.elapsedRealtime() < settleUntilElapsedMs
                 nextIntervalMs = PartyApplyPolicy.heartbeatIntervalMs(
                     sessionPlaying = snap.sessionPlaying,
                     playerPositionMs = snap.positionMs,
                     sessionPositionMs = snap.sessionPositionMs,
+                    settling = settling,
                 )
                 val reportPositionMs = PartyApplyPolicy.heartbeatReportPositionMs(
                     playerPositionMs = snap.positionMs,
                     sessionPositionMs = snap.sessionPositionMs,
+                    settling = settling,
                 )
                 when (
                     val result = api.heartbeat(

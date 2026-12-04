@@ -219,8 +219,43 @@ func TestHeartbeatBroadcastsProjectionWithoutRevisionBump(t *testing.T) {
 		if ev.Name != "projection" {
 			t.Fatalf("event=%s", ev.Name)
 		}
+		proj, ok := ev.Data.(ProjectionEvent)
+		if !ok {
+			t.Fatalf("projection payload=%T", ev.Data)
+		}
+		if proj.UpdatedAt.IsZero() {
+			t.Fatal("projection missing updatedAt")
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("no projection event")
+	}
+}
+
+func TestHeartbeatAcceptsSameTrackPositionWhenEntryIdDrifts(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	then := time.Now().UTC().Add(-10 * time.Second)
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 5,
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: then},
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: 87_618, UpdatedAt: then},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	pos := int64(141_326)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &pos, EntryID: "e-other", TrackID: "t1", TransportUpdatedAt: then,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Transport.PositionMs != pos {
+		t.Fatalf("position=%d", doc.Transport.PositionMs)
+	}
+	if doc.Transport.EntryID != "e1" {
+		t.Fatalf("entry changed: %s", doc.Transport.EntryID)
 	}
 }
 

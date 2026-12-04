@@ -54,6 +54,17 @@ internal object PartyJson {
         )
     }
 
+    fun parseProjection(raw: String): PartyProjectionEvent {
+        val o = JSONObject(raw)
+        return PartyProjectionEvent(
+            positionMs = if (o.has("positionMs") && !o.isNull("positionMs")) o.optLong("positionMs") else null,
+            state = o.optString("state"),
+            trackId = o.optString("trackId"),
+            entryId = o.optString("entryId"),
+            updatedAt = o.optString("updatedAt"),
+        )
+    }
+
     private fun parseMembers(arr: JSONArray?): List<PartyMember> {
         if (arr == null) return emptyList()
         val out = mutableListOf<PartyMember>()

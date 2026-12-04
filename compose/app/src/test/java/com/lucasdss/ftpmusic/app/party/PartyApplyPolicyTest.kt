@@ -14,23 +14,33 @@ class PartyApplyPolicyTest {
                 sessionPlaying = true,
                 playerPositionMs = 24_665L,
                 sessionPositionMs = 128_885L,
+                settling = true,
             ),
         )
     }
 
     @Test
-    fun heartbeatReportsSessionPositionUntilSeekLands() {
+    fun heartbeatReportsSessionPositionOnlyWhileSettling() {
         assertEquals(
             128_885L,
             PartyApplyPolicy.heartbeatReportPositionMs(
                 playerPositionMs = 24_665L,
                 sessionPositionMs = 128_885L,
+                settling = true,
             ),
         )
         assertEquals(
             129_200L,
             PartyApplyPolicy.heartbeatReportPositionMs(
                 playerPositionMs = 129_200L,
+                sessionPositionMs = 128_885L,
+                settling = true,
+            ),
+        )
+        assertEquals(
+            24_665L,
+            PartyApplyPolicy.heartbeatReportPositionMs(
+                playerPositionMs = 24_665L,
                 sessionPositionMs = 128_885L,
             ),
         )
@@ -44,6 +54,19 @@ class PartyApplyPolicyTest {
                 sessionPlaying = true,
                 playerPositionMs = 129_200L,
                 sessionPositionMs = 128_885L,
+            ),
+        )
+    }
+
+    @Test
+    fun heartbeatInterval_stopsFastRetryOutsideSettlingWindow() {
+        assertEquals(
+            PartyApplyPolicy.HEARTBEAT_PLAYING_MS,
+            PartyApplyPolicy.heartbeatIntervalMs(
+                sessionPlaying = true,
+                playerPositionMs = 24_665L,
+                sessionPositionMs = 128_885L,
+                settling = false,
             ),
         )
     }

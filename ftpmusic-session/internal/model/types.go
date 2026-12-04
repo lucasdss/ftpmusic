@@ -419,5 +419,6 @@ type ProjectionEvent struct {
 	State      TransportState `json:"state"`
 	TrackID    string         `json:"trackId,omitempty"`
 	EntryID    string         `json:"entryId,omitempty"`
+	UpdatedAt  time.Time      `json:"updatedAt,omitempty"`
 	LastSeen   time.Time      `json:"lastSeen"`
 }

@@ -710,7 +710,11 @@ func heartbeatAcceptsPosition(cur SessionDocument, req HeartbeatRequest, now tim
 	if req.PositionMs == nil {
 		return false
 	}
-	if req.EntryID != "" && req.EntryID != cur.Transport.EntryID {
+	if req.TrackID != "" && cur.Transport.TrackID != "" && req.TrackID != cur.Transport.TrackID {
+		return false
+	}
+	if req.EntryID != "" && cur.Transport.EntryID != "" && req.EntryID != cur.Transport.EntryID &&
+		(req.TrackID == "" || req.TrackID != cur.Transport.TrackID) {
 		return false
 	}
 	if !req.TransportUpdatedAt.IsZero() && req.TransportUpdatedAt.Before(cur.Transport.UpdatedAt) {
@@ -754,6 +758,7 @@ func (s *Service) maybeBroadcastProjection(sessionID string, doc SessionDocument
 		State:      doc.Transport.State,
 		TrackID:    doc.Transport.TrackID,
 		EntryID:    doc.Transport.EntryID,
+		UpdatedAt:  doc.Transport.UpdatedAt,
 		LastSeen:   lastSeen,
 	})
 }
