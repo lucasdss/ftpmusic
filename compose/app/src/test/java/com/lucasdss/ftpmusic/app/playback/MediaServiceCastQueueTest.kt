@@ -158,6 +158,11 @@ class MediaServiceCastQueueTest {
         )
         injectField(service, "trackDao", mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true))
         injectField(service, "playbackProxy", mockk<PlaybackProxy>(relaxed = true))
+        injectField(
+            service,
+            "partyHostCommander",
+            mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true),
+        )
 
         // Set up PlayerHolder
         PlayerHolder.player = mockCastPlayer

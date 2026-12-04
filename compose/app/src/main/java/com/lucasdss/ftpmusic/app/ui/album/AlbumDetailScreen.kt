@@ -81,14 +81,14 @@ fun AlbumDetailScreen(
     currentTrackId: String? = null,
     isPlaying: Boolean = false,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
+    playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTrackSheet by remember { mutableStateOf<Int?>(null) }
     var showAlbumSheet by remember { mutableStateOf(false) }
     var shareTrack by remember { mutableStateOf<Track?>(null) }
-    val playbackViewModel: PlaybackViewModel = hiltViewModel(
-        viewModelStoreOwner = LocalContext.current as ComponentActivity,
-    )
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var playlistTrackIds by remember { mutableStateOf(emptyList<String>()) }
 

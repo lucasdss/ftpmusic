@@ -29,6 +29,9 @@ class MediaServiceSleepTimerTest {
     @Before
     fun setUp() {
         service = spyk(MediaService())
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns false
+        injectField(service, "partyHostCommander", party)
     }
 
     @After

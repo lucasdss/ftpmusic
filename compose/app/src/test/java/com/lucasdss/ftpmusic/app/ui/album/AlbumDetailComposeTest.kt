@@ -60,7 +60,7 @@ class AlbumDetailComposeTest {
     @Test
     fun `album title and track list rendered`() {
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel())
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel())
         }
         composeRule.onNodeWithText("Greatest Hits").assertExists()
         composeRule.onNodeWithText("2 tracks").assertExists()
@@ -72,7 +72,7 @@ class AlbumDetailComposeTest {
     fun `click track plays track at index`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = vm)
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = vm)
         }
         composeRule.onNodeWithText("Second Song").performClick()
         verify { vm.playTrack(1) }
@@ -82,7 +82,7 @@ class AlbumDetailComposeTest {
     fun `play button invokes playAll`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = vm)
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = vm)
         }
         composeRule.onNodeWithText("Play").performClick()
         verify { vm.playAll() }
@@ -92,7 +92,7 @@ class AlbumDetailComposeTest {
     fun `shuffle button invokes shuffle`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = vm)
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = vm)
         }
         composeRule.onNodeWithText("Shuffle").performClick()
         verify { vm.shuffle() }
@@ -101,7 +101,7 @@ class AlbumDetailComposeTest {
     @Test
     fun `download badge visible for downloaded track`() {
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel(downloadedIds = setOf("t1")))
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel(downloadedIds = setOf("t1")))
         }
         composeRule.onNodeWithContentDescription("downloaded").assertExists()
     }
@@ -109,7 +109,7 @@ class AlbumDetailComposeTest {
     @Test
     fun `cached badge visible for cached track`() {
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel(cachedIds = setOf("t2")))
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel(cachedIds = setOf("t2")))
         }
         composeRule.onNodeWithContentDescription("cached").assertExists()
     }
@@ -117,7 +117,7 @@ class AlbumDetailComposeTest {
     @Test
     fun `album download badge shown when fully downloaded`() {
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel(albumStatus = "downloaded"))
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel(albumStatus = "downloaded"))
         }
         composeRule.onNodeWithText("Downloaded").assertExists()
     }
@@ -126,7 +126,7 @@ class AlbumDetailComposeTest {
     fun `back button invokes onBack`() {
         var invoked = false
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel(), onBack = { invoked = true })
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel(), onBack = { invoked = true })
         }
         composeRule.onNodeWithContentDescription("Back").performClick()
         assertTrue(invoked)
@@ -136,7 +136,7 @@ class AlbumDetailComposeTest {
     fun `loadAlbum called with album id`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = vm)
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = vm)
         }
         verify { vm.loadAlbum("a1") }
     }
@@ -145,7 +145,7 @@ class AlbumDetailComposeTest {
     fun `album rating under art exists and rates album`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = vm)
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = vm)
         }
         composeRule.onNodeWithContentDescription("Rate album 3").assertExists()
         composeRule.onNodeWithContentDescription("Rate album 3").performClick()
@@ -155,7 +155,7 @@ class AlbumDetailComposeTest {
     @Test
     fun `track rows do not expose track Rate content descriptions`() {
         composeRule.setContent {
-            AlbumDetailScreen(albumId = "a1", viewModel = mockViewModel())
+            AlbumDetailScreen(albumId = "a1", playbackViewModel = mockk(relaxed = true), viewModel = mockViewModel())
         }
         // Default InteractiveStarRating prefix is "Rate" — must not appear on track rows.
         composeRule.onNodeWithContentDescription("Rate 1").assertDoesNotExist()

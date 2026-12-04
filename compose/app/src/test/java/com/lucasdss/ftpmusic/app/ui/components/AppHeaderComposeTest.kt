@@ -17,6 +17,7 @@ import com.lucasdss.ftpmusic.app.ui.UiDensityPreset
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssue
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueHeaderState
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueIconKind
+import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueKind
 import com.lucasdss.ftpmusic.app.ui.player.CastButtonState
 import io.mockk.mockk
@@ -39,6 +40,7 @@ class AppHeaderComposeTest {
 
     @Before
     fun setUp() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         CastButtonState.showDialog.value = false
         CastButtonState.isCasting.value = false
         CastButtonState.discoveredDevices.value = listOf(mockk<CastDevice>(relaxed = true))
@@ -46,9 +48,22 @@ class AppHeaderComposeTest {
 
     @After
     fun tearDown() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         CastButtonState.showDialog.value = false
         CastButtonState.isCasting.value = false
+        CastButtonState.connectingDeviceName.value = null
         CastButtonState.discoveredDevices.value = emptyList()
+    }
+
+    /**
+     * ADR-0172 hides the button off Wi‑Fi. A download worker left running by
+     * another test calls updateTransport and can clear that flag mid-test.
+     * Connecting keeps the affordance up either way.
+     */
+    private fun keepCastButtonVisible() {
+        NetworkPolicyState.resetForTests(wifiOrEthernet = true)
+        CastButtonState.isCasting.value = false
+        CastButtonState.connectingDeviceName.value = "Test Speaker"
     }
 
     @Test
@@ -74,6 +89,7 @@ class AppHeaderComposeTest {
 
     @Test
     fun `cast button ignores taps when interactive false`() {
+        keepCastButtonVisible()
         composeRule.setContent {
             AppHeader(interactive = false, onSettingsClick = {})
         }
@@ -84,6 +100,7 @@ class AppHeaderComposeTest {
 
     @Test
     fun `cast button opens dialog when interactive`() {
+        keepCastButtonVisible()
         composeRule.setContent {
             AppHeader(interactive = true, onSettingsClick = {})
         }

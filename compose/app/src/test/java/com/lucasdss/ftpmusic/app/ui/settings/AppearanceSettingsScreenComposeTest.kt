@@ -36,7 +36,12 @@ class AppearanceSettingsScreenComposeTest {
     @Test
     fun `hide navigation labels toggle delegates to the view model`() {
         val vm = mockViewModel(SettingsUiState(hideNavLabels = false))
-        composeRule.setContent { AppearanceSettingsScreen(viewModel = vm) }
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Hide navigation labels").performScrollTo().assertIsDisplayed()
@@ -47,7 +52,12 @@ class AppearanceSettingsScreenComposeTest {
     @Test
     fun `list reactions toggle delegates to the view model`() {
         val vm = mockViewModel(SettingsUiState())
-        composeRule.setContent { AppearanceSettingsScreen(viewModel = vm) }
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Like and dislike on track lists").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_toggle_Like_and_dislike_on_track_lists").performClick()
@@ -57,7 +67,12 @@ class AppearanceSettingsScreenComposeTest {
     @Test
     fun `list duration toggle delegates to the view model`() {
         val vm = mockViewModel(SettingsUiState())
-        composeRule.setContent { AppearanceSettingsScreen(viewModel = vm) }
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Duration on track lists").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_toggle_Duration_on_track_lists").performClick()
@@ -67,7 +82,12 @@ class AppearanceSettingsScreenComposeTest {
     @Test
     fun `album track order options delegate to the view model`() {
         val vm = mockViewModel(SettingsUiState())
-        composeRule.setContent { AppearanceSettingsScreen(viewModel = vm) }
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Track number").performScrollTo().assertIsDisplayed()
