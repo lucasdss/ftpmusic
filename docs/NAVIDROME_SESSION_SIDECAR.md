@@ -57,6 +57,7 @@ flowchart LR
 | `/rest/ping`, `getLicense`, `search3`, `getAlbum`, `stream`, `download`, `getCoverArt`, `getPlaylist*`, `scrobble`, `savePlayQueue`, … | Gateway → ND | Streaming-safe reverse proxy; preserve query/body auth |
 | `/rest/ext/party/*` | Gateway | Session CRUD, queue, transport intent, library proxy, permissions (JSON) |
 | `/rest/ext/party/sessions/{id}/events` | Gateway | **SSE** push of `welcome` / `delta` / `heartbeat` / `ended` (v1) |
+| `/rest/ext/library/upload` | Gateway | Optional multipart write into shared music volume ([ADR-0186](adr/0186-library-upload-session-multilib.md); §10.1) |
 | `/ws/party` | Gateway | Optional Phase-2 push-only WS (same payloads as SSE) |
 | `/party/{joinCode}` (+ `/party/assets/*`) | Gateway | Mobile-first Web Jam SPA (static) |
 | `/app`, ND web UI | Prefer **direct to ND** (or separate vhost) | Avoid coupling ND admin UI to gateway |
@@ -81,7 +82,7 @@ internal network.
 ### 3.2 Pass-through algorithm
 
 ```text
-on Request to /rest/{method} (not under /rest/ext/party):
+on Request to /rest/{method} (not under /rest/ext/party or /rest/ext/library):
   rewrite URL → {NAVIDROME_BASE}/rest/{method}{?query}
   copy method, headers (Host → ND host), body
   pipe response status/headers/body (flush streaming)
@@ -783,8 +784,13 @@ services:
       PARTY_MAX_DURATION: 6h
       MAX_GUESTS: 24
       PARTY_MAX_GUESTS: 8
+      # Optional library upload (ADR-0186) — omit MUSIC_UPLOAD_ROOT to keep off
+      # MUSIC_UPLOAD_ROOT: /music
+      # UPLOAD_MAX_BYTES: "104857600"
     ports: [ "4533:8080" ]           # clients see classic ND port or 443 via TLS terminator
-    volumes: [ "session-data:/data" ]
+    volumes:
+      - session-data:/data
+      # - music:/music   # rw when enabling POST /rest/ext/library/upload
 ```
 
 TLS: terminate at Caddy/nginx in front of gateway; gateway may speak HTTP to
@@ -798,12 +804,27 @@ ftpmusic-session/
   internal/proxy/
   internal/auth/
   internal/party/
+  internal/upload/      # ADR-0186 multipart library write (optional)
   internal/kv/
   internal/sse/
   internal/ws/          # Phase-2 optional
   web/party/            # SPA static assets
   api/openapi.yaml
 ```
+
+### 10.1 Library upload (ADR-0186)
+
+Design contract: [ADR-0186](adr/0186-library-upload-session-multilib.md),
+[library-upload-spec.md](../specs/library-upload-spec.md),
+operator steps in [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-library-upload-volumes-and-private-libraries-adr-0186).
+
+| Item | Rule |
+|------|------|
+| Public route | `POST /rest/ext/library/upload` on gateway (not ND pass-through) |
+| Auth | Subsonic user creds; `scope=public` requires `adminRole`; `scope=private` → `private/{username}/` |
+| FS | `{MUSIC_UPLOAD_ROOT}/public` and `…/private/{username}`; ops-provision ND multi-libraries + ACLs |
+| Indexing | ND filesystem watcher only — no session `startScan` / ND admin secrets |
+| Off by default | Empty `MUSIC_UPLOAD_ROOT` → `501` |
 
 ---
 

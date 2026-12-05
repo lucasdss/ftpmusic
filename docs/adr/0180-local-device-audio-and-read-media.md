@@ -26,7 +26,19 @@ mediaId prefix and UI label **“On this device”**.
 
 Related: [PLAY_POLICY_2026_10_29_COMPLIANCE.md](../PLAY_POLICY_2026_10_29_COMPLIANCE.md),
 [specs/local-device-audio-spec.md](../../specs/local-device-audio-spec.md),
-[specs/local-device-audio-plan.md](../../specs/local-device-audio-plan.md).
+[specs/local-device-audio-plan.md](../../specs/local-device-audio-plan.md),
+[ADR-0186](0186-library-upload-session-multilib.md) (device → server upload).
+
+## Sequencing with library upload
+
+Play and browse **On this device** (this ADR) ship **before** session library
+upload. ADR-0186 depends on `local:` identity, MediaStore browse, and the DEVICE
+tab as the only Android upload source in v1. Open-with remains **play-only**;
+upload is a separate deliberate action on device rows.
+
+An earlier planning non-goal (“no uploading device files to Navidrome”) is
+**lifted** by ADR-0186. Merging device files into Room as Subsonic entities
+remains out of scope for this ADR.
 
 ## Decision
 
@@ -63,3 +75,7 @@ Related: [PLAY_POLICY_2026_10_29_COMPLIANCE.md](../PLAY_POLICY_2026_10_29_COMPLI
 - Party/Jam native replace paths stay blocked via existing `partyBlocksNative()`.
 - Implementation order and test matrix live in
   [local-device-audio-plan.md](../../specs/local-device-audio-plan.md).
+- Upload-to-server UX and `ftpmusic-session` multipart contract live in
+  [ADR-0186](0186-library-upload-session-multilib.md) and
+  [library-upload-spec.md](../../specs/library-upload-spec.md); they must not
+  ship until this ADR’s play/browse path is implemented.

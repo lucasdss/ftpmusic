@@ -28,10 +28,18 @@ HTTP-only; the Play restricted-permission guard forbids `READ_MEDIA_AUDIO`.
 ## Non-goals
 
 - All Files Access / arbitrary filesystem scan beyond MediaStore audio.
-- Uploading device files to Navidrome or merging into Room Subsonic entities.
+- Merging device files into Room as Subsonic entities (device rows stay `local:`).
 - Android Auto “On this device” browse or Cast of local files.
 - Party/Jam guest local audio.
 - Renaming existing offline “Local*” types (`LocalOnlyPolicy`, etc.).
+- Open-with → upload (Open-with is play-only; upload is a separate action).
+
+## Related: upload to server
+
+Uploading **On this device** audio into Navidrome via `ftpmusic-session` is
+specified in [ADR-0186](../docs/adr/0186-library-upload-session-multilib.md) and
+[library-upload-spec.md](library-upload-spec.md). That work **requires** this
+spec’s DEVICE tab, `local:` identity, and MediaStore permission path first.
 
 ## Actors / surfaces
 

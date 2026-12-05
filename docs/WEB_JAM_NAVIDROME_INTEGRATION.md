@@ -39,8 +39,9 @@ flowchart LR
 
 | Public path | Owner | Behavior |
 |-------------|--------|----------|
-| `/rest/*` except `/rest/ext/party/*` | Gateway → Navidrome | Streaming-safe reverse proxy (XML/JSON, Range) |
+| `/rest/*` except `/rest/ext/party/*` and `/rest/ext/library/*` | Gateway → Navidrome | Streaming-safe reverse proxy (XML/JSON, Range) |
 | `/rest/ext/party/*` | Gateway | Session SoT, queue/transport CAS, library proxy, SSE |
+| `/rest/ext/library/upload` | Gateway | Optional multipart library write ([ADR-0186](adr/0186-library-upload-session-multilib.md); off unless `MUSIC_UPLOAD_ROOT` set) |
 | `/party/{joinCode}` and `/party/assets/*` | Gateway | Web Jam SPA |
 | `/healthz` | Gateway | Process liveness |
 | Navidrome web UI (`/app`) | Prefer **direct/internal** to ND | Do not couple admin UI to the public gateway |
@@ -86,6 +87,8 @@ Canonical files:
 | `LISTEN_ADDR` | Gateway bind | `:8080` |
 | `SEARCH_RATE_PER_MIN` | Per-member search cap | `30` |
 | `NODE_LEASE_TTL` | Playback-node “online” window | `45s` |
+| `MUSIC_UPLOAD_ROOT` | Session music write root for library upload ([ADR-0186](adr/0186-library-upload-session-multilib.md)); empty = feature off | `/music` when enabled |
+| `UPLOAD_MAX_BYTES` | Max upload size (bytes) | `104857600` (100 MiB) |
 
 ### 3.3 Start the stack
 
@@ -155,6 +158,73 @@ make run
 
 Ensure Navidrome is reachable at `ND_BASE_URL` and that you are not publishing
 two competing public `/rest` endpoints.
+
+### 3.6 Library upload volumes and private libraries (ADR-0186)
+
+Optional. Design: [ADR-0186](adr/0186-library-upload-session-multilib.md),
+[library-upload-spec.md](../specs/library-upload-spec.md). Navidrome has no
+upload API; the gateway writes files into a shared music tree that ND watches.
+
+**Layout (inside the shared volume):**
+
+```text
+/music/public/                 # shared / default ND library
+/music/private/{username}/     # one ND library per user (ACL = that user)
+```
+
+**Compose intent (when enabling upload):**
+
+1. Mount the same music tree on **Navidrome** (typically `:ro`) and on
+   **ftpmusic-session** (`:rw`).
+2. Set `MUSIC_UPLOAD_ROOT=/music` on the session service (leave unset to keep
+   upload disabled — `POST /rest/ext/library/upload` returns `501`).
+3. Keep ND’s default `MusicFolder` (or library path) at `/music/public`, not the
+   volume root that also contains `private/`.
+
+Illustrative fragment:
+
+```yaml
+services:
+  navidrome:
+    volumes:
+      - ${MUSIC_DIR:-./music}:/music:ro
+  ftpmusic-session:
+    environment:
+      MUSIC_UPLOAD_ROOT: /music
+      UPLOAD_MAX_BYTES: "104857600"
+    volumes:
+      - session-data:/data
+      - ${MUSIC_DIR:-./music}:/music   # rw — session writes uploads here
+```
+
+**Provision a private library for user `alice` (ops, once per user):**
+
+1. On the host (or in a volume helper):
+
+   ```bash
+   mkdir -p "$MUSIC_DIR/public" "$MUSIC_DIR/private/alice"
+   ```
+
+2. As Navidrome **admin** (UI or Native API):
+   - Ensure the **public** library path is `/music/public` (default library).
+   - Create a library named e.g. `alice` with path `/music/private/alice`.
+   - Edit user `alice` → Libraries → grant **public** (if desired) + **alice**
+     private library. Admins see all libraries automatically.
+
+3. Verify as `alice` via Subsonic `getMusicFolders` (through the gateway): the
+   private library appears.
+
+4. Confirm ND filesystem watcher / scan schedule is active. Session does **not**
+   call `startScan` and does **not** store ND admin credentials. After upload,
+   files appear when the watcher indexes them.
+
+5. AuthZ reminder: only ND **admins** may upload with `scope=public`; each user
+   may upload with `scope=private` into their own directory. Missing
+   `private/{username}/` → HTTP `503` `privateLibraryNotProvisioned`.
+
+**Gateway route (design contract; implementation pending):**
+`POST /rest/ext/library/upload` on the gateway (not pass-through to ND). Party
+member tokens alone are not sufficient — Subsonic user auth is required.
 
 ## 4. Pointing FTP Music at the gateway
 
@@ -314,10 +384,16 @@ Navidrome accounts.
 | PIN join fails / no PIN field | Stale SPA or wrong code | Confirm resolve `pinRequired`; rebuild SPA; check join body `pin` |
 | Streams stall / no Range | Buffering proxy | Disable proxy buffering; long read timeout for `stream` and SSE |
 | Party vanished after idle | TTL GC | Recreate session; raise `PARTY_IDLE_TTL` if needed |
+| Upload `501` | `MUSIC_UPLOAD_ROOT` unset | Set env + share music volume rw with session (§3.6) |
+| Upload `503 privateLibraryNotProvisioned` | Private dir / ND library missing | mkdir + ND library + user ACL (§3.6) |
+| Upload `403` on public | Non-admin caller | Use admin ND user or private scope |
+| Uploaded file never appears | Wrong ND library path / watcher | Confirm library path matches write dir; check ND logs |
 
 ## 10. Related docs
 
 - [ADR-0169: Web Jam control plane](adr/0169-web-jam-sidecar-control-plane.md)
+- [ADR-0186: Library upload + multi-library](adr/0186-library-upload-session-multilib.md)
+- [Library upload spec](../specs/library-upload-spec.md)
 - [Navidrome session sidecar (architecture)](NAVIDROME_SESSION_SIDECAR.md)
 - [Web Jam control page spec](../specs/web-jam-control-page-spec.md)
 - [SPA wireframe](web-jam-control-page-wireframe.md)

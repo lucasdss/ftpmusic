@@ -1,4 +1,5 @@
 ADR-0180 on-device library / READ_MEDIA_AUDIO                                                                                                                                                                                              │
+ADR-0186 library upload (session multipart + multi-lib public/private) — implement after ADR-0180                                                                                                                                          │
 Cast multi-move LCS unit coverage                                                                                                                                                                                                          │
 CORS Vary: Origin always-on                                                                                                                                                                                                                │
 ProtocolVersion health gate (document pin only this cut)
