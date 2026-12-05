@@ -1113,7 +1113,11 @@ class MediaService : MediaLibraryService() {
                 }
             } else {
                 handler.removeCallbacks(positionPoller)
-                saveQueueState(src = "pause")
+                // Cast disconnect: stop() fires isPlaying=false while handoff is
+                // armed — do not let pause save persist CastPlayer window index.
+                if (!CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)) {
+                    saveQueueState(src = "pause")
+                }
             }
         }
 
@@ -2408,18 +2412,15 @@ class MediaService : MediaLibraryService() {
                     preloadNextIfNeeded(player.currentPosition, player.duration)
                 }
                 if (pollCount % 25 == 0) {
-                    // During Cast, ExoPlayer's index is frozen at Cast start — read the
-                    // CastPlayer index (tracks the receiver's actual current track).
-                    // Locally, ExoPlayer is the source of truth.
-                    val idx = if (PlayerHolder.isCasting) {
-                        PlayerHolder.player?.currentMediaItemIndex
-                    } else {
-                        PlayerHolder.exoPlayer?.currentMediaItemIndex ?: return
-                    }
-                    val pos = player.currentPosition
-                    // Persist position every 5s (25 × 200ms)
-                    scope.launch {
-                        persistenceManager.savePositionOnly(idx ?: 0, pos)
+                    // Cast: map receiver currentItemId → Dual/Exo index + approx
+                    // stream position. Never persist CastPlayer's window index
+                    // (HITL 2026-12-05: window idx 3 poisoned Room beside 46-row Dual).
+                    val target = castPositionPollPersistTarget(player)
+                    if (target != null) {
+                        val (idx, pos) = target
+                        scope.launch {
+                            persistenceManager.savePositionOnly(idx, pos)
+                        }
                     }
                 }
             } else {
@@ -2676,6 +2677,10 @@ class MediaService : MediaLibraryService() {
             // Connect Player listener so UI reads Player state directly
             playbackProvider.connect()
 
+            // Pre-stop snapshot: must run before CastButtonState.disconnect() stop().
+            CastButtonState.onDisconnectPrepare = {
+                prepareCastDisconnectHandoff()
+            }
             // Register disconnect callback — update notification immediately on user-initiated disconnect
             CastButtonState.onDisconnectRequested = {
                 disconnectingManually = true // prevent duplicate switchToLocalPlayback from onDeviceInfoChanged
@@ -2688,27 +2693,16 @@ class MediaService : MediaLibraryService() {
                     castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
                         ?.pause(null)
                 } catch (_: Exception) {}
-                // 2. Save current Cast position for local handoff
-                //    (read before clearing state, then save for switchToLocalPlayback).
-                //    Use full-queue index — CastPlayer index is relative to the
-                //    receiver's trimmed window (soundbar DMR) and would seek to
-                //    the wrong / older track after restore.
-                try {
-                    val cp = PlayerHolder.player // still CastPlayer at this point
-                    if (cp != null && cp.playbackState != Player.STATE_IDLE) {
-                        // Map against full Exo mirror — CastPlayer only holds the
-                        // trimmed receiver window after soundbar DMR advances.
-                        val idx = resolveCurrentIndexForPersistence(PlayerHolder.exoPlayer ?: cp)
-                        val pos = cp.currentPosition
-                        // Capture on main; Room write on IO. switchToLocal joins
-                        // this job before restore so position is not stale.
-                        castDisconnectSaveJob = persistenceScope.launch {
-                            try {
-                                persistenceManager.savePositionOnly(idx, pos)
-                            } catch (_: Exception) {}
-                        }
+                // 2. Room position: prefer pre-stop snapshot (prepareCastDisconnectHandoff).
+                //    Do not re-sample after stop() — IDLE + window index poison Room.
+                val snap = castDisconnectSnapshot
+                if (snap != null && castDisconnectSaveJob == null) {
+                    castDisconnectSaveJob = persistenceScope.launch {
+                        try {
+                            persistenceManager.savePositionOnly(snap.dualIndex, snap.positionMs)
+                        } catch (_: Exception) {}
                     }
-                } catch (_: Exception) {}
+                }
                 castSessionDeviceId = null
                 // 3. Unregister Cast receiver callbacks before disconnecting
                 mediaQueueCallback?.let { cb ->
@@ -2998,6 +2992,7 @@ class MediaService : MediaLibraryService() {
             _: Exception,
         ) {}
         // Clear the callback lambdas to release the MediaService reference
+        CastButtonState.onDisconnectPrepare = null
         CastButtonState.onDisconnectRequested = null
         CastButtonState.onEndSessionForSwitchRequested = null
         CastButtonState.onConnectRequested = null
@@ -3628,6 +3623,9 @@ class MediaService : MediaLibraryService() {
      */
     private fun maybeAdoptExternalTimeline(player: Player) {
         if (PlayerHolder.isCasting) return
+        // Cast→local handoff: TransferCallback shrinks Exo to the receiver
+        // window after isCasting=false — that is not an Android Auto seat.
+        if (CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)) return
         // ADR-0132: skip while local Dual→player sync may leave lists briefly unequal.
         if (!playbackManager.shouldAdoptExternalTimeline()) return
         val count = player.mediaItemCount
@@ -3745,6 +3743,8 @@ class MediaService : MediaLibraryService() {
         mediaId: String,
         forceRetry: Boolean = false,
     ) {
+        // Cast disconnect handoff: truncated Exo window must not trigger CP append.
+        if (CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)) return
         if (ContinuousPlayGate.shouldResetContinuation(previousTrackId, mediaId)) {
             hasLoadedContinuation = false
         }
@@ -4054,6 +4054,13 @@ class MediaService : MediaLibraryService() {
 
     /** Position save kicked off on cast disconnect; [switchToLocalPlayback] joins before restore. */
     private var castDisconnectSaveJob: Job? = null
+
+    /**
+     * Pre-stop Dual index + approx playhead for Cast→local restore.
+     * Captured in [prepareCastDisconnectHandoff] before `Player.stop()`.
+     */
+    @VisibleForTesting
+    internal var castDisconnectSnapshot: CastDisconnectSnapshot? = null
 
     /** Max retry attempts within the 10s reconnect window. */
     @VisibleForTesting
@@ -4503,6 +4510,9 @@ class MediaService : MediaLibraryService() {
             } finally {
                 withContext(Dispatchers.Main) {
                     switchingToLocal = false
+                    // Handoff complete — adopt/CP may run again. Keep
+                    // disconnectingManually until remote=false cleanup clears it
+                    // (or clear here if already false).
                 }
             }
         }
@@ -4510,32 +4520,53 @@ class MediaService : MediaLibraryService() {
 
     /**
      * Apply DB queue after cast→local seat swap. Runs on Main.
-     * Size mismatch → full [PlaybackManager.restoreQueue]; else seek only.
+     * Prefers [castDisconnectSnapshot] (pre-stop mapped Dual index) over Room
+     * index. Always `playWhenReady = false` — user stopped Cast; do not auto-
+     * start on the phone speaker (HITL 2026-12-05).
      */
     @VisibleForTesting
     internal fun applySwitchToLocalRestore(ep: androidx.media3.common.Player, saved: SavedQueueState?) {
-        if (saved == null) return
+        val snap = castDisconnectSnapshot
+        castDisconnectSnapshot = null
+        if (saved == null && snap == null) return
+        val savedIndex = saved?.currentIndex
+        val savedPos = saved?.positionMs
         android.util.Log.d(
             "ftpmusic-cast",
-            "[switchToLocal] saved: tracks=${saved.tracks.size} contextSize=${saved.contextSize} currentIndex=${saved.currentIndex} pos=${saved.positionMs} -> local count=${ep.mediaItemCount}",
+            "[switchToLocal] saved: tracks=${saved?.tracks?.size} contextSize=${saved?.contextSize} " +
+                "currentIndex=$savedIndex pos=$savedPos snap=$snap -> local count=${ep.mediaItemCount}",
         )
+        if (saved == null) {
+            // Snapshot-only: seek truncated/local Exo if possible.
+            val seat = CastDisconnectHandoff.resolveRestoreSeat(
+                snap, null, null, ep.mediaItemCount,
+            ) ?: return
+            ep.seekTo(seat.first, seat.second)
+            ep.playWhenReady = false
+            return
+        }
         val queueTruncated = saved.tracks.size != ep.mediaItemCount
+        // Prefer snap for index/pos; Room list still supplies the full Dual tracks.
+        val restoreIndex = snap?.dualIndex ?: saved.currentIndex
+        val restorePos = snap?.positionMs ?: saved.positionMs
         if (queueTruncated) {
             android.util.Log.w(
                 "ftpmusic",
-                "[switchToLocal] restoring full queue: saved=${saved.tracks.size} local=${ep.mediaItemCount}",
+                "[switchToLocal] restoring full queue: saved=${saved.tracks.size} local=${ep.mediaItemCount} " +
+                    "idx=$restoreIndex (snap=${snap != null})",
             )
             val restored = playbackManager.restoreQueue(
                 saved.tracks,
                 saved.urls,
-                saved.currentIndex,
+                restoreIndex,
                 saved.contextSize,
                 saved.isPriorityFlags,
                 saved.entryIds,
                 saved.nextEntryId,
-                saved.positionMs,
+                restorePos,
                 saved.isAutoplayFlags,
                 isLateFlags = saved.isLateFlags,
+                playWhenReady = false,
             )
             if (restored && saved.isAutoplayFlags?.any { it } == true) {
                 hasLoadedContinuation = true
@@ -4546,23 +4577,113 @@ class MediaService : MediaLibraryService() {
                     "[switchToLocal] restoreQueue no-op (empty/invalid urls) — seek truncated local",
                 )
                 if (ep.mediaItemCount > 0) {
-                    val idx = saved.currentIndex.coerceIn(0, ep.mediaItemCount - 1)
-                    ep.seekTo(idx, saved.positionMs)
+                    val seat = CastDisconnectHandoff.resolveRestoreSeat(
+                        snap, saved.currentIndex, restorePos, ep.mediaItemCount,
+                    ) ?: return
+                    ep.seekTo(seat.first, seat.second)
+                    ep.playWhenReady = false
                 }
             }
         } else {
-            if (saved.currentIndex !in 0 until ep.mediaItemCount) {
+            if (restoreIndex !in 0 until ep.mediaItemCount) {
                 android.util.Log.w(
                     "ftpmusic-cast",
-                    "[switchToLocal] saved.currentIndex=${saved.currentIndex} out of range (count=${ep.mediaItemCount}) — clamped",
+                    "[switchToLocal] restoreIndex=$restoreIndex out of range (count=${ep.mediaItemCount}) — clamped",
                 )
             }
-            val idx = saved.currentIndex.coerceIn(0, maxOf(0, ep.mediaItemCount - 1))
-            ep.seekTo(idx, saved.positionMs)
+            val seat = CastDisconnectHandoff.resolveRestoreSeat(
+                snap, saved.currentIndex, restorePos, ep.mediaItemCount,
+            ) ?: return
+            ep.seekTo(seat.first, seat.second)
+            ep.playWhenReady = false
             if (saved.isAutoplayFlags?.any { it } == true) {
                 hasLoadedContinuation = true
             }
         }
+    }
+
+    /**
+     * Arm handoff + capture mapped Dual index / approx playhead **before**
+     * `Player.stop()`. Called from [CastButtonState.onDisconnectPrepare].
+     */
+    @VisibleForTesting
+    internal fun prepareCastDisconnectHandoff() {
+        disconnectingManually = true
+        try {
+            val exo = PlayerHolder.exoPlayer ?: return
+            val rmc = castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
+            val itemId = rmc?.mediaStatus?.currentItemId
+            val mapped = itemId?.let { mapReceiverItemToDualIndex(exo, it) }
+            if (mapped == null) {
+                android.util.Log.w(
+                    "ftpmusic-cast",
+                    "[switchToLocal] prepare handoff: currentItemId=$itemId not mapped — no snapshot",
+                )
+                return
+            }
+            val pos = rmc?.approximateStreamPosition?.coerceAtLeast(0L) ?: 0L
+            castDisconnectSnapshot = CastDisconnectSnapshot(
+                dualIndex = mapped,
+                positionMs = pos,
+                currentItemId = itemId,
+            )
+            castDisconnectSaveJob = persistenceScope.launch {
+                try {
+                    persistenceManager.savePositionOnly(mapped, pos)
+                } catch (_: Exception) {}
+            }
+            android.util.Log.i(
+                "ftpmusic-cast",
+                "[switchToLocal] prepare handoff snap idx=$mapped pos=$pos itemId=$itemId",
+            )
+        } catch (e: Exception) {
+            android.util.Log.w(
+                "ftpmusic-cast",
+                "[switchToLocal] prepare handoff failed: ${e.message}",
+            )
+        }
+    }
+
+    /**
+     * Poller persist target: mapped Dual index while casting; skip on handoff
+     * or map miss (never CastPlayer window index).
+     */
+    @VisibleForTesting
+    internal fun castPositionPollPersistTarget(player: Player): Pair<Int, Long>? {
+        val handoff = CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)
+        if (PlayerHolder.isCasting) {
+            val exo = PlayerHolder.exoPlayer ?: return null
+            val rmc = castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
+            val itemId = rmc?.mediaStatus?.currentItemId
+            val mapped = itemId?.let { mapReceiverItemToDualIndex(exo, it) }
+            val approx = rmc?.approximateStreamPosition
+            return CastDisconnectHandoff.pollerPersistTarget(
+                isCasting = true,
+                handoffActive = handoff,
+                mappedDualIndex = mapped,
+                approxPositionMs = approx,
+                localIndex = null,
+                localPositionMs = 0L,
+            )
+        }
+        return CastDisconnectHandoff.pollerPersistTarget(
+            isCasting = false,
+            handoffActive = handoff,
+            mappedDualIndex = null,
+            approxPositionMs = null,
+            localIndex = PlayerHolder.exoPlayer?.currentMediaItemIndex,
+            localPositionMs = player.currentPosition,
+        )
+    }
+
+    @VisibleForTesting
+    internal fun isCastHandoffActiveForTest(): Boolean =
+        CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)
+
+    @VisibleForTesting
+    internal fun setCastHandoffFlagsForTest(switching: Boolean, disconnecting: Boolean) {
+        switchingToLocal = switching
+        disconnectingManually = disconnecting
     }
 
     /** Index of the current track IN THE SAVED tracks list. During Cast the
@@ -4575,7 +4696,7 @@ class MediaService : MediaLibraryService() {
         if (PlayerHolder.isCasting) {
             val rmc = castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
             val itemId = rmc?.mediaStatus?.currentItemId
-            val mapped = itemId?.let { resolveLocalIndexFromReceiverId(player, it) }
+            val mapped = itemId?.let { mapReceiverItemToDualIndex(player, it) }
             if (mapped != null) return mapped
             android.util.Log.w(
                 "ftpmusic-cast",
@@ -4585,7 +4706,34 @@ class MediaService : MediaLibraryService() {
         return (PlayerHolder.player ?: player).currentMediaItemIndex
     }
 
+    /**
+     * Dual index for a live Cast [receiverItemId]: identity match (queueLoad
+     * stamped entryId) or customData.entryId after insert-without-itemId.
+     */
+    @VisibleForTesting
+    internal fun mapReceiverItemToDualIndex(player: Player, receiverItemId: Int): Int? =
+        resolveLocalIndexFromReceiverId(
+            player,
+            receiverItemId,
+            entryIdHint = resolveCastEntryIdFromReceiverItemId(receiverItemId),
+        )
+
+    /** Read Dual entryId from MediaQueue customData for a receiver-assigned itemId. */
+    private fun resolveCastEntryIdFromReceiverItemId(receiverItemId: Int): Int? {
+        val mq = castMediaQueue ?: return null
+        val index = mq.indexOfItemWithId(receiverItemId)
+        if (index < 0) return null
+        val entryId = mq.getItemAtIndex(index)?.customData?.optInt("entryId", 0) ?: 0
+        return entryId.takeIf { it > 0 }
+    }
+
     private fun saveQueueState(src: String = "hot") {
+        // Cast→local handoff: avoid persisting TransferCallback's truncated window
+        // or a post-stop CastPlayer clock as a full Dual snapshot.
+        if (CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)) {
+            android.util.Log.d("ftpmusic-cast", "[saveQueueState] skipped src=$src during Cast handoff")
+            return
+        }
         val player = PlayerHolder.exoPlayer ?: return
         // DualQueue is sole persist SoT (ADR 0067) — Player is projection only.
         // Local and Cast both snapshot Dual so is_priority / is_autoplay / entryIds
@@ -4593,7 +4741,13 @@ class MediaService : MediaLibraryService() {
         val (tracks, urls) = playbackManager.buildQueueStateFromDual()
         if (tracks.isEmpty()) return
         val currentIndex = resolveCurrentIndexForPersistence(player)
-        val currentPosition = PlayerHolder.player?.currentPosition ?: 0L
+        val currentPosition = if (PlayerHolder.isCasting) {
+            castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
+                ?.approximateStreamPosition?.coerceAtLeast(0L)
+                ?: (PlayerHolder.player?.currentPosition ?: 0L)
+        } else {
+            PlayerHolder.player?.currentPosition ?: 0L
+        }
         android.util.Log.d(
             "ftpmusic-cast",
             "[saveQueueState] casting=${PlayerHolder.isCasting} tracks=${tracks.size} contextSize=${playbackManager.contextSize} currentIndex=$currentIndex pos=$currentPosition",
@@ -5053,7 +5207,7 @@ class MediaService : MediaLibraryService() {
         // other jumped the receiver to the WRONG track (phone UI jump + abrupt
         // receiver stop, observed 2026-08-23 on the Soundbar).
         val currentItemId = rmc.mediaStatus?.currentItemId ?: return
-        val localIdx = resolveLocalIndexFromReceiverId(exo, currentItemId) ?: return
+        val localIdx = mapReceiverItemToDualIndex(exo, currentItemId) ?: return
         val nextIdx = localIdx + 1
         if (nextIdx >= exo.mediaItemCount) return
         val nextItem = exo.getMediaItemAt(nextIdx) ?: return
@@ -5105,40 +5259,53 @@ class MediaService : MediaLibraryService() {
      */
     @VisibleForTesting
     internal fun loadFullQueueToReceiver(rmc: RemoteMediaClient) {
+        val exoBefore = PlayerHolder.exoPlayer ?: return
+        // Snapshot BEFORE ensureExoMatchesDual: a truncated Exo rebuild
+        // (ADR-0038 / CastTransferFilter) can seat Exo at CastPlayer position 0.
+        val snapIdx = exoBefore.currentMediaItemIndex
+        val snapPos = exoBefore.currentPosition.coerceAtLeast(0L)
+        val snapPlayWhenReady = exoBefore.playWhenReady
+        val shouldPlay = if (partyHostCommander.isPartyActive()) {
+            partyHostCommander.sessionIsPlaying() == true
+        } else {
+            snapPlayWhenReady || PlayerHolder.player?.playWhenReady == true
+        }
+
         ensureExoMatchesDual()
         val exo = PlayerHolder.exoPlayer ?: return
         val allItems = (0 until exo.mediaItemCount).mapNotNull { exo.getMediaItemAt(it) }
         if (allItems.isEmpty()) return
-        // Reconnect-safe start index: during cast the LOCAL ExoPlayer index is
-        // frozen at cast start (the receiver advances independently), so using
-        // exo.currentMediaItemIndex on a reconnect reload re-seats the receiver
-        // at the WRONG track — the phone mirror follows the receiver's new
-        // currentItemId and the phone UI jumps (observed 2026-08-23 Soundbar).
-        // Resolve the start index from the receiver's current itemId (ground
-        // truth, ADR-0011); fall back to the local index only for fresh loads
-        // where the receiver has no current item yet.
-        val startIdx = rmc.mediaStatus?.currentItemId
-            ?.let { resolveLocalIndexFromReceiverId(exo, it) }
-            ?: exo.currentMediaItemIndex
-        val position = PlayerHolder.player?.currentPosition ?: 0L
+        // Reconnect: mapped receiver currentItemId → ADR-0011 receiver SoT.
+        // Fresh connect: use pre-rebuild Exo snap — never PlayerHolder.player
+        // after the local→remote delegate switch (reports 0).
+        val mappedIdx = rmc.mediaStatus?.currentItemId
+            ?.let { mapReceiverItemToDualIndex(exo, it) }
+        val startIdx = mappedIdx
+            ?: snapIdx.coerceIn(0, allItems.lastIndex)
+        val position = if (mappedIdx != null) {
+            rmc.approximateStreamPosition.coerceAtLeast(0L)
+        } else {
+            snapPos
+        }
         lastPreloadedItemId = null // Reset for new queue
         lastAdvanceItemId = null // Reset for new queue
         val cp = castPlayer
         if (remoteCastPlayer?.isCastSessionAvailable() == true && cp != null) {
             android.util.Log.d(
                 "ftpmusic-cast",
-                "[Cast] loadFullQueueToReceiver: ${allItems.size} items via CastPlayer.setMediaItems, startIdx=$startIdx, position=$position",
+                "[Cast] loadFullQueueToReceiver: ${allItems.size} items via CastPlayer.setMediaItems, startIdx=$startIdx, position=$position play=$shouldPlay",
             )
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-cast",
                 "loadFullQueue count=${allItems.size} startIdx=$startIdx pos=$position via=CastPlayer",
             )
             cp.setMediaItems(allItems, startIdx, position)
+            maybePlayAfterCastLoad(rmc, viaCastPlayer = true, snapWantedPlay = shouldPlay)
         } else {
             // CastPlayer not yet remote (or unavailable) — session-direct load.
             android.util.Log.d(
                 "ftpmusic-cast",
-                "[Cast] loadFullQueueToReceiver: ${allItems.size} items via raw queueLoad (CastPlayer not remote), startIdx=$startIdx, position=$position",
+                "[Cast] loadFullQueueToReceiver: ${allItems.size} items via raw queueLoad (CastPlayer not remote), startIdx=$startIdx, position=$position play=$shouldPlay",
             )
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-cast",
@@ -5146,7 +5313,53 @@ class MediaService : MediaLibraryService() {
             )
             val converter = SubsonicMediaItemConverter(castPreferences)
             val queueItems = allItems.map { converter.toMediaQueueItem(it) }.toTypedArray()
-            rmc.queueLoad(queueItems, startIdx, MediaStatus.REPEAT_MODE_REPEAT_OFF, position, null)
+            val pending = rmc.queueLoad(
+                queueItems,
+                startIdx,
+                MediaStatus.REPEAT_MODE_REPEAT_OFF,
+                position,
+                null,
+            )
+            if (shouldPlay) {
+                // Never castPlayer.play() here — session unavailable forwards to local Exo.
+                pending.setResultCallback { result ->
+                    if (!result.status.isSuccess) return@setResultCallback
+                    maybePlayAfterCastLoad(rmc, viaCastPlayer = false, snapWantedPlay = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Resume after an accepted Cast queue load. Re-checks party/session and
+     * skips when the receiver already started (item autoplay) so PLAY is not
+     * issued in the same turn as LOAD on the previous item.
+     */
+    private fun maybePlayAfterCastLoad(
+        rmc: RemoteMediaClient,
+        viaCastPlayer: Boolean,
+        snapWantedPlay: Boolean,
+    ) {
+        if (!PlayerHolder.isCasting) return
+        val wantPlay = if (partyHostCommander.isPartyActive()) {
+            partyHostCommander.sessionIsPlaying() == true
+        } else {
+            snapWantedPlay
+        }
+        if (!wantPlay) return
+        val state = rmc.mediaStatus?.playerState
+        if (state == MediaStatus.PLAYER_STATE_PLAYING ||
+            state == MediaStatus.PLAYER_STATE_BUFFERING
+        ) {
+            return
+        }
+        if (viaCastPlayer) {
+            if (remoteCastPlayer?.isCastSessionAvailable() != true) return
+            val cp = castPlayer ?: return
+            cp.prepare()
+            cp.play()
+        } else {
+            rmc.play(null)
         }
     }
 
@@ -5172,7 +5385,7 @@ class MediaService : MediaLibraryService() {
         val rmc = castCtx?.sessionManager?.currentCastSession?.remoteMediaClient ?: return null
         val status = rmc.mediaStatus ?: return null
         val currentItemId = status.currentItemId ?: return null
-        val localIdx = resolveLocalIndexFromReceiverId(exo, currentItemId) ?: return null
+        val localIdx = mapReceiverItemToDualIndex(exo, currentItemId) ?: return null
         val item = exo.getMediaItemAt(localIdx) ?: return null
         val nextItem = if (localIdx + 1 < exo.mediaItemCount) exo.getMediaItemAt(localIdx + 1) else null
         val receiverPlaying = status.playerState == MediaStatus.PLAYER_STATE_PLAYING ||
@@ -5431,8 +5644,9 @@ class MediaService : MediaLibraryService() {
         )
         ensureExoMatchesDual()
         if (!shouldSkipReceiverQueueLoad()) {
+            val loadGen = castDisconnectGen
             handler.postDelayed({
-                if (!PlayerHolder.isCasting) return@postDelayed
+                if (!shouldAttemptCastSetup(loadGen)) return@postDelayed
                 loadFullQueueToReceiver(rmc)
             }, 500L)
         } else {
@@ -5992,7 +6206,7 @@ class MediaService : MediaLibraryService() {
     internal fun syncReceiverPosition(rmc: RemoteMediaClient) {
         val ep = PlayerHolder.exoPlayer ?: return
         val currentItemId = rmc.mediaStatus?.currentItemId ?: return
-        val localIdx = resolveLocalIndexFromReceiverId(ep, currentItemId) ?: return
+        val localIdx = mapReceiverItemToDualIndex(ep, currentItemId) ?: return
         val positionMs = rmc.approximateStreamPosition
         android.util.Log.d(
             "ftpmusic-cast",
@@ -6050,6 +6264,9 @@ class MediaService : MediaLibraryService() {
         if (action is CastQueueAction.ClearAndPlay && action.mediaItems.isNotEmpty()) {
             lastPreloadedItemId = null
             lastAdvanceItemId = null
+            // Invalidate any deferred loadFullQueueToReceiver (500ms) so it
+            // cannot overwrite this ClearAndPlay seating.
+            castDisconnectGen++
         }
         val converter = SubsonicMediaItemConverter(castPreferences)
         val revision = playbackManager.getLastQueueSnapshot()?.revision ?: 0L
@@ -6063,11 +6280,17 @@ class MediaService : MediaLibraryService() {
         var pending: com.google.android.gms.common.api.PendingResult<*>? = null
         var skipAck = action is CastQueueAction.JumpTo
         var playerReplaceSuccess = false
-        CastQueueCommandExecutor(converter::toMediaQueueItem).execute(
+        CastQueueCommandExecutor(
+            toQueueItem = converter::toMediaQueueItem,
+            toInsertQueueItem = converter::toMediaQueueItemForInsert,
+        ).execute(
             action,
             object : CastQueueReceiver {
                 override val itemIds: Set<Int>
                     get() = castMediaQueue?.getItemIds()?.toSet().orEmpty()
+
+                override fun receiverItemId(entryId: Int): Int? =
+                    resolveCastReceiverItemId(entryId)
 
                 override fun insert(item: MediaQueueItem, beforeItemId: Int) {
                     pending = rmc.queueInsertItems(arrayOf(item), beforeItemId, null)
@@ -6131,7 +6354,15 @@ class MediaService : MediaLibraryService() {
         val captured = pending
         if (captured != null) {
             captured.setResultCallback { result ->
-                ackCastCommand(revision, result.status.isSuccess)
+                val ok = result.status.isSuccess
+                if (!ok) {
+                    android.util.Log.w(
+                        "ftpmusic-cast",
+                        "[Cast] syncLocalToRemote fail action=${castQueueActionDiag(action)} " +
+                            "status=${result.status.statusCode} ${result.status.statusMessage}",
+                    )
+                }
+                ackCastCommand(revision, ok)
             }
         } else if (playerReplaceSuccess || action is CastQueueAction.ClearAndPlay) {
             ackCastCommand(revision, true)
@@ -6139,6 +6370,23 @@ class MediaService : MediaLibraryService() {
             // Missing remote item: local already mutated; commit.
             ackCastCommand(revision, true)
         }
+    }
+
+    /**
+     * Dual queueEntryId → live Cast MediaQueue itemId. Prefers identity match
+     * (queueLoad stamped entryId). Falls back to customData.entryId for items
+     * inserted without a sender-assigned itemId.
+     */
+    private fun resolveCastReceiverItemId(entryId: Int): Int? {
+        val mq = castMediaQueue ?: return null
+        val ids = mq.getItemIds()?.toList().orEmpty()
+        if (entryId in ids) return entryId
+        for (i in 0 until mq.itemCount) {
+            val item = mq.getItemAtIndex(i) ?: continue
+            val cd = item.customData ?: continue
+            if (cd.optInt("entryId", 0) == entryId) return item.itemId
+        }
+        return null
     }
 
     /**
@@ -6154,16 +6402,15 @@ class MediaService : MediaLibraryService() {
         revision: Long,
         action: CastQueueAction.RemoveThenAddAll,
     ) {
-        val itemIds = castMediaQueue?.getItemIds()?.toSet().orEmpty()
-        val resolved = action.entryIds.filter(itemIds::contains).toIntArray()
+        val resolved = action.entryIds.mapNotNull { resolveCastReceiverItemId(it) }.toIntArray()
         fun insertThenAck(removeAlreadyApplied: Boolean) {
             if (action.mediaItems.isEmpty()) {
                 ackCastCommand(revision, true)
                 return
             }
-            val beforeId = action.beforeEntryId?.takeIf(itemIds::contains)
+            val beforeId = action.beforeEntryId?.let { resolveCastReceiverItemId(it) }
                 ?: MediaQueueItem.INVALID_ITEM_ID
-            val items = action.mediaItems.map(converter::toMediaQueueItem).toTypedArray()
+            val items = action.mediaItems.map(converter::toMediaQueueItemForInsert).toTypedArray()
             val insertPending = rmc.queueInsertItems(items, beforeId, null)
             insertPending.setResultCallback { result ->
                 if (result.status.isSuccess) {
@@ -6239,7 +6486,7 @@ class MediaService : MediaLibraryService() {
             return
         }
         val startIdx = rmc.mediaStatus?.currentItemId
-            ?.let { resolveLocalIndexFromReceiverId(exo, it) }
+            ?.let { mapReceiverItemToDualIndex(exo, it) }
             ?: exo.currentMediaItemIndex.coerceIn(0, allItems.lastIndex)
         val position = PlayerHolder.player?.currentPosition ?: 0L
         lastPreloadedItemId = null

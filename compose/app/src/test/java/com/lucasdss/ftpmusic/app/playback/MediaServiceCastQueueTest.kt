@@ -14,6 +14,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.lucasdss.ftpmusic.app.data.cache.CacheService
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
+import com.lucasdss.ftpmusic.app.ui.player.CastButtonState
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.*
@@ -181,6 +182,10 @@ class MediaServiceCastQueueTest {
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
         PlayerHolder.castDeviceName = null
+        service.castDisconnectSnapshot = null
+        service.setCastHandoffFlagsForTest(switching = false, disconnecting = false)
+        CastButtonState.onDisconnectPrepare = null
+        CastButtonState.onDisconnectRequested = null
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
@@ -260,13 +265,132 @@ class MediaServiceCastQueueTest {
     }
 
     @Test
-    fun `loadFullQueueToReceiver passes current position`() {
+    fun `loadFullQueueToReceiver reconnect uses receiver approximateStreamPosition`() {
+        // Default currentItemId=1 maps to Exo index 0 — reconnect SoT is the receiver.
         val positionSlot = slot<Long>()
         every { mockCastPlayer.setMediaItems(any(), any(), capture(positionSlot)) } returns Unit
+        every { mockCastPlayer.currentPosition } returns 0L // remote delegate often 0
+        every { mockExoPlayer.currentPosition } returns 208_550L // frozen local — must not win
+        every { mockRmc.approximateStreamPosition } returns 15_000L
 
         service.loadFullQueueToReceiver(mockRmc)
 
-        assertEquals(15000L, positionSlot.captured)
+        assertEquals(15_000L, positionSlot.captured)
+    }
+
+    @Test
+    fun `loadFullQueueToReceiver fresh load uses exo position not CastPlayer`() {
+        val positionSlot = slot<Long>()
+        every { mockCastPlayer.setMediaItems(any(), any(), capture(positionSlot)) } returns Unit
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockCastPlayer.currentPosition } returns 0L
+        every { mockExoPlayer.currentPosition } returns 208_550L
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        assertEquals(208_550L, positionSlot.captured)
+    }
+
+    @Test
+    fun `loadFullQueueToReceiver plays when party session is playing`() {
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockMediaStatus.playerState } returns MediaStatus.PLAYER_STATE_PAUSED
+        every { mockExoPlayer.currentPosition } returns 1_000L
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns true
+        injectField(service, "partyHostCommander", party)
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        verify { mockCastPlayer.prepare() }
+        verify { mockCastPlayer.play() }
+    }
+
+    @Test
+    fun `loadFullQueueToReceiver skips play when receiver already PLAYING`() {
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockMediaStatus.playerState } returns MediaStatus.PLAYER_STATE_PLAYING
+        every { mockExoPlayer.currentPosition } returns 1_000L
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns true
+        injectField(service, "partyHostCommander", party)
+        clearMocks(mockCastPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockCastPlayer.setMediaItems(any(), any(), any()) } returns Unit
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        verify(exactly = 0) { mockCastPlayer.play() }
+    }
+
+    @Test
+    fun `loadFullQueueToReceiver does not play when party session is paused`() {
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockExoPlayer.currentPosition } returns 1_000L
+        every { mockCastPlayer.playWhenReady } returns false
+        every { mockExoPlayer.playWhenReady } returns false
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns false
+        injectField(service, "partyHostCommander", party)
+        clearMocks(mockCastPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockCastPlayer.setMediaItems(any(), any(), any()) } returns Unit
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        verify(exactly = 0) { mockCastPlayer.play() }
+    }
+
+    @Test
+    fun `loadFullQueueToReceiver queueLoad path plays via RemoteMediaClient not CastPlayer`() {
+        every { mockRemoteCastPlayer.isCastSessionAvailable() } returns false
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockMediaStatus.playerState } returns MediaStatus.PLAYER_STATE_PAUSED
+        every { mockExoPlayer.currentPosition } returns 1_000L
+        every { mockExoPlayer.playWhenReady } returns true
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns true
+        injectField(service, "partyHostCommander", party)
+
+        val loadCb =
+            slot<com.google.android.gms.common.api.ResultCallback<RemoteMediaClient.MediaChannelResult>>()
+        val loadPending =
+            mockk<com.google.android.gms.common.api.PendingResult<RemoteMediaClient.MediaChannelResult>>(
+                relaxed = true,
+            )
+        every { mockRmc.queueLoad(any(), any(), any(), any(), any()) } returns loadPending
+        every { loadPending.setResultCallback(capture(loadCb)) } just Runs
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        verify(exactly = 0) { mockCastPlayer.play() }
+        verify(exactly = 1) { mockRmc.queueLoad(any(), any(), any(), any(), any()) }
+
+        val loadOk = mockk<RemoteMediaClient.MediaChannelResult>(relaxed = true)
+        every { loadOk.status.isSuccess } returns true
+        loadCb.captured.onResult(loadOk)
+
+        verify(exactly = 1) { mockRmc.play(null) }
+        verify(exactly = 0) { mockCastPlayer.play() }
+    }
+
+    @Test
+    fun `ClearAndPlay bumps castDisconnectGen so deferred load is stale`() {
+        val genField = MediaService::class.java.getDeclaredField("castDisconnectGen")
+        genField.isAccessible = true
+        val genBefore = genField.getInt(service)
+        service.syncLocalToRemote(
+            CastQueueAction.ClearAndPlay(
+                listOf(buildTestMediaItem("t1", "One")),
+                startIndex = 0,
+                startPositionMs = 0L,
+            ),
+        )
+        val genAfter = genField.getInt(service)
+        assertTrue(genAfter > genBefore)
+        assertFalse(service.shouldAttemptCastSetup(genBefore))
     }
 
     @Test
@@ -564,6 +688,24 @@ class MediaServiceCastQueueTest {
         verify(exactly = 1) {
             mockRmc.queueInsertItems(
                 match { it.size == 1 },
+                eq(MediaQueueItem.INVALID_ITEM_ID),
+                isNull(),
+            )
+        }
+    }
+
+    @Test
+    fun `syncLocalToRemote Add leaves MediaQueueItem itemId unassigned`() {
+        // Cast queueInsertItems rejects pre-assigned itemIds (INVALID_PARAMS).
+        val item = buildTestMediaItem("track-new", "New Song")
+
+        service.syncLocalToRemote(CastQueueAction.Add(item))
+
+        verify(exactly = 1) {
+            mockRmc.queueInsertItems(
+                match { items ->
+                    items.size == 1 && items[0].itemId == MediaQueueItem.INVALID_ITEM_ID
+                },
                 eq(MediaQueueItem.INVALID_ITEM_ID),
                 isNull(),
             )
@@ -1461,6 +1603,183 @@ class MediaServiceCastQueueTest {
         )
         service.applySwitchToLocalRestore(exo, saved)
         verify { exo.seekTo(1, 9_000L) }
+        verify { exo.playWhenReady = false }
+    }
+
+    @Test
+    fun `applySwitchToLocalRestore prefers pre-stop snapshot over poisoned Room index`() {
+        val pm = mockk<PlaybackManager>(relaxed = true)
+        val startIndexSlot = slot<Int>()
+        val posSlot = slot<Long>()
+        val playSlot = slot<Boolean>()
+        every {
+            pm.restoreQueue(
+                any(), any(), capture(startIndexSlot), any(), any(), any(), any(),
+                capture(posSlot), any(), any(), capture(playSlot),
+            )
+        } returns true
+        injectField(service, "playbackManager", pm)
+
+        val tracks = (0 until 46).map { Track("t$it", "T$it", duration = 100) }
+        val urls = tracks.map { "http://${it.id}" }
+        val saved = SavedQueueState(
+            tracks = tracks,
+            urls = urls,
+            currentIndex = 3, // poisoned Cast window index
+            positionMs = 0L,
+        )
+        every { mockExoPlayer.mediaItemCount } returns 4 // truncated transfer window
+        service.castDisconnectSnapshot = CastDisconnectSnapshot(
+            dualIndex = 18,
+            positionMs = 120_000L,
+            currentItemId = 19,
+        )
+
+        service.applySwitchToLocalRestore(mockExoPlayer, saved)
+
+        assertEquals(18, startIndexSlot.captured)
+        assertEquals(120_000L, posSlot.captured)
+        assertEquals(false, playSlot.captured)
+        assertNull(service.castDisconnectSnapshot)
+    }
+
+    @Test
+    fun `prepareCastDisconnectHandoff captures mapped Dual index before stop`() {
+        every { mockMediaStatus.currentItemId } returns 4 // exo entryId at index 3
+        every { mockRmc.approximateStreamPosition } returns 120_000L
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockExoPlayer
+
+        service.prepareCastDisconnectHandoff()
+
+        val snap = service.castDisconnectSnapshot
+        assertNotNull(snap)
+        assertEquals(3, snap!!.dualIndex)
+        assertEquals(120_000L, snap.positionMs)
+        assertEquals(4, snap.currentItemId)
+        assertTrue(service.isCastHandoffActiveForTest())
+    }
+
+    @Test
+    fun `prepareCastDisconnectHandoff maps Play-Next insert via customData entryId`() {
+        // After Play Next / Add, receiver assigns itemId=900; Dual keeps entryId=77.
+        every { mockExoPlayer.mediaItemCount } returns 4
+        every { mockExoPlayer.getMediaItemAt(0) } returns
+            buildTestMediaItem("a", "A").withQueueEntryId(1)
+        every { mockExoPlayer.getMediaItemAt(1) } returns
+            buildTestMediaItem("n", "Next").withQueueEntryId(77)
+        every { mockExoPlayer.getMediaItemAt(2) } returns
+            buildTestMediaItem("b", "B").withQueueEntryId(2)
+        every { mockExoPlayer.getMediaItemAt(3) } returns
+            buildTestMediaItem("c", "C").withQueueEntryId(3)
+
+        every { mockMediaStatus.currentItemId } returns 900
+        every { mockRmc.approximateStreamPosition } returns 45_000L
+        every { mockMediaQueue.indexOfItemWithId(900) } returns 1
+        val inserted = mockk<MediaQueueItem>(relaxed = true)
+        every { inserted.customData } returns org.json.JSONObject().put("entryId", 77).put("trackId", "n")
+        every { mockMediaQueue.getItemAtIndex(1) } returns inserted
+        injectField(service, "castMediaQueue", mockMediaQueue)
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockExoPlayer
+
+        service.prepareCastDisconnectHandoff()
+
+        val snap = service.castDisconnectSnapshot
+        assertNotNull(snap)
+        assertEquals("Dual index of inserted Play Next track", 1, snap!!.dualIndex)
+        assertEquals(45_000L, snap.positionMs)
+        assertEquals(900, snap.currentItemId)
+    }
+
+    @Test
+    fun `playNext insert then handoff restore seats inserted track not poisoned Room index`() {
+        every { mockExoPlayer.mediaItemCount } returns 4
+        every { mockExoPlayer.getMediaItemAt(0) } returns
+            buildTestMediaItem("a", "A").withQueueEntryId(1)
+        every { mockExoPlayer.getMediaItemAt(1) } returns
+            buildTestMediaItem("n", "Next").withQueueEntryId(77)
+        every { mockExoPlayer.getMediaItemAt(2) } returns
+            buildTestMediaItem("b", "B").withQueueEntryId(2)
+        every { mockExoPlayer.getMediaItemAt(3) } returns
+            buildTestMediaItem("c", "C").withQueueEntryId(3)
+
+        every { mockMediaStatus.currentItemId } returns 900
+        every { mockRmc.approximateStreamPosition } returns 45_000L
+        every { mockMediaQueue.indexOfItemWithId(900) } returns 1
+        val inserted = mockk<MediaQueueItem>(relaxed = true)
+        every { inserted.customData } returns org.json.JSONObject().put("entryId", 77).put("trackId", "n")
+        every { mockMediaQueue.getItemAtIndex(1) } returns inserted
+        injectField(service, "castMediaQueue", mockMediaQueue)
+
+        val pm = mockk<PlaybackManager>(relaxed = true)
+        val startIndexSlot = slot<Int>()
+        val posSlot = slot<Long>()
+        val playSlot = slot<Boolean>()
+        every {
+            pm.restoreQueue(
+                any(), any(), capture(startIndexSlot), any(), any(), any(), any(),
+                capture(posSlot), any(), any(), capture(playSlot),
+            )
+        } returns true
+        injectField(service, "playbackManager", pm)
+
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockExoPlayer
+        service.prepareCastDisconnectHandoff()
+
+        val tracks = listOf(
+            Track("a", "A", duration = 100),
+            Track("n", "Next", duration = 100),
+            Track("b", "B", duration = 100),
+            Track("c", "C", duration = 100),
+        )
+        val saved = SavedQueueState(
+            tracks = tracks,
+            urls = tracks.map { "http://${it.id}" },
+            currentIndex = 0, // poisoned / stale
+            positionMs = 0L,
+        )
+        // Truncated local forces restoreQueue path (HITL: saved=49 local=N).
+        every { mockExoPlayer.mediaItemCount } returns 2
+
+        service.applySwitchToLocalRestore(mockExoPlayer, saved)
+
+        assertEquals(1, startIndexSlot.captured)
+        assertEquals(45_000L, posSlot.captured)
+        assertEquals(false, playSlot.captured)
+        assertNull(service.castDisconnectSnapshot)
+    }
+
+    @Test
+    fun `castPositionPollPersistTarget maps Dual index while casting`() {
+        every { mockMediaStatus.currentItemId } returns 4
+        every { mockRmc.approximateStreamPosition } returns 55_000L
+        every { mockCastPlayer.currentMediaItemIndex } returns 1 // window idx — must NOT win
+        PlayerHolder.isCasting = true
+        PlayerHolder.player = mockCastPlayer
+        PlayerHolder.exoPlayer = mockExoPlayer
+
+        val target = service.castPositionPollPersistTarget(mockCastPlayer)
+        assertEquals(3 to 55_000L, target)
+    }
+
+    @Test
+    fun `castPositionPollPersistTarget skips during handoff`() {
+        every { mockMediaStatus.currentItemId } returns 4
+        every { mockRmc.approximateStreamPosition } returns 55_000L
+        PlayerHolder.isCasting = true
+        service.setCastHandoffFlagsForTest(switching = true, disconnecting = false)
+
+        assertNull(service.castPositionPollPersistTarget(mockCastPlayer))
+    }
+
+    @Test
+    fun `handoff flags block adopt gate helper`() {
+        service.setCastHandoffFlagsForTest(switching = true, disconnecting = false)
+        assertTrue(service.isCastHandoffActiveForTest())
+        service.setCastHandoffFlagsForTest(switching = false, disconnecting = false)
+        assertFalse(service.isCastHandoffActiveForTest())
     }
 
     // ── endCurrentCastSession (device switch) ───────────────────────────

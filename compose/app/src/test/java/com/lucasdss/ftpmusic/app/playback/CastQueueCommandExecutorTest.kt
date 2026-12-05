@@ -9,7 +9,7 @@ import org.junit.Test
 
 class CastQueueCommandExecutorTest {
     private val converted = mockk<MediaQueueItem>()
-    private val executor = CastQueueCommandExecutor { converted }
+    private val executor = CastQueueCommandExecutor(toQueueItem = { converted })
 
     @Test
     fun `add inserts before known receiver item`() {
@@ -18,6 +18,38 @@ class CastQueueCommandExecutorTest {
         executor.execute(CastQueueAction.Add(item("added"), 10), receiver)
 
         assertEquals(listOf("insert:10"), receiver.calls)
+    }
+
+    @Test
+    fun `add uses insert converter not load converter`() {
+        val loadItem = mockk<MediaQueueItem>(name = "load")
+        val insertItem = mockk<MediaQueueItem>(name = "insert")
+        val exec = CastQueueCommandExecutor(
+            toQueueItem = { loadItem },
+            toInsertQueueItem = { insertItem },
+        )
+        val receiver = FakeReceiver(emptySet())
+
+        exec.execute(CastQueueAction.Add(item("added")), receiver)
+
+        assertEquals(listOf(insertItem), receiver.insertedItems)
+        assertEquals(listOf("insert:${MediaQueueItem.INVALID_ITEM_ID}"), receiver.calls)
+    }
+
+    @Test
+    fun `remove and move resolve via receiverItemId customData map`() {
+        val receiver = object : FakeReceiver(setOf(500, 501)) {
+            override fun receiverItemId(entryId: Int): Int? = when (entryId) {
+                42 -> 500
+                43 -> 501
+                else -> super.receiverItemId(entryId)
+            }
+        }
+
+        executor.execute(CastQueueAction.Remove(42), receiver)
+        executor.execute(CastQueueAction.Move(43, 42), receiver)
+
+        assertEquals(listOf("remove:500", "move:501:500"), receiver.calls)
     }
 
     @Test
@@ -167,12 +199,16 @@ class CastQueueCommandExecutorTest {
 
     private fun item(id: String) = MediaItem.Builder().setMediaId(id).build()
 
-    private class FakeReceiver(override val itemIds: Set<Int>, private val replaceThroughPlayer: Boolean = false) :
-        CastQueueReceiver {
+    private open class FakeReceiver(
+        override val itemIds: Set<Int>,
+        private val replaceThroughPlayer: Boolean = false,
+    ) : CastQueueReceiver {
         val calls = mutableListOf<String>()
         val convertedItems = mutableListOf<MediaQueueItem>()
+        val insertedItems = mutableListOf<MediaQueueItem>()
 
         override fun insert(item: MediaQueueItem, beforeItemId: Int) {
+            insertedItems += item
             calls += "insert:$beforeItemId"
         }
 

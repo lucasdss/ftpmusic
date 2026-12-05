@@ -1562,41 +1562,50 @@ class PlaybackControlsTest {
     }
 
     @Test
-    fun `positionPoller reads CastPlayer index during Cast not stale ExoPlayer`() {
-        val exo: Player = mockk(relaxed = true)
-        val cast: Player = mockk(relaxed = true)
-        every { exo.currentMediaItemIndex } returns 1
-        every { cast.currentMediaItemIndex } returns 7
-        PlayerHolder.player = cast
-        PlayerHolder.exoPlayer = exo
-        PlayerHolder.isCasting = true
-
-        // Mirrors the position poller logic (MediaService.kt):
-        // during Cast, index comes from the active CastPlayer, not ExoPlayer
-        val idx = if (PlayerHolder.isCasting) {
-            PlayerHolder.player?.currentMediaItemIndex
-        } else {
-            PlayerHolder.exoPlayer?.currentMediaItemIndex
-        }
-
-        assertEquals("Cast index must come from CastPlayer, not stale ExoPlayer", 7, idx)
+    fun `positionPoller while casting uses mapped Dual index not CastPlayer window`() {
+        // Inverted 2026-12-05: old test locked in CastPlayer window index (bug).
+        val target = CastDisconnectHandoff.pollerPersistTarget(
+            isCasting = true,
+            handoffActive = false,
+            mappedDualIndex = 18,
+            approxPositionMs = 120_000L,
+            localIndex = 7, // CastPlayer window idx — must not win
+            localPositionMs = 0L,
+        )
+        assertEquals(18 to 120_000L, target)
     }
 
     @Test
     fun `positionPoller reads ExoPlayer index when local`() {
-        val exo: Player = mockk(relaxed = true)
-        every { exo.currentMediaItemIndex } returns 2
-        PlayerHolder.player = exo
-        PlayerHolder.exoPlayer = exo
-        PlayerHolder.isCasting = false
+        val target = CastDisconnectHandoff.pollerPersistTarget(
+            isCasting = false,
+            handoffActive = false,
+            mappedDualIndex = null,
+            approxPositionMs = null,
+            localIndex = 2,
+            localPositionMs = 9_000L,
+        )
+        assertEquals(2 to 9_000L, target)
+    }
 
-        val idx = if (PlayerHolder.isCasting) {
-            PlayerHolder.player?.currentMediaItemIndex
-        } else {
-            PlayerHolder.exoPlayer?.currentMediaItemIndex
+    @Test
+    fun `CastButtonState disconnect invokes prepare before stop`() {
+        var prepareOrder = 0
+        var stopOrder = 0
+        var seq = 0
+        val player: Player = mockk(relaxed = true)
+        every { player.stop() } answers {
+            stopOrder = ++seq
         }
+        PlayerHolder.player = player
+        CastButtonState.onDisconnectPrepare = { prepareOrder = ++seq }
+        CastButtonState.onDisconnectRequested = { }
 
-        assertEquals("Local index must come from ExoPlayer", 2, idx)
+        CastButtonState.disconnect()
+
+        assertTrue("prepare must run before stop", prepareOrder > 0 && prepareOrder < stopOrder)
+        CastButtonState.onDisconnectPrepare = null
+        CastButtonState.onDisconnectRequested = null
     }
 
     @Test

@@ -1064,7 +1064,7 @@ class MediaSessionCallbackTest {
     }
 
     @Test
-    fun `onGetChildren root returns Home first then Queue and library`() {
+    fun `onGetChildren root returns Party first then Home Queue and library`() {
         val callback = createCallback(mockk(relaxed = true))
         val result = callback.onGetChildren(
             mockk(relaxed = true),
@@ -1074,9 +1074,26 @@ class MediaSessionCallbackTest {
             50,
             null,
         ).get()
-        assertEquals(11, result.value?.size)
-        assertEquals(AutoBrowseIds.HOME, result.value?.firstOrNull()?.mediaId)
-        assertTrue(result.value?.any { it.mediaId == AutoBrowseIds.QUEUE } == true)
+        val ids = result.value.orEmpty().map { it.mediaId }
+        // Party is injected by MediaSessionCallback on ROOT page 0; catalog remains 11 nodes.
+        assertEquals(12, ids.size)
+        assertEquals(
+            listOf(
+                AutoBrowseIds.PARTY,
+                AutoBrowseIds.HOME,
+                AutoBrowseIds.QUEUE,
+                AutoBrowseIds.RECENT,
+                AutoBrowseIds.OFFLINE,
+                AutoBrowseIds.FAVORITES,
+                AutoBrowseIds.MIXES,
+                AutoBrowseIds.PLAYLISTS,
+                AutoBrowseIds.ALBUMS,
+                AutoBrowseIds.ARTISTS,
+                AutoBrowseIds.GENRES,
+                AutoBrowseIds.RADIO,
+            ),
+            ids,
+        )
     }
 
     @Test

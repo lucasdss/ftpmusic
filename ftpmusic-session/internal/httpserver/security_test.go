@@ -61,6 +61,54 @@ func TestPartyIndexIsNoStore(t *testing.T) {
 	}
 }
 
+func TestMediaPathsAllowCrossOriginResourcePolicy(t *testing.T) {
+	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, path := range []string{
+		"/rest/stream",
+		"/rest/stream.view",
+		"/rest/download",
+		"/rest/getCoverArt",
+		"/rest/ext/party/sessions/abc/library/stream/track1",
+		"/rest/ext/party/sessions/abc/library/cover/cover1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "cross-origin" {
+			t.Fatalf("%s CORP=%q want cross-origin", path, got)
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != "" {
+			t.Fatalf("%s must not send page CSP: %q", path, csp)
+		}
+		if coop := rec.Header().Get("Cross-Origin-Opener-Policy"); coop != "" {
+			t.Fatalf("%s must not send COOP: %q", path, coop)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s missing nosniff", path)
+		}
+		if rec.Header().Get("Strict-Transport-Security") != securityHSTS {
+			t.Fatalf("%s missing HSTS", path)
+		}
+	}
+}
+
+func TestNonMediaPathsKeepSameOriginCORP(t *testing.T) {
+	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/rest/ext/party/sessions/abc", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Fatalf("CORP=%q", got)
+	}
+	assertSecurityHeaders(t, rec.Header(), true)
+}
+
 func assertSecurityHeaders(t *testing.T, h http.Header, https bool) {
 	t.Helper()
 	if h.Get("X-Content-Type-Options") != "nosniff" {
@@ -89,6 +137,9 @@ func assertSecurityHeaders(t *testing.T, h http.Header, https bool) {
 	}
 	if !strings.Contains(h.Get("Permissions-Policy"), "camera=()") {
 		t.Fatalf("permissions=%q", h.Get("Permissions-Policy"))
+	}
+	if h.Get("Cross-Origin-Resource-Policy") != "same-origin" {
+		t.Fatalf("CORP=%q", h.Get("Cross-Origin-Resource-Policy"))
 	}
 	if https && h.Get("Strict-Transport-Security") == "" {
 		t.Fatal("missing HSTS")

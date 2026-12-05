@@ -53,6 +53,13 @@ internal fun castQueueActionDiag(action: CastQueueAction): String = when (action
 interface CastQueueReceiver {
     val itemIds: Set<Int>
 
+    /**
+     * Map Dual [queueEntryId] → live receiver itemId. Default: identity when
+     * the id is still in [itemIds] (queueLoad stamped entryId). Override to
+     * also match customData.entryId after inserts that left itemId unassigned.
+     */
+    fun receiverItemId(entryId: Int): Int? = entryId.takeIf { it in itemIds }
+
     fun insert(item: MediaQueueItem, beforeItemId: Int)
     fun insertAll(items: Array<MediaQueueItem>, beforeItemId: Int)
     fun remove(itemId: Int)
@@ -72,52 +79,53 @@ interface CastQueueReceiver {
 /**
  * Executes one canonical queue action against one Cast receiver.
  *
- * Entry IDs remain stable across receiver prefix trimming. Receiver-specific
- * integer IDs equal [queueEntryId] and are resolved only when the command executes.
+ * Entry IDs remain stable across receiver prefix trimming. Load/ClearAndPlay
+ * stamp itemId=entryId (ADR-0040). Inserts leave itemId unassigned (Cast
+ * rejects pre-assigned insert ids) and resolve later via [CastQueueReceiver.receiverItemId].
  */
-class CastQueueCommandExecutor(private val toQueueItem: (MediaItem) -> MediaQueueItem) {
+class CastQueueCommandExecutor(
+    private val toQueueItem: (MediaItem) -> MediaQueueItem,
+    private val toInsertQueueItem: (MediaItem) -> MediaQueueItem = toQueueItem,
+) {
     fun execute(action: CastQueueAction, receiver: CastQueueReceiver) {
         when (action) {
             is CastQueueAction.Add -> {
-                val beforeId = resolve(action.beforeEntryId, receiver.itemIds)
-                receiver.insert(toQueueItem(action.mediaItem), beforeId)
+                val beforeId = resolve(action.beforeEntryId, receiver)
+                receiver.insert(toInsertQueueItem(action.mediaItem), beforeId)
             }
 
             is CastQueueAction.AddAll -> {
                 if (action.mediaItems.isEmpty()) return
-                val beforeId = resolve(action.beforeEntryId, receiver.itemIds)
-                receiver.insertAll(action.mediaItems.map(toQueueItem).toTypedArray(), beforeId)
+                val beforeId = resolve(action.beforeEntryId, receiver)
+                receiver.insertAll(action.mediaItems.map(toInsertQueueItem).toTypedArray(), beforeId)
             }
 
             is CastQueueAction.RemoveAll -> {
-                val itemIds = receiver.itemIds
-                val resolved = action.entryIds.filter(itemIds::contains).toIntArray()
+                val resolved = action.entryIds.mapNotNull(receiver::receiverItemId).toIntArray()
                 // Absent ids mean the receiver already trimmed the prefix; never
                 // send INVALID_ITEM_ID as a removal target.
                 if (resolved.isNotEmpty()) receiver.removeAll(resolved)
             }
 
             is CastQueueAction.RemoveThenAddAll -> {
-                val itemIds = receiver.itemIds
-                val resolved = action.entryIds.filter(itemIds::contains).toIntArray()
+                val resolved = action.entryIds.mapNotNull(receiver::receiverItemId).toIntArray()
                 if (resolved.isNotEmpty()) receiver.removeAll(resolved)
                 if (action.mediaItems.isEmpty()) return
-                val beforeId = resolve(action.beforeEntryId, receiver.itemIds)
-                receiver.insertAll(action.mediaItems.map(toQueueItem).toTypedArray(), beforeId)
+                val beforeId = resolve(action.beforeEntryId, receiver)
+                receiver.insertAll(action.mediaItems.map(toInsertQueueItem).toTypedArray(), beforeId)
             }
 
             is CastQueueAction.Remove -> {
-                resolveExisting(action.entryId, receiver.itemIds)?.let(receiver::remove)
+                receiver.receiverItemId(action.entryId)?.let(receiver::remove)
             }
 
             is CastQueueAction.Move -> {
-                val itemIds = receiver.itemIds
-                val itemId = resolveExisting(action.entryId, itemIds) ?: return
-                receiver.move(itemId, resolve(action.beforeEntryId, itemIds))
+                val itemId = receiver.receiverItemId(action.entryId) ?: return
+                receiver.move(itemId, resolve(action.beforeEntryId, receiver))
             }
 
             is CastQueueAction.JumpTo -> {
-                resolveExisting(action.entryId, receiver.itemIds)?.let(receiver::jumpTo)
+                receiver.receiverItemId(action.entryId)?.let(receiver::jumpTo)
             }
 
             is CastQueueAction.ClearAndPlay -> {
@@ -139,8 +147,6 @@ class CastQueueCommandExecutor(private val toQueueItem: (MediaItem) -> MediaQueu
         }
     }
 
-    private fun resolve(entryId: Int?, itemIds: Set<Int>): Int =
-        entryId?.takeIf(itemIds::contains) ?: MediaQueueItem.INVALID_ITEM_ID
-
-    private fun resolveExisting(entryId: Int, itemIds: Set<Int>): Int? = entryId.takeIf(itemIds::contains)
+    private fun resolve(entryId: Int?, receiver: CastQueueReceiver): Int =
+        entryId?.let(receiver::receiverItemId) ?: MediaQueueItem.INVALID_ITEM_ID
 }

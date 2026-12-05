@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.playback
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaQueueItem
 import com.google.android.gms.cast.MediaMetadata as CastMediaMetadata
 import io.mockk.*
 import java.net.URLEncoder
@@ -35,18 +36,20 @@ class SubsonicMediaItemConverterTest {
     // ── URL extraction & http/https switching ───────────────────────────
 
     @Test
-    fun `resolveCastUrlFromProxy extracts remote URL and downgrades to HTTP`() {
+    fun `resolveCastUrlFromProxy keeps HTTPS when host has no LAN A`() {
+        // Cast is LAN-only: without a site-local A, do not emit public http://hostname.
         val remoteUrl = "https://music.example.com/rest/stream?id=abc123&u=user&t=token"
         val result = converter.resolveCastUrlFromProxy(remoteUrl, "abc123")
 
-        assertTrue(
-            "Should downgrade HTTPS to HTTP: [$result]",
-            result.startsWith("http://music.example.com"),
-        )
-        assertTrue(
-            "Should contain id=abc123: [$result]",
-            result.contains("id=abc123"),
-        )
+        assertEquals(remoteUrl, result)
+        assertTrue(result.contains("id=abc123"))
+    }
+
+    @Test
+    fun `lanOnlyCastHttpUrl rewrites site-local literal`() {
+        val remoteUrl = "https://192.168.1.20/rest/stream?id=abc123&u=user&t=token"
+        val result = converter.lanOnlyCastHttpUrl(remoteUrl)
+        assertEquals("http://192.168.1.20/rest/stream?id=abc123&u=user&t=token", result)
     }
 
     @Test
@@ -75,24 +78,40 @@ class SubsonicMediaItemConverterTest {
             "Should contain id: [$result]",
             result.contains("id=sp"),
         )
+        // No LAN A → unchanged HTTPS (not public HTTP)
+        assertTrue(result.startsWith("https://"))
     }
 
     @Test
     fun `resolveCastUrlFromProxy handles direct URL without proxy wrapper`() {
         val directUrl = "https://music.example.com/rest/stream?id=direct1&u=user"
-        // When no proxy wrapper, the direct URL is used as-is (downgraded)
         val result = converter.resolveCastUrlFromProxy(directUrl, "direct1")
-
-        assertTrue(
-            "Should start with http://music: [$result]",
-            result.startsWith("http://music.example.com"),
-        )
+        // No LAN A → keep HTTPS rather than public HTTP
+        assertEquals(directUrl, result)
     }
 
     @Test
     fun `resolveCastUrlFromProxy handles empty URL gracefully`() {
         val result = converter.resolveCastUrlFromProxy("", "empty1")
         assertEquals("", result)
+    }
+
+    @Test
+    fun `preferLanIpv4Http leaves site-local IPv4 literal unchanged`() {
+        val url = "http://192.168.1.20/rest/stream?id=1&u=u"
+        assertEquals(url, converter.preferLanIpv4Http(url))
+    }
+
+    @Test
+    fun `preferLanIpv4Http returns null when no site-local A`() {
+        val url = "http://music.example.com/rest/stream?id=1"
+        assertNull(converter.preferLanIpv4Http(url))
+    }
+
+    @Test
+    fun `lanOnlyCastHttpUrl rejects public hostname HTTP`() {
+        assertNull(converter.lanOnlyCastHttpUrl("http://music.example.com/rest/stream?id=1"))
+        assertNull(converter.lanOnlyCastHttpUrl("https://music.example.com/rest/stream?id=1"))
     }
 
     // ── Cast metadata building ─────────────────────────────────────────
@@ -144,6 +163,32 @@ class SubsonicMediaItemConverterTest {
         assertEquals(45.0, queueItem.preloadTime, 0.01)
         // customData with trackId is set by toMediaQueueItem for CastQueueWindow
         // reverse-mapping (verified on real devices; SafeParcelable not reliable in unit tests)
+    }
+
+    @Test
+    fun `toMediaQueueItemForInsert leaves itemId unassigned for queueInsertItems`() {
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("track-insert")
+            .setUri("https://music.example.com/rest/stream?id=track-insert&u=user&t=tok")
+            .setMimeType("audio/mpeg")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle("Insert").setArtist("Artist").build(),
+            )
+            .build()
+            .withQueueEntryId(77)
+
+        val forLoad = converter.toMediaQueueItem(item, assignItemId = true)
+        val forInsert = converter.toMediaQueueItemForInsert(item)
+
+        assertEquals(77, forLoad.itemId)
+        assertEquals(
+            "insert path must leave itemId unassigned (Cast INVALID_PARAMS otherwise)",
+            MediaQueueItem.INVALID_ITEM_ID,
+            forInsert.itemId,
+        )
+        assertTrue(forInsert.autoplay)
+        assertEquals(45.0, forInsert.preloadTime, 0.01)
     }
 
     @Test
@@ -280,7 +325,9 @@ class SubsonicMediaItemConverterTest {
 
     @Test
     fun `empty mediaId produces valid result`() {
-        val result = converter.resolveCastUrlFromProxy("https://example.com/stream", "")
-        assertTrue(result.startsWith("http://example.com"))
+        val remote = "https://example.com/stream"
+        val result = converter.resolveCastUrlFromProxy(remote, "")
+        // No LAN A → keep HTTPS (Cast LAN-only policy)
+        assertEquals(remote, result)
     }
 }

@@ -64,9 +64,18 @@ object CastButtonState {
     }
 
     /**
+     * Fired at the start of [disconnect], **before** `Player.stop()`.
+     * MediaService captures the mapped Dual index + receiver playhead while
+     * CastPlayer is still READY and arms the handoff flag so pause
+     * `saveQueueState` cannot persist a window index.
+     */
+    var onDisconnectPrepare: (() -> Unit)? = null
+
+    /**
      * Callback invoked immediately when the user initiates Cast disconnection.
      * MediaService registers here to update the notification
      * and PlayerHolder before the async Cast SDK disconnect completes.
+     * Runs **after** [onDisconnectPrepare] and `Player.stop()`.
      */
     var onDisconnectRequested: (() -> Unit)? = null
 
@@ -108,12 +117,19 @@ object CastButtonState {
     /** Disconnects the active Cast session. */
     fun disconnect() {
         try {
-            // 1. Stop playback on Cast device while CastPlayer is still the active player
+            // 1. Snapshot Dual index + approx playhead BEFORE stop (Cast disconnect handoff plan).
+            try {
+                onDisconnectPrepare?.invoke()
+            } catch (e: Exception) {
+                Log.w("ftpmusic-cast", "[CastButtonState] Disconnect prepare failed: ${e.message}")
+            }
+
+            // 2. Stop playback on Cast device while CastPlayer is still the active player
             try {
                 PlayerHolder.player?.stop()
             } catch (_: Exception) {}
 
-            // 2. Clear UI state
+            // 3. Clear UI state
             isCasting.value = false
             connectedDeviceName.value = null
             connectingDeviceName.value = null
@@ -123,9 +139,9 @@ object CastButtonState {
             // 4. MediaService handles switch to ExoPlayer, Cast SDK handles session
             onDisconnectRequested?.invoke()
 
-            android.util.Log.d("ftpmusic-cast", "[CastButtonState] Disconnected from Cast session")
+            Log.d("ftpmusic-cast", "[CastButtonState] Disconnected from Cast session")
         } catch (e: Exception) {
-            android.util.Log.w("ftpmusic-cast", "[CastButtonState] Disconnect failed: ${e.message}")
+            Log.w("ftpmusic-cast", "[CastButtonState] Disconnect failed: ${e.message}")
         }
     }
 

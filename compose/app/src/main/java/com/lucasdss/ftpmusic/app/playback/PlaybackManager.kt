@@ -1414,7 +1414,11 @@ class PlaybackManager @Inject constructor(
         if (merged.isEmpty()) return
         val si = index.coerceIn(0, merged.lastIndex)
         val current = currentCanonicalIndex()
-        if (si != current) {
+        // While casting, an unmapped Cast mediaId fail-closes to -1. Treating
+        // that as "wrong track" JumpTo thrash blocks play() from settling
+        // (party+Cast silence). Skip JumpTo until the timeline maps; still
+        // apply play/pause/seek below.
+        if (si != current && current >= 0) {
             PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
             playQueueItem(si, playWhenReady = playing)
         }

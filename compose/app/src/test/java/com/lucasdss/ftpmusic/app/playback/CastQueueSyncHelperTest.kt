@@ -65,4 +65,32 @@ class CastQueueSyncHelperTest {
 
         assertEquals(3, resolveLocalIndexFromReceiverId(player, 4))
     }
+
+    @Test
+    fun `maps insert-assigned receiver itemId via customData entryId hint`() {
+        // Play Next / Add leave itemId unassigned; receiver assigns e.g. 900 while
+        // Dual keeps entryId=77 in customData.
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 4
+        every { player.getMediaItemAt(0) } returns MediaItem.Builder().setMediaId("a").build().withQueueEntryId(1)
+        every { player.getMediaItemAt(1) } returns MediaItem.Builder().setMediaId("n").build().withQueueEntryId(77)
+        every { player.getMediaItemAt(2) } returns MediaItem.Builder().setMediaId("b").build().withQueueEntryId(2)
+        every { player.getMediaItemAt(3) } returns MediaItem.Builder().setMediaId("c").build().withQueueEntryId(3)
+
+        assertNull(
+            "without hint, receiver-assigned id must not match Dual entryIds",
+            resolveLocalIndexFromReceiverId(player, 900),
+        )
+        assertEquals(
+            1,
+            resolveLocalIndexFromReceiverId(player, 900, entryIdHint = 77),
+        )
+    }
+
+    @Test
+    fun `entryId hint ignored when equal to receiver itemId`() {
+        val player = playerWith("track-a", "track-b")
+        // Identity path already wins; hint equal to itemId must not change result.
+        assertEquals(1, resolveLocalIndexFromReceiverId(player, 2, entryIdHint = 2))
+    }
 }

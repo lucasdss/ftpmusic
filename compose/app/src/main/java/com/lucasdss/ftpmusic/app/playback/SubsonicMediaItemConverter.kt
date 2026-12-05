@@ -28,7 +28,18 @@ import javax.inject.Singleton
 class SubsonicMediaItemConverter @Inject constructor(private val castPreferences: CastPreferences) :
     MediaItemConverter {
 
-    override fun toMediaQueueItem(item: MediaItem): MediaQueueItem {
+    override fun toMediaQueueItem(item: MediaItem): MediaQueueItem =
+        toMediaQueueItem(item, assignItemId = true)
+
+    /**
+     * @param assignItemId When true (queueLoad / ClearAndPlay), stamp
+     *   `itemId = queueEntryId` so JumpTo/Remove/Move address Dual entryIds
+     *   (ADR-0040). When false (`queueInsertItems` / Add / Play Next), leave
+     *   itemId unassigned — Cast rejects inserts with a pre-set itemId
+     *   (`INVALID_PARAMS` / "Invalid Request"). Entry identity still rides in
+     *   customData.entryId for post-insert resolve.
+     */
+    fun toMediaQueueItem(item: MediaItem, assignItemId: Boolean): MediaQueueItem {
         val mediaId = item.mediaId
         val uriStr = item.localConfiguration?.uri?.toString() ?: ""
         val mimeType = resolveMimeType(item)
@@ -59,8 +70,7 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
         val entryId = item.queueEntryId()
         if (entryId > 0) customData.put("entryId", entryId)
 
-        return MediaQueueItem.Builder(mediaInfo)
-            .setItemId(if (entryId > 0) entryId else mediaId.hashCode())
+        val builder = MediaQueueItem.Builder(mediaInfo)
             .setAutoplay(true)
             // Receiver preloads the next item 45s before the current ends —
             // gives slower servers/transcodes time to buffer for gapless advance.
@@ -68,8 +78,15 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
             // connects and buffers from scratch.
             .setPreloadTime(45.0)
             .setCustomData(customData)
-            .build()
+        if (assignItemId) {
+            builder.setItemId(if (entryId > 0) entryId else mediaId.hashCode())
+        }
+        return builder.build()
     }
+
+    /** Insert-path converter — itemId left for the receiver to assign. */
+    fun toMediaQueueItemForInsert(item: MediaItem): MediaQueueItem =
+        toMediaQueueItem(item, assignItemId = false)
 
     override fun toMediaItem(queueItem: MediaQueueItem): MediaItem {
         val mediaInfo = queueItem.media
@@ -184,7 +201,9 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
     /**
      * Resolve the Cast-appropriate URL for a given track.
      *
-     * Tier 1 (default): Direct Subsonic server URL, optionally downgraded to HTTP.
+     * Tier 1 (default): Direct Subsonic server URL, optionally downgraded to HTTP
+     * on a site-local IPv4 literal (Cast Happy-Eyeballs otherwise prefers public
+     * AAAA → Cloudflare Always-HTTPS, which Nest Hub cannot play).
      * Tier 3 (castFromPhone): LAN proxy URL — phone streams cached file to Cast receiver.
      */
     private fun resolveCastUrl(mediaId: String, remoteUrl: String): String {
@@ -194,11 +213,75 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
             return "http://$lanIp:9000/stream?id=$mediaId&url=$encoded"
         }
 
-        // Tier 1: Direct server URL — optionally as HTTP
-        return if (castPreferences.useHttpForCast && remoteUrl.startsWith("https://")) {
-            remoteUrl.replaceFirst("https://", "http://")
+        // Tier 1: Cast is LAN-only. Prefer http://<site-local-ipv4>/… so the
+        // receiver never follows public DNS/AAAA to Cloudflare. If no LAN A
+        // exists, keep the original URL (typically HTTPS) rather than a public
+        // http://hostname that could leave the LAN.
+        return if (castPreferences.useHttpForCast) {
+            lanOnlyCastHttpUrl(remoteUrl) ?: remoteUrl
         } else {
             remoteUrl
+        }
+    }
+
+    /**
+     * Build a LAN-only Cast HTTP URL, or null if the host has no site-local IPv4.
+     * Never returns a public-hostname HTTP URL.
+     */
+    internal fun lanOnlyCastHttpUrl(remoteUrl: String): String? {
+        if (remoteUrl.isEmpty()) return null
+        val httpUrl = when {
+            remoteUrl.startsWith("https://") -> remoteUrl.replaceFirst("https://", "http://")
+            remoteUrl.startsWith("http://") -> remoteUrl
+            else -> return null
+        }
+        return preferLanIpv4Http(httpUrl)?.takeIf { isSiteLocalHttpUrl(it) }
+    }
+
+    /**
+     * Rewrite `http://hostname/...` to `http://<site-local-ipv4>/...` when DNS
+     * yields a LAN A record. Returns null when no site-local A exists (do not
+     * fall back to a public hostname). Already-literal site-local IPv4 is kept.
+     *
+     * Uses [java.net.URI] (not android.net.Uri) so JVM unit tests can exercise it.
+     */
+    internal fun preferLanIpv4Http(httpUrl: String): String? {
+        if (!httpUrl.startsWith("http://")) return null
+        return try {
+            val uri = java.net.URI(httpUrl)
+            val host = uri.host ?: return null
+            val ipv4 = when {
+                IPV4_LITERAL.matches(host) -> host.takeIf { isSiteLocalIpv4Literal(it) }
+                else -> resolveSiteLocalIpv4(host)
+            } ?: return null
+            val port = uri.port
+            val authority = if (port != -1) "$ipv4:$port" else ipv4
+            java.net.URI(
+                uri.scheme,
+                authority,
+                uri.path,
+                uri.query,
+                uri.fragment,
+            ).toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isSiteLocalHttpUrl(url: String): Boolean = try {
+        val host = java.net.URI(url).host ?: return false
+        isSiteLocalIpv4Literal(host)
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isSiteLocalIpv4Literal(host: String): Boolean {
+        if (!IPV4_LITERAL.matches(host)) return false
+        return try {
+            val addr = java.net.InetAddress.getByName(host)
+            addr is java.net.Inet4Address && addr.isSiteLocalAddress
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -214,6 +297,14 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
         java.net.NetworkInterface.getNetworkInterfaces()?.asSequence()
             ?.flatMap { it.inetAddresses.asSequence() }
             ?.firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
+            ?.hostAddress
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun resolveSiteLocalIpv4(host: String): String? = try {
+        java.net.InetAddress.getAllByName(host)
+            .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
             ?.hostAddress
     } catch (_: Exception) {
         null
@@ -242,7 +333,18 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
         src.artist?.let { cast.putString(MediaMetadata.KEY_ARTIST, it.toString()) }
         src.albumTitle?.let { cast.putString(MediaMetadata.KEY_ALBUM_TITLE, it.toString()) }
         src.subtitle?.let { cast.putString(MediaMetadata.KEY_SUBTITLE, it.toString()) }
-        src.artworkUri?.let { cast.addImage(com.google.android.gms.common.images.WebImage(it)) }
+        src.artworkUri?.let { artwork ->
+            val castArtwork = if (castPreferences.useHttpForCast) {
+                lanOnlyCastHttpUrl(artwork.toString())?.let { Uri.parse(it) } ?: artwork
+            } else {
+                artwork
+            }
+            cast.addImage(com.google.android.gms.common.images.WebImage(castArtwork))
+        }
         return cast
+    }
+
+    private companion object {
+        private val IPV4_LITERAL = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
     }
 }

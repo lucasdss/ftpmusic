@@ -1,6 +1,9 @@
 package httpserver
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // Party pages put the join code in the path. no-referrer keeps that code
 // out of Referer. HSTS is sent only on HTTPS (or X-Forwarded-Proto: https)
@@ -10,18 +13,54 @@ const (
 	securityHSTS = "max-age=15552000"
 )
 
+// isMediaPath is true for Subsonic/party binary media that Cast / browsers
+// load cross-origin. Page CSP + CORP:same-origin on these responses make Nest
+// Hub Default Media Receiver stay in LOADING after a successful 206 (HITL
+// 2026-12-05: Hallway party + non-party).
+func isMediaPath(path string) bool {
+	p := strings.ToLower(path)
+	switch {
+	case strings.Contains(p, "/rest/stream"):
+		return true
+	case strings.Contains(p, "/rest/download"):
+		return true
+	case strings.Contains(p, "/rest/hls"):
+		return true
+	case strings.Contains(p, "/getcoverart"):
+		return true
+	case strings.Contains(p, "/library/stream/"):
+		return true
+	case strings.Contains(p, "/library/cover/"):
+		return true
+	default:
+		return false
+	}
+}
+
 func setSecurityHeaders(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
+	if requestIsHTTPS(r) {
+		h.Set("Strict-Transport-Security", securityHSTS)
+	}
+
+	if isMediaPath(r.URL.Path) {
+		// Cast DMR fetches music.xdsa.net cross-origin (no-cors media).
+		// CORP:same-origin + page CSP block use after download; allow cross-origin.
+		h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+		h.Del("Content-Security-Policy")
+		h.Del("Cross-Origin-Opener-Policy")
+		h.Del("X-Frame-Options")
+		h.Del("Permissions-Policy")
+		return
+	}
+
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Content-Security-Policy", securityCSP)
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	if requestIsHTTPS(r) {
-		h.Set("Strict-Transport-Security", securityHSTS)
-	}
 }
 
 // SecurityHeaders sets browser protections on every response, including /metrics.

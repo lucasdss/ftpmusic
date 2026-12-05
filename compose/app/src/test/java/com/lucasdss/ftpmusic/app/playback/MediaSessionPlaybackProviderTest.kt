@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.playback
 
 import android.net.Uri
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -325,6 +326,9 @@ class MediaSessionPlaybackProviderTest {
     private fun connectAndCaptureListener(player: Player): Player.Listener {
         val slot = io.mockk.CapturingSlot<Player.Listener>()
         every { player.addListener(capture(slot)) } returns Unit
+        // Default: 0..100 scale (legacy stream / unspecified max falls back to 100).
+        every { player.deviceInfo } returns
+            DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(100).build()
         PlayerHolder.player = player
         provider.connect()
         return slot.captured
@@ -774,6 +778,47 @@ class MediaSessionPlaybackProviderTest {
 
         assertNull("Confirmed volume must clear pending", PlayerHolder.pendingCastVolume)
         PlayerHolder.pendingCastVolumeTimestamp = 0L
+        PlayerHolder.isCasting = false
+        provider.disconnect()
+    }
+
+    @Test
+    fun `normalizeDeviceVolume uses DeviceInfo max not hardcoded 100`() {
+        assertEquals(0.7f, MediaSessionPlaybackProvider.normalizeDeviceVolume(14, 20), 0.001f)
+        assertEquals(0.5f, MediaSessionPlaybackProvider.normalizeDeviceVolume(50, 100), 0.001f)
+        assertEquals(0.5f, MediaSessionPlaybackProvider.normalizeDeviceVolume(50, 0), 0.001f)
+    }
+
+    @Test
+    fun `onDeviceVolumeChanged Nest Hub max 20 confirms pending without near-zero dip`() {
+        val mockPlayer = mockk<Player>(relaxed = true)
+        every { mockPlayer.playbackParameters } returns PlaybackParameters.DEFAULT
+        every { mockPlayer.volume } returns 1.0f
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.duration } returns 0L
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 0
+        every { mockPlayer.deviceInfo } returns
+            DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(20).build()
+        PlayerHolder.player = mockPlayer
+        PlayerHolder.isCasting = true
+        PlayerHolder.pendingCastVolume = 0.5f
+        PlayerHolder.pendingCastVolumeTimestamp = System.currentTimeMillis()
+        PlayerHolder.castVolume = 0.3f
+        val listener = connectAndCaptureListener(mockPlayer)
+        every { mockPlayer.deviceInfo } returns
+            DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(20).build()
+
+        // Intermediate ramp step 1/20 must not look like 0.01 absolute mute.
+        listener.onDeviceVolumeChanged(1, false)
+        assertEquals(0.05f, PlayerHolder.castVolume, 0.001f)
+        assertEquals(0.5f, PlayerHolder.pendingCastVolume!!, 0.001f)
+
+        listener.onDeviceVolumeChanged(10, false)
+        assertEquals(0.5f, PlayerHolder.castVolume, 0.001f)
+        assertNull("10/20 must confirm pending 0.5", PlayerHolder.pendingCastVolume)
+
         PlayerHolder.isCasting = false
         provider.disconnect()
     }

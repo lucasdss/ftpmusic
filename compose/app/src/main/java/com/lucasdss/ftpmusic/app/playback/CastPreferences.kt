@@ -15,6 +15,12 @@ class CastPreferences @Inject constructor(@ApplicationContext context: Context) 
             prefs.edit().putBoolean("cast_from_phone", value).apply()
         }
 
+    /**
+     * When true (default), Cast media URLs are rewritten https→http.
+     * Nest Hub / Cast Default Media Receiver cannot play HTTPS contentIds
+     * against this stack; Traefik must serve `/rest/stream` on :80 without
+     * redirecting to websecure.
+     */
     var useHttpForCast: Boolean
         get() = prefs.getBoolean("cast_use_http", true)
         set(value) {

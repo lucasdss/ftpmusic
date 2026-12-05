@@ -364,6 +364,54 @@ class PlaybackManagerCoverageTest {
     }
 
     @Test
+    fun `playNext during Cast then handoff seat targets inserted Dual index and size`() {
+        val mgr = baseManager()
+        mgr.playAlbum(
+            listOf(
+                Track("a", "A", duration = 100),
+                Track("b", "B", duration = 100),
+                Track("c", "C", duration = 100),
+            ),
+            listOf("http://s/a", "http://s/b", "http://s/c"),
+        )
+        val localMirror = mockk<Player>(relaxed = true)
+        every { localMirror.currentMediaItemIndex } returns 0
+        PlayerHolder.exoPlayer = localMirror
+        PlayerHolder.isCasting = true
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentMediaItem } returns
+            androidx.media3.common.MediaItem.Builder().setMediaId("a").setUri("http://s/a").build()
+        val actions = mutableListOf<CastQueueAction>()
+        mgr.castQueueListener = { actions.add(it) }
+
+        mgr.playNext(Track("n", "Next", duration = 100), "http://s/n")
+
+        assertEquals(4, mgr.dualQueueSize)
+        assertEquals(1, mgr.priorityQueueSize)
+        val add = actions.single() as CastQueueAction.Add
+        assertEquals("n", add.mediaItem.mediaId)
+        // a(current) → n(priority) → b → c  ⇒ Dual index of insert is 1
+        val insertedIdx = 1
+        assertEquals(
+            "JumpTo of inserted entry resolves to Dual index 1",
+            insertedIdx,
+            mgr.indexOfQueueEntry(add.mediaItem.queueEntryId()),
+        )
+
+        val seat = CastDisconnectHandoff.resolveRestoreSeat(
+            snapshot = CastDisconnectSnapshot(
+                dualIndex = insertedIdx,
+                positionMs = 12_000L,
+                currentItemId = 900,
+            ),
+            savedIndex = 0,
+            savedPositionMs = 0L,
+            mediaItemCount = 4,
+        )
+        assertEquals(1 to 12_000L, seat)
+    }
+
+    @Test
     fun `playQueueItem during Cast emits JumpTo`() {
         val mgr = baseManager()
         mgr.playAlbum(

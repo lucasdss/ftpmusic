@@ -103,7 +103,11 @@ class MediaSessionPlaybackProvider @Inject constructor(
         }
 
         override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
-            val confirmedValue = volume / 100f
+            // Nest Hub / MediaRoute2 report 0..DeviceInfo.maxVolume (often 20), not
+            // 0..100. Dividing by 100 makes 14/20 look like 0.14 → UI dips near
+            // zero then ramps, and pending never confirms against CastSession 0..1.
+            val maxVolume = PlayerHolder.player?.deviceInfo?.maxVolume ?: 0
+            val confirmedValue = normalizeDeviceVolume(volume, maxVolume)
             // Cast SDK often reports 0 before the real level. Writing that into
             // both holder fields kills the 0.5 / session seed, so fromPlayer()
             // shows 0 and the slider's first SET_VOLUME sends 0. Ignore that
@@ -132,6 +136,18 @@ class MediaSessionPlaybackProvider @Inject constructor(
             if (player != null && kotlin.math.abs(_playbackState.value.volume - confirmedValue) > 0.001f) {
                 publishFromPlayer(player)
             }
+        }
+    }
+
+    companion object {
+        /**
+         * Map Media3 device-volume ints onto 0..1 using [DeviceInfo.maxVolume].
+         * When max is unspecified (0), fall back to 100 (historical stream scale).
+         */
+        @VisibleForTesting
+        internal fun normalizeDeviceVolume(volume: Int, maxVolume: Int): Float {
+            val max = if (maxVolume > 0) maxVolume else 100
+            return (volume.coerceAtLeast(0).toFloat() / max.toFloat()).coerceIn(0f, 1f)
         }
     }
 

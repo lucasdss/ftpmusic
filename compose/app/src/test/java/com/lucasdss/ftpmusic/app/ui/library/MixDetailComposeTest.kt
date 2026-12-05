@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.library
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -8,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import com.lucasdss.ftpmusic.app.ui.ListChromePrefs
+import com.lucasdss.ftpmusic.app.ui.LocalListChromePrefs
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -132,12 +135,18 @@ class MixDetailComposeTest {
     fun `click track plays at index`() {
         val vm = mockViewModel()
         composeRule.setContent {
-            MixDetailScreen(
-                mixId = 1L,
-                mixName = "Focus Mix",
-                onBack = {},
-                viewModel = vm,
-            )
+            // Disable reaction glyphs so title click isn't stolen by min-touch Dislike
+            // (same chrome gate as SongListRowComposeTest play-click coverage).
+            CompositionLocalProvider(
+                LocalListChromePrefs provides ListChromePrefs(showListReactions = false),
+            ) {
+                MixDetailScreen(
+                    mixId = 1L,
+                    mixName = "Focus Mix",
+                    onBack = {},
+                    viewModel = vm,
+                )
+            }
         }
         composeRule.onNodeWithText("Mix Track 2").performClick()
         verify { vm.playTrack(1) }

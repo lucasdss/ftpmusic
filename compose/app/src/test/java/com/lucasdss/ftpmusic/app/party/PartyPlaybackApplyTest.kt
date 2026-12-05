@@ -17,6 +17,7 @@ import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.playback.QueueManager
 import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
 import com.lucasdss.ftpmusic.app.playback.queueEntryId
+import com.lucasdss.ftpmusic.app.playback.withQueueEntryId
 import io.mockk.clearMocks
 import io.mockk.coVerify
 import io.mockk.every
@@ -253,6 +254,59 @@ class PartyPlaybackApplyTest {
         every { mockPlayer.isPlaying } returns true
         m.applyPartyTransport(index = 1, playing = false, positionMs = 0L)
         verify { mockPlayer.pause() }
+    }
+
+    @Test
+    fun applyPartyTransport_castUnmappedCanonicalIndex_skipsJumpTo_stillPlays() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        PlayerHolder.isCasting = true
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        // Unmapped Cast item → currentCanonicalIndex fail-closes to -1.
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.isPlaying } returns false
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.isPlaying } returns false
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.currentMediaItem } returns null
+
+        m.applyPartyTransport(index = 1, playing = true, positionMs = 5_000L)
+
+        assertTrue(actions.none { it is CastQueueAction.JumpTo })
+        verify { mockPlayer.play() }
+        verify { mockPlayer.seekTo(5_000L) }
+    }
+
+    @Test
+    fun applyPartyTransport_castMappedDifferentIndex_emitsJumpTo() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        PlayerHolder.isCasting = true
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        val itemA = MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+            .withQueueEntryId(m.mergedMediaItems()[0].queueEntryId())
+        every { mockPlayer.currentMediaItem } returns itemA
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 1_000L
+        every { mockPlayer.isPlaying } returns true
+
+        m.applyPartyTransport(index = 1, playing = true, positionMs = 0L)
+
+        assertEquals(1, actions.filterIsInstance<CastQueueAction.JumpTo>().size)
     }
 
     @Test
