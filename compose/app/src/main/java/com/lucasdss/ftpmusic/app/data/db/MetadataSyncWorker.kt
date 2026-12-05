@@ -718,6 +718,15 @@ class MetadataSyncWorker(
                     }
                     editor.apply()
                 }
+            } catch (e: CancellationException) {
+                // Cancellation leaves the run unfinished. Keep the current phase
+                // and skip outcome / FULL / DELTA stamps.
+                _status.value = _status.value.copy(
+                    isRunning = false,
+                    drainComplete = false,
+                    elapsedMs = System.currentTimeMillis() - startMs,
+                )
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Metadata sync failed: ${e.message}")
                 val jsonParse = generateSequence(e as Throwable?) { it?.cause }

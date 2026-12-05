@@ -237,4 +237,86 @@ class SyncingViewModelExitGateTest {
         assertFalse(vm.isError.value)
         vm.viewModelScope.cancel()
     }
+
+    @Test
+    fun `fast sync that finishes before observe still exits`() = runTest(testDispatcher) {
+        coEvery { dailyMixRepository.getAll() } returns emptyList()
+        val flow = MutableStateFlow(SyncStatus(phase = "", isRunning = false, runId = 0L))
+        every { metadataSyncWorker.status } returns flow
+        val finished = SyncStatus(
+            phase = "complete",
+            isRunning = false,
+            runId = 1L,
+            drainComplete = true,
+            albums = 4,
+            albumsTotal = 4,
+            artists = 2,
+            artistsTotal = 2,
+            genres = 1,
+            genresTotal = 1,
+            trackCount = 10,
+        )
+        every { metadataSyncWorker.syncNowAsync(any(), any(), any(), any()) } answers {
+            flow.value = finished
+            mockk(relaxed = true)
+        }
+        every {
+            metadataSyncWorker.syncNowAsync(
+                mode = LibrarySyncMode.FULL,
+                allowCellularOverride = any(),
+                bypassCooldown = any(),
+            )
+        } answers {
+            flow.value = finished
+            mockk(relaxed = true)
+        }
+
+        val vm = createVm()
+        vm.startSync()
+        runCurrent()
+        advanceTimeBy(50)
+        runCurrent()
+
+        assertTrue(vm.isDone.value)
+        assertFalse(vm.isError.value)
+        assertFalse(vm.isPartial.value)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `stale prior complete does not exit before this run emits`() = runTest(testDispatcher) {
+        coEvery { dailyMixRepository.getAll() } returns emptyList()
+        val flow = MutableStateFlow(
+            SyncStatus(phase = "complete", isRunning = false, runId = 4L, drainComplete = true),
+        )
+        every { metadataSyncWorker.status } returns flow
+
+        val vm = createVm()
+        vm.startSync()
+        runCurrent()
+        advanceTimeBy(50)
+        runCurrent()
+
+        assertFalse(vm.isDone.value)
+        assertFalse(vm.isError.value)
+        assertFalse(vm.isPartial.value)
+
+        flow.value = SyncStatus(phase = "albums", isRunning = true, runId = 5L, drainComplete = false)
+        runCurrent()
+        flow.value = SyncStatus(
+            phase = "complete",
+            isRunning = false,
+            runId = 5L,
+            drainComplete = true,
+            albums = 2,
+            albumsTotal = 2,
+        )
+        runCurrent()
+        advanceTimeBy(50)
+        runCurrent()
+
+        assertTrue(vm.isDone.value)
+        assertFalse(vm.isError.value)
+        vm.viewModelScope.cancel()
+    }
 }

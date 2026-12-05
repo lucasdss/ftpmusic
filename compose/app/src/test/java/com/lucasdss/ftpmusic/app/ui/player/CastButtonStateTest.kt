@@ -5,15 +5,24 @@ import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CastButtonStateTest {
 
     @Before
     fun setUp() {
+        // Search/Library observeLocalOnly collect wifiOrEthernetFlow on Main. Earlier
+        // ViewModel tests can leave those collectors alive after resetMain; writing
+        // NetworkPolicyState then throws HandlerDispatcher IllegalStateException.
+        Dispatchers.setMain(UnconfinedTestDispatcher())
         NetworkPolicyState.resetForTests(wifiOrEthernet = true)
         CastButtonState.connectingDeviceName.value = null
         CastButtonState.onConnectCancelled = null
@@ -34,6 +43,7 @@ class CastButtonStateTest {
         CastButtonState.onForceScanRequested = null
         CastButtonState.onConnectCancelled = null
         NetworkPolicyState.resetForTests(wifiOrEthernet = true)
+        // Do not resetMain — keep a Main delegate for any leaked policy collectors.
     }
 
     @Test

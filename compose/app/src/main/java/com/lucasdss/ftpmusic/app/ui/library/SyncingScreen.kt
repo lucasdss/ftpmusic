@@ -207,10 +207,14 @@ class SyncingViewModel @Inject constructor(
             // Retry loop (ADR-0106) for both first-login and user-triggered —
             // null syncNowAsync must not latch a stale prior phase=complete.
             // SyncingScreen owns this session: bypass cooldown; adopt an already-running job.
+            // StateFlow keeps the latest status only. A run that reaches complete/error
+            // before observe never replays isRunning=true, so that terminal (newer runId,
+            // or the adopted run) must unblock the exit gate.
+            val runFloor = metadataSyncWorker.status.value.runId
             var retries = 0
             var job: kotlinx.coroutines.Job? = null
-            var adoptedRunning = false
-            while (job == null && !adoptedRunning && retries < 3) {
+            var adoptedRunId = 0L
+            while (job == null && adoptedRunId == 0L && retries < 3) {
                 job = if (userTriggered) {
                     metadataSyncWorker.syncNowAsync(
                         forceTrackResync = true,
@@ -227,21 +231,20 @@ class SyncingViewModel @Inject constructor(
                 if (job == null) {
                     val current = metadataSyncWorker.status.value
                     if (current.isRunning && current.runId > 0L) {
-                        adoptedRunning = true
+                        adoptedRunId = current.runId
                         break
                     }
                     metadataSyncWorker.status.first { !it.isRunning }
                     retries++
                 }
             }
-            if (job == null && !adoptedRunning) {
+            if (job == null && adoptedRunId == 0L) {
                 elapsedJob?.cancel()
                 _isError.value = true
                 _isDone.value = true
                 return@launch
             }
-            // Latch this run once the worker marks isRunning with a new runId.
-            val started = metadataSyncWorker.status.first { it.isRunning && it.runId > 0L }
+            val started = awaitWorkerRun(runFloor, adoptedRunId)
             observedRunId = started.runId
             mergeWorkerStatus(started, mixTotal)
             metadataSyncWorker.status.collect { s ->
@@ -274,6 +277,30 @@ class SyncingViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private suspend fun awaitWorkerRun(runFloor: Long, adoptedRunId: Long): SyncStatus =
+        metadataSyncWorker.status.first { workerStatus ->
+            isObservableWorkerStatus(workerStatus, runFloor, adoptedRunId)
+        }
+
+    /**
+     * StateFlow keeps the latest status only, so a run that finishes before observe
+     * is visible as complete/error with [SyncStatus.runId] above [runFloor].
+     * A terminal still sitting on [runFloor] belongs to the previous run.
+     */
+    private fun isObservableWorkerStatus(
+        workerStatus: SyncStatus,
+        runFloor: Long,
+        adoptedRunId: Long,
+    ): Boolean {
+        if (workerStatus.runId <= 0L) return false
+        val terminal = workerStatus.phase == "complete" || workerStatus.phase == "error"
+        if (adoptedRunId > 0L) {
+            return workerStatus.runId == adoptedRunId && (workerStatus.isRunning || terminal)
+        }
+        if (!workerStatus.isRunning && workerStatus.runId > runFloor && terminal) return true
+        return workerStatus.isRunning
     }
 
     private fun mergeWorkerStatus(s: SyncStatus, mixTotal: Int) {

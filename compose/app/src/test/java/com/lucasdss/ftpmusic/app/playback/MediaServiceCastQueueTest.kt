@@ -292,6 +292,69 @@ class MediaServiceCastQueueTest {
     }
 
     @Test
+    fun loadFullQueue_truncatedRebuild_keepsPreEnsureExoSnap() {
+        // Dual 50 / Exo 4: ensure rebuilds Exo and a real player would report
+        // position 0 afterwards. The load must keep the pre-ensure snap.
+        var pos = 208_550L
+        var idx = 2
+        var count = 4
+        every { mockExoPlayer.currentPosition } answers { pos }
+        every { mockExoPlayer.currentMediaItemIndex } answers { idx }
+        every { mockExoPlayer.mediaItemCount } answers { count }
+        every { mockExoPlayer.playWhenReady } returns false
+        every { mockCastPlayer.currentPosition } returns 0L
+        every { mockCastPlayer.playWhenReady } returns false
+        every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
+        every { mockRmc.approximateStreamPosition } returns 15_000L
+        val pm = mockk<PlaybackManager>(relaxed = true)
+        every { pm.dualQueueSize } returns 50
+        every { pm.syncDualQueueToPlayer() } answers {
+            pos = 0L
+            idx = 0
+            count = 50
+        }
+        injectField(service, "playbackManager", pm)
+        val startIdx = slot<Int>()
+        val position = slot<Long>()
+        every { mockCastPlayer.setMediaItems(any(), capture(startIdx), capture(position)) } returns Unit
+
+        service.loadFullQueueToReceiver(mockRmc)
+
+        verify(exactly = 1) { pm.syncDualQueueToPlayer() }
+        assertEquals(0L, mockExoPlayer.currentPosition)
+        assertEquals(0, mockExoPlayer.currentMediaItemIndex)
+        assertEquals(50, mockExoPlayer.mediaItemCount)
+        assertEquals(208_550L, position.captured)
+        assertEquals(2, startIdx.captured)
+    }
+
+    @Test
+    fun partyPlayPause_idleCast_doesNotLoadFullQueue() {
+        every { mockCastPlayer.playbackState } returns Player.STATE_IDLE
+        every { mockCastPlayer.mediaItemCount } returns 0
+        every { mockCastPlayer.currentPosition } returns 4_000L
+        every { mockCastPlayer.prepare() } returns Unit
+        every { mockCastPlayer.play() } returns Unit
+        PlayerHolder.player = mockCastPlayer
+        PlayerHolder.isCasting = true
+        val party = mockk<com.lucasdss.ftpmusic.app.party.PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns true
+        injectField(service, "partyHostCommander", party)
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+        every { party.sessionIsPlaying() } returns false
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.pause(4_000L) }
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { mockCastPlayer.setMediaItems(any(), any(), any()) }
+        verify(exactly = 0) { mockRmc.queueLoad(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { mockCastPlayer.prepare() }
+        verify(exactly = 0) { mockCastPlayer.play() }
+    }
+
+    @Test
     fun `loadFullQueueToReceiver plays when party session is playing`() {
         every { mockMediaStatus.currentItemId } returns MediaQueueItem.INVALID_ITEM_ID
         every { mockMediaStatus.playerState } returns MediaStatus.PLAYER_STATE_PAUSED
@@ -484,7 +547,13 @@ class MediaServiceCastQueueTest {
 
         service.detachCastSessionFromMediaSession()
 
-        verify { mockSession.setPlayer(mockExoPlayer) }
+        val seated = slot<Player>()
+        verify { mockSession.setPlayer(capture(seated)) }
+        assertSame(
+            "Session player stays a party transport wrapper over Exo",
+            mockExoPlayer,
+            (seated.captured as PartySessionTransportPlayer).delegate,
+        )
         assertNull("Cast mirror must be cleared on detach", realProvider.castStateSource)
     }
 

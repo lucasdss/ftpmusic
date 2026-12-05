@@ -495,6 +495,70 @@ func TestMemberCookieSecureOnForwardedHTTPS(t *testing.T) {
 	}
 }
 
+func TestHeartbeatJSONRejectsStaleTransportUpdatedAt(t *testing.T) {
+	srv, store, _ := testServerParts(t)
+	ctx := context.Background()
+	seekAt := time.Now().UTC().Truncate(time.Millisecond)
+	const positionMs int64 = 128_885
+	doc := model.SessionDocument{
+		ID: "sess1", JoinCode: "deadbeef01", HostUser: "host", Revision: 4,
+		Members:      []model.Member{{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: seekAt}},
+		PlaybackNode: &model.PlaybackNode{DeviceID: "phone-1", LastSeen: seekAt},
+		Transport: model.Transport{
+			State: model.TransportPlaying, EntryID: "e1", TrackID: "t1",
+			PositionMs: positionMs, UpdatedAt: seekAt,
+		},
+		CreatedAt: seekAt, ExpiresAt: seekAt.Add(time.Hour), LastActivityAt: seekAt,
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	hostTok, err := auth.NewMemberToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutMember(ctx, kv.MemberRecord{
+		SessionID: "sess1", MemberID: "host1", Username: "host", Role: model.RoleHost,
+		TokenHash: auth.HashToken(hostTok),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Literal wire names: marshaling HeartbeatRequest would hide a json tag typo.
+	body, err := json.Marshal(struct {
+		PositionMs         int64     `json:"positionMs"`
+		TransportUpdatedAt time.Time `json:"transportUpdatedAt"`
+	}{
+		PositionMs:         1000,
+		TransportUpdatedAt: seekAt.Add(-2 * time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sess1/playback-node/heartbeat", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+hostTok)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("heartbeat %d %s", res.StatusCode, b)
+	}
+	got, _, err := store.GetSession(ctx, "sess1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Transport.PositionMs != positionMs {
+		t.Fatalf("stale transportUpdatedAt moved position to %d", got.Transport.PositionMs)
+	}
+}
+
 func testServer(t *testing.T) *httptest.Server {
 	s, _, _ := testServerParts(t)
 	return s

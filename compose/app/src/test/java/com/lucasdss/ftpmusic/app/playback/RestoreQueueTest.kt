@@ -321,4 +321,30 @@ class RestoreQueueTest {
         verify { mockPlayer.setMediaItems(capture(mergedSlot), capture(indexSlot), any()) }
         assertEquals("ap1", mergedSlot.captured[indexSlot.captured].mediaId)
     }
+
+    @Test
+    fun restoreQueue_lateBand_andPriorityPlayhead() {
+        val mgr = manager()
+        val (tracks, urls) = tracks("c1", "p1", "c2", "l1")
+
+        assertTrue(
+            mgr.restoreQueue(
+                tracks,
+                urls,
+                startIndex = 1,
+                isPriorityFlags = listOf(false, true, false, true),
+                isLateFlags = listOf(false, false, false, true),
+            ),
+        )
+
+        assertEquals(listOf("c1", "p1", "c2", "l1"), mgr.buildQueueStateFromDual().first.map { it.id })
+        assertEquals(2, mgr.contextSize)
+        assertEquals(1, mgr.priorityQueueSize)
+        assertEquals(1, mgr.lateQueueSize)
+        assertEquals(listOf(false, false, false, true), mgr.isLateFlags())
+        assertEquals(listOf(false, true, false, true), mgr.isPriorityFlags())
+        verify(exactly = 1) {
+            mockPlayer.setMediaItems(any<List<androidx.media3.common.MediaItem>>(), 1, 0L)
+        }
+    }
 }

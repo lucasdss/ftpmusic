@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.party
 
+import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -689,5 +691,148 @@ class PartyPlaybackApplyTest {
         verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
         verify(exactly = 2) { mockPlayer.moveMediaItem(any(), any()) }
         assertEquals(listOf("c", "b", "a"), m.currentQueueMediaIdList())
+    }
+
+    @Test
+    fun applyPartyQueue_movePlayingEntry_keepsLivePosition() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 1,
+                positionMs = 20_000L,
+                playWhenReady = true,
+            )
+        }
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("b").setUri(url("b")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+        clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("b").setUri(url("b")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("c"), track("b")),
+                listOf(url("a"), url("c"), url("b")),
+                startIndex = 2,
+                positionMs = 1_000L,
+                playWhenReady = true,
+            )
+        }
+
+        assertEquals(listOf("a", "c", "b"), m.currentQueueMediaIdList())
+        assertEquals(2, m.currentQueueIndex())
+        assertEquals(1, actions.filterIsInstance<CastQueueAction.Move>().size)
+        assertTrue(actions.none { it is CastQueueAction.JumpTo })
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify(exactly = 0) { mockPlayer.seekTo(1_000L) }
+    }
+
+    @Test
+    fun applyPartyQueue_singleMoveWithNewTransport_stillSeats() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        val seatEntry = m.mergedMediaItems()[1].queueEntryId()
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+        clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("b"), track("a"), track("c")),
+                listOf(url("b"), url("a"), url("c")),
+                startIndex = 0,
+                positionMs = 4_000L,
+                playWhenReady = true,
+            )
+        }
+
+        assertEquals(listOf("b", "a", "c"), m.currentQueueMediaIdList())
+        val jump = actions.filterIsInstance<CastQueueAction.JumpTo>().single()
+        assertEquals(seatEntry, jump.entryId)
+        assertEquals(1, actions.filterIsInstance<CastQueueAction.Move>().size)
+        assertTrue(actions.none { it is CastQueueAction.ClearAndPlay })
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_castMinusOne_receiverMapsOtherIndex_emitsOneJumpTo() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        val merged = m.mergedMediaItems()
+        assertTrue(merged[0].queueEntryId() > 0)
+        PlayerHolder.isCasting = true
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        m.castReceiverItemId = { merged[0].queueEntryId() }
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns false
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns false
+
+        m.applyPartyTransport(index = 1, playing = true, positionMs = 11_500L)
+
+        val jump = actions.filterIsInstance<CastQueueAction.JumpTo>().single()
+        assertEquals(merged[1].queueEntryId(), jump.entryId)
+        verify { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify(exactly = 0) { mockPlayer.pause() }
+    }
+
+    @Test
+    fun setPartyVolume_setsPlayerGainOnly() {
+        val audio = mockk<AudioManager>(relaxed = true)
+        every { mockAppContext.getSystemService(Context.AUDIO_SERVICE) } returns audio
+        every { mockAppContext.getSystemService(AudioManager::class.java) } returns audio
+        every { mockPlayer.volume } returns 1f
+        val m = mgr()
+
+        m.setPartyVolume(0.4f)
+
+        verify { mockPlayer.volume = 0.4f }
+        verify(exactly = 0) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
+        verify(exactly = 0) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
+        verify(exactly = 0) { audio.setStreamVolume(any(), any(), any()) }
     }
 }

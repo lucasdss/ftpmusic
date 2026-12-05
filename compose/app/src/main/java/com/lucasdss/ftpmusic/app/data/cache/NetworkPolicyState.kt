@@ -11,8 +11,16 @@ import kotlinx.coroutines.flow.asStateFlow
  * Updated by [NetworkPolicyHolder] and [ConnectivityNetworkWatcher].
  */
 object NetworkPolicyState {
-    @Volatile
-    var cellularMediaPolicy: CellularMediaPolicy = CellularMediaPolicy.AUTO_CACHE
+    private val _cellularMediaPolicy = MutableStateFlow(CellularMediaPolicy.AUTO_CACHE)
+
+    /** Emits when [cellularMediaPolicy] changes so browse can reload on LOCAL_ONLY. */
+    val cellularMediaPolicyFlow: StateFlow<CellularMediaPolicy> = _cellularMediaPolicy.asStateFlow()
+
+    var cellularMediaPolicy: CellularMediaPolicy
+        get() = _cellularMediaPolicy.value
+        set(value) {
+            _cellularMediaPolicy.value = value
+        }
 
     @Volatile
     var librarySyncWifiOnly: Boolean = false

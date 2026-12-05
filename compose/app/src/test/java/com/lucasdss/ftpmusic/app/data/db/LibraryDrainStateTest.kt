@@ -31,4 +31,20 @@ class LibraryDrainStateTest {
             ),
         )
     }
+
+    @Test
+    fun `killed run with prior drain stamp is incomplete`() {
+        assertTrue(
+            LibraryDrainState.isDrainIncomplete(
+                1_700_000_000_000L,
+                MetadataSyncWorker.SYNC_OUTCOME_ERROR,
+            ),
+        )
+    }
+
+    @Test
+    fun `missing outcome with a drain stamp stays complete`() {
+        assertFalse(LibraryDrainState.isDrainIncomplete(1_700_000_000_000L, ""))
+        assertFalse(LibraryDrainState.isDrainIncomplete(1_700_000_000_000L, null))
+    }
 }

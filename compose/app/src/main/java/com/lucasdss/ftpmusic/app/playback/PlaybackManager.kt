@@ -225,6 +225,15 @@ class PlaybackManager @Inject constructor(
     @Volatile
     var castQueueListener: ((CastQueueAction) -> Unit)? = null
 
+    /**
+     * Receiver `currentItemId` while casting. Null reads CastSession media status.
+     * Tests stub this so a canonical −1 playhead can still map to a Dual index.
+     * Return null or [com.google.android.gms.cast.MediaQueueItem.INVALID_ITEM_ID]
+     * when the receiver playhead is unknown.
+     */
+    @Volatile
+    var castReceiverItemId: (() -> Int?)? = null
+
     /** Canonical queue size — reads directly from Player. */
     val queueSize: Int get() = PlayerHolder.player?.mediaItemCount ?: 0
 
@@ -1297,6 +1306,10 @@ class PlaybackManager @Inject constructor(
                         "queueEdit action=applyPartyQueueMove from=$from to=$to " +
                             "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
                     )
+                    // Move returns before the full-replace seat. Same live row keeps
+                    // its position (no JumpTo, no stale session seek). A startIndex
+                    // on a different entry still has to play / JumpTo.
+                    seatPartyTransportIfPlayheadMoved(si, playWhenReady)
                     enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
                     return true
                 }
@@ -1414,11 +1427,19 @@ class PlaybackManager @Inject constructor(
         if (merged.isEmpty()) return
         val si = index.coerceIn(0, merged.lastIndex)
         val current = currentCanonicalIndex()
-        // While casting, an unmapped Cast mediaId fail-closes to -1. Treating
-        // that as "wrong track" JumpTo thrash blocks play() from settling
-        // (party+Cast silence). Skip JumpTo until the timeline maps; still
-        // apply play/pause/seek below.
-        if (si != current && current >= 0) {
+        // Canonical −1 while casting means the CastPlayer mediaId is unmapped.
+        // Jumping on every −1 thrashes play() (party+Cast silence). If the
+        // receiver currentItemId maps to a different Dual index, that playhead
+        // is real — emit one JumpTo. An unmapped receiver still skips JumpTo.
+        // Play/pause and the 2s seek deadband still apply below.
+        val playhead = if (current >= 0) {
+            current
+        } else if (PlayerHolder.isCasting) {
+            receiverPlayheadIndex() ?: -1
+        } else {
+            -1
+        }
+        if (si != playhead && playhead >= 0) {
             PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
             playQueueItem(si, playWhenReady = playing)
         }
@@ -2180,6 +2201,49 @@ class PlaybackManager @Inject constructor(
             syncDualQueueToPlayer()
         }
         return currentCanonicalIndex()
+    }
+
+    /**
+     * After a single party move, seat [si] only when it is a different row than
+     * the live playhead. Moving the playing row keeps its position: no JumpTo
+     * and no seek of a stale session clock.
+     */
+    private fun seatPartyTransportIfPlayheadMoved(si: Int, playWhenReady: Boolean) {
+        val playhead = currentCanonicalIndex()
+        if (playhead < 0 || playhead == si) return
+        playQueueItem(si, playWhenReady = playWhenReady)
+    }
+
+    /**
+     * Dual index of the Cast receiver playhead, or null when unmapped.
+     * Identity match on [queueEntryId] (queueLoad stamps itemId = entryId).
+     * Exo mirror is the fallback for unstamped rows; the short CastPlayer
+     * timeline is not an index space for party JumpTo.
+     */
+    private fun receiverPlayheadIndex(): Int? {
+        val itemId = resolveCastReceiverItemId() ?: return null
+        if (itemId == com.google.android.gms.cast.MediaQueueItem.INVALID_ITEM_ID) return null
+        val merged = dualQueue.getMerged()
+        val byEntry = merged.indexOfFirst { it.queueEntryId() == itemId }
+        if (byEntry >= 0) return byEntry
+        val timeline = PlayerHolder.exoPlayer ?: return null
+        return resolveLocalIndexFromReceiverId(timeline, itemId)?.takeIf { it in merged.indices }
+    }
+
+    private fun resolveCastReceiverItemId(): Int? {
+        castReceiverItemId?.let { return it.invoke() }
+        if (!PlayerHolder.isCasting) return null
+        return try {
+            com.google.android.gms.cast.framework.CastContext
+                .getSharedInstance(appContext)
+                .sessionManager
+                .currentCastSession
+                ?.remoteMediaClient
+                ?.mediaStatus
+                ?.currentItemId
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /** Resolve active item into the canonical full queue. */

@@ -16,6 +16,7 @@ import androidx.media3.cast.RemoteCastPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -1034,7 +1035,7 @@ class MediaService : MediaLibraryService() {
             // through CastPlayerImpl's ListenerSet in registration order), so
             // re-seating the MediaSession here preempts the crash dispatch.
             if (shouldDetachEmptyTimeline(
-                    mediaSession.player,
+                    unwrapSessionPlayer(mediaSession.player),
                     castPlayer,
                     castPlayer?.mediaItemCount ?: 0,
                     hasLiveCastSession(),
@@ -1076,6 +1077,9 @@ class MediaService : MediaLibraryService() {
             ) {
                 autoSkipLeftIdle = false
             }
+            // Exo pauses itself on focus loss / headset unplug. Party session
+            // must CAS the same pause or the heartbeat resumes playback.
+            onPartyExternalPause(playWhenReady, reason)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1521,7 +1525,7 @@ class MediaService : MediaLibraryService() {
                 // PlayerWrapper if still attached (process deaths 08-24/08-27).
                 // Guarded on a live session so a device-switch A→B (session B
                 // already connected) keeps CastPlayer attached for B's setup.
-                if (mediaSession.player === castPlayer && !hasLiveCastSession()) {
+                if (unwrapSessionPlayer(mediaSession.player) === castPlayer && !hasLiveCastSession()) {
                     detachCastSessionFromMediaSession()
                 }
                 // Unregister Cast receiver callbacks
@@ -2579,7 +2583,7 @@ class MediaService : MediaLibraryService() {
             // call attachCastPlayerToSession().
             val sessionPlayer: Player = exoPlayer!!
             val diPlaceholderPlayer = mediaSession.player
-            mediaSession.player = sessionPlayer
+            seatSessionPlayer(sessionPlayer)
             PlayerHolder.player = sessionPlayer
             PlayerHolder.exoPlayer = exoPlayer
             (diPlaceholderPlayer as? ExoPlayer)?.release()
@@ -3034,7 +3038,7 @@ class MediaService : MediaLibraryService() {
         // in the real player and releases this placeholder.
         try {
             val idlePlayer = ExoPlayer.Builder(this).build()
-            mediaSession.player = idlePlayer
+            seatSessionPlayer(idlePlayer)
         } catch (_: Exception) {}
         exoPlayer?.release()
         exoPlayer = null
@@ -4172,7 +4176,7 @@ class MediaService : MediaLibraryService() {
     private fun attachCastPlayerToSession() {
         castPlayer?.let {
             PlayerHolder.player = it
-            mediaSession.player = it
+            seatSessionPlayer(it)
             setListenerPlayer(it)
             playbackProvider.onPlayerSwitched()
         }
@@ -4491,7 +4495,7 @@ class MediaService : MediaLibraryService() {
         setListenerPlayer(ep)
         clearCastMirror()
         PlayerHolder.player = ep
-        mediaSession.player = ep
+        seatSessionPlayer(ep)
         playbackProvider.onPlayerSwitched()
         ep.playWhenReady = false
         ep.prepare()
@@ -5613,9 +5617,7 @@ class MediaService : MediaLibraryService() {
     internal fun detachCastSessionFromMediaSession() {
         val ep = exoPlayer ?: return
         setListenerPlayer(ep)
-        if (::mediaSession.isInitialized) {
-            mediaSession.player = ep
-        }
+        seatSessionPlayer(ep)
         playbackProvider.onPlayerSwitched()
         clearCastMirror()
     }
@@ -5945,6 +5947,54 @@ class MediaService : MediaLibraryService() {
         PlayerHolder.sleepTimerEndMs = 0L
         persistPlaybackState()
     }
+
+    /**
+     * Focus loss and headset unplug pause Exo only. While a party is live that
+     * leaves the session `playing`, and the heartbeat resumes the speaker.
+     * Duck never arrives here — Exo lowers gain without changing playWhenReady.
+     */
+    @VisibleForTesting
+    internal fun onPartyExternalPause(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady) return
+        if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
+            reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+        ) {
+            return
+        }
+        if (!::partyHostCommander.isInitialized || !partyHostCommander.isPartyActive()) return
+        val pos = PlayerHolder.player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val via = if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+            "noisy"
+        } else {
+            "focus"
+        }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "control op=pause via=$via pos=$pos",
+        )
+        partyHostCommander.pause(pos)
+    }
+
+    /**
+     * Session player is a [PartySessionTransportPlayer] over the raw Exo/Cast
+     * player so a Media3 scrub can CAS. [PlayerHolder] stays the raw player so
+     * party apply can seek without a second CAS. Unwrap before identity checks
+     * against [castPlayer] (empty-timeline detach).
+     */
+    @VisibleForTesting
+    internal fun seatSessionPlayer(raw: Player) {
+        if (!::mediaSession.isInitialized) return
+        val delegate = unwrapSessionPlayer(raw) ?: return
+        mediaSession.player = if (::partyHostCommander.isInitialized) {
+            PartySessionTransportPlayer(delegate, partyHostCommander)
+        } else {
+            delegate
+        }
+    }
+
+    @VisibleForTesting
+    internal fun unwrapSessionPlayer(player: Player?): Player? =
+        (player as? PartySessionTransportPlayer)?.delegate ?: player
 
     /**
      * Routes UI playback controls to the active player. Extracted from the
@@ -6502,5 +6552,55 @@ class MediaService : MediaLibraryService() {
         healPending.setResultCallback { result ->
             onDone(result.status.isSuccess)
         }
+    }
+}
+
+/**
+ * MediaSession player while a party is live. Absolute scrubs CAS through the
+ * host commander and do not move the delegate; apply remains the writer.
+ * Media3's command callback cannot see the target position — returning
+ * SKIPPED there would drop the scrub — so the position is taken here.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class PartySessionTransportPlayer(
+    internal val delegate: Player,
+    private val commander: com.lucasdss.ftpmusic.app.party.PartyHostCommander,
+) : ForwardingPlayer(delegate) {
+
+    override fun seekTo(positionMs: Long) {
+        if (!partyInItemSeek(positionMs)) super.seekTo(positionMs)
+    }
+
+    override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+        if (mediaItemIndex == currentMediaItemIndex && partyInItemSeek(positionMs)) return
+        super.seekTo(mediaItemIndex, positionMs)
+    }
+
+    override fun seekToDefaultPosition() {
+        if (!partyInItemSeek(0L)) super.seekToDefaultPosition()
+    }
+
+    override fun seekBack() {
+        val target = (currentPosition - seekBackIncrement).coerceAtLeast(0L)
+        if (!partyInItemSeek(target)) super.seekBack()
+    }
+
+    override fun seekForward() {
+        val trackDuration = duration
+        val raw = currentPosition + seekForwardIncrement
+        val target = if (trackDuration > 0L) raw.coerceAtMost(trackDuration) else raw
+        if (!partyInItemSeek(target)) super.seekForward()
+    }
+
+    /**
+     * @return true when the party path consumed the seek (CAS, or a no-op when
+     * duration is unknown — same gate as Now Playing SEEK_TO).
+     */
+    private fun partyInItemSeek(positionMs: Long): Boolean {
+        if (!commander.isPartyActive()) return false
+        val trackDuration = duration
+        if (trackDuration <= 0L) return true
+        commander.seek(positionMs.coerceIn(0L, trackDuration))
+        return true
     }
 }

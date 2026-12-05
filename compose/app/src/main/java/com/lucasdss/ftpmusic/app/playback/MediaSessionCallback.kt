@@ -186,6 +186,11 @@ class MediaSessionCallback(
             return SessionResult.RESULT_INFO_SKIPPED
         }
         // C6: System UI / Cast / MediaSession transport must CAS while party live.
+        // In-item scrub is not handled here. This callback does not receive the
+        // target ms, and RESULT_INFO_SKIPPED would drop it. The session player
+        // is a PartySessionTransportPlayer: it calls commander.seek and does
+        // not seek the Exo/Cast delegate. Returning SUCCESS lets Media3 deliver
+        // the position to that player.
         val commander = partyHostCommander
         if (commander != null && commander.isPartyActive()) {
             val op = when (playerCommand) {

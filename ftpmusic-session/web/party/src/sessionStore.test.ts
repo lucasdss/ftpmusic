@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getSession } from './api'
 import {
   formatMs,
   canControl,
@@ -9,6 +10,15 @@ import {
 } from './sessionStore'
 import { paneVisible } from './useMediaQuery'
 import type { SessionDocument } from './types'
+
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>()
+  return { ...actual, getSession: vi.fn() }
+})
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
 
 function baseSession(overrides: Partial<SessionDocument> = {}): SessionDocument {
   return {
@@ -155,5 +165,38 @@ describe('applyProjection', () => {
     store.applyProjection({ positionMs: 9999, state: 'playing', lastSeen: seen })
     const b = structuralKey(store.getState())
     expect(a).toBe(b)
+  })
+})
+
+describe('handleDelta', () => {
+  it('handleDelta_revisionGapResyncs', async () => {
+    const store = new SessionStore()
+    store.applySession(
+      baseSession({
+        revision: 2,
+        queue: [{ entryId: 'e1', trackId: 't1', queuedBy: 'h' }],
+      }),
+    )
+    const snap = baseSession({
+      revision: 9,
+      queue: [{ entryId: 'from-server', trackId: 'ts', queuedBy: 'h' }],
+    })
+    vi.mocked(getSession).mockResolvedValue(snap)
+    await (
+      store as unknown as { handleDelta(sessionId: string, raw: string): Promise<void> }
+    ).handleDelta(
+      's',
+      JSON.stringify({
+        revision: 5,
+        changes: [
+          { type: 'queue_add', data: { entryId: 'e9', trackId: 't9', index: 1, queuedBy: 'g' } },
+        ],
+      }),
+    )
+    expect(getSession).toHaveBeenCalledTimes(1)
+    expect(getSession).toHaveBeenCalledWith('s')
+    const session = store.getState().session
+    expect(session?.revision).toBe(9)
+    expect(session?.queue.map((q) => q.entryId)).toEqual(['from-server'])
   })
 })

@@ -2,7 +2,9 @@ package com.lucasdss.ftpmusic.app.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.data.cache.LocalOnlyPolicy
+import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.CachedAlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.CachedArtistEntity
@@ -298,14 +300,29 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /** Airplane / Simulate Offline flip mid-session → re-run active search (ADR 0051). */
+    /**
+     * Airplane, Simulate Offline, or cellular [CellularMediaPolicy.LOCAL_ONLY]
+     * → re-run the active search against playable Room (ADR 0051 / ADR-0105).
+     * Wi-Fi/Ethernet and cellular policy are combine keys, so either change re-runs search.
+     */
     private fun observeLocalOnly() {
         viewModelScope.launch {
             try {
                 val offlineFlow = offlineModeManager.isOffline
                 var previous: Boolean? = null
-                combine(offlineFlow, NetworkAvailabilityHolder.hasOsNetwork) { offline, hasNet ->
-                    LocalOnlyPolicy.isLocalOnly(offline, hasNet)
+                combine(
+                    offlineFlow,
+                    NetworkAvailabilityHolder.hasOsNetwork,
+                    NetworkPolicyState.wifiOrEthernetFlow,
+                    NetworkPolicyState.cellularMediaPolicyFlow,
+                ) { offline, hasNet, onWifi, policy ->
+                    LocalOnlyPolicy.isLocalOnly(
+                        isOffline = offline,
+                        hasOsNetwork = hasNet,
+                        cellularHardLocal = hasNet &&
+                            !onWifi &&
+                            policy == CellularMediaPolicy.LOCAL_ONLY,
+                    )
                 }.distinctUntilChanged().collect { localOnly ->
                     val was = previous
                     previous = localOnly

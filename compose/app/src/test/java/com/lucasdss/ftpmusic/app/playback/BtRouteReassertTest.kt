@@ -1,5 +1,9 @@
 package com.lucasdss.ftpmusic.app.playback
 
+import androidx.media3.common.Player
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,5 +101,70 @@ class BtRouteReassertTest {
             reassert(isPlaying = true, nowMs = 50_000L + BtResumePolicy.DEBOUNCE_MS),
         )
         assertEquals(2, playCount)
+    }
+
+    @Test
+    fun holderPlayOnlyWhenAudiblyPlaying() {
+        val player = mockk<Player>(relaxed = true)
+        val keys = mutableMapOf<String, Long>()
+        val previousPlayer = PlayerHolder.player
+        val previousCasting = PlayerHolder.isCasting
+        PlayerHolder.player = player
+        PlayerHolder.isCasting = false
+        try {
+            every { player.isPlaying } returns false
+            every { player.playWhenReady } returns true
+            assertEquals(
+                BtRouteReassert.Outcome.SKIP_NOT_PLAYING,
+                BtRouteReassert.reassertFromPlayerHolder(nowMs = 80_000L, lastAcceptedAtMsByKey = keys),
+            )
+            verify(exactly = 0) { player.play() }
+
+            every { player.isPlaying } returns true
+            PlayerHolder.isCasting = true
+            assertEquals(
+                BtRouteReassert.Outcome.SKIP_CASTING,
+                BtRouteReassert.reassertFromPlayerHolder(nowMs = 80_000L, lastAcceptedAtMsByKey = keys),
+            )
+            verify(exactly = 0) { player.play() }
+
+            PlayerHolder.isCasting = false
+            assertEquals(
+                BtRouteReassert.Outcome.REBOUND,
+                BtRouteReassert.reassertFromPlayerHolder(nowMs = 80_000L, lastAcceptedAtMsByKey = keys),
+            )
+            verify(exactly = 1) { player.play() }
+
+            assertEquals(
+                BtRouteReassert.Outcome.SKIP_DEBOUNCED,
+                BtRouteReassert.reassertFromPlayerHolder(
+                    nowMs = 80_000L + 1_000L,
+                    lastAcceptedAtMsByKey = keys,
+                ),
+            )
+            verify(exactly = 1) { player.play() }
+
+            assertEquals(
+                BtRouteReassert.Outcome.REBOUND,
+                BtRouteReassert.reassertFromPlayerHolder(
+                    nowMs = 80_000L + BtResumePolicy.DEBOUNCE_MS,
+                    lastAcceptedAtMsByKey = keys,
+                ),
+            )
+            verify(exactly = 2) { player.play() }
+
+            PlayerHolder.player = null
+            assertEquals(
+                BtRouteReassert.Outcome.SKIP_NO_PLAYER,
+                BtRouteReassert.reassertFromPlayerHolder(
+                    nowMs = 80_000L + (2 * BtResumePolicy.DEBOUNCE_MS),
+                    lastAcceptedAtMsByKey = keys,
+                ),
+            )
+            verify(exactly = 2) { player.play() }
+        } finally {
+            PlayerHolder.player = previousPlayer
+            PlayerHolder.isCasting = previousCasting
+        }
     }
 }

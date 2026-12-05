@@ -9,7 +9,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Tests for onPlayerError recovery: corrupt cache deletion and player re-prepare.
+ * Tests for onPlayerError recovery decisions and player re-prepare.
+ * Corrupt-span offline fallthrough is [CorruptSpanOfflineDoesNotFallThroughToNetworkTest].
  */
 class PlaybackErrorRecoveryTest {
 
@@ -57,21 +58,6 @@ class PlaybackErrorRecoveryTest {
 
         val shouldRecover = mockPlayer.playbackState == Player.STATE_IDLE && mockPlayer.playerError != null
         assertFalse("Should not recover when no error", shouldRecover)
-    }
-
-    @Test
-    fun `corrupt cache file deletion pattern`() {
-        var fileExists = true
-        var deletionCalled = false
-
-        // Pattern: if cached and error → delete file
-        if (fileExists) {
-            fileExists = false
-            deletionCalled = true
-        }
-
-        assertFalse("File should be deleted", fileExists)
-        assertTrue("Deletion should be called", deletionCalled)
     }
 
     @Test

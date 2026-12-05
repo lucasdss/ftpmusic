@@ -5,6 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
+import com.lucasdss.ftpmusic.app.data.cache.StickyUnplayableRegistry
 import com.lucasdss.ftpmusic.app.data.db.QueueJournalDao
 import com.lucasdss.ftpmusic.app.data.model.Track
 import io.mockk.*
@@ -419,6 +420,107 @@ class PlaybackManagerBranchCoverageTest {
         coVerify { mockDownloadManager.enqueue("t4", any(), priority = 1, isDownload = false) }
         coVerify(exactly = 0) {
             mockDownloadManager.enqueue(any(), any(), priority = any(), isDownload = true)
+        }
+    }
+
+    @Test
+    fun `party incremental insert advances onto uncached track`() {
+        // BUSY→LOCKED→LOCKED leaves status=failed, retryCount=3, and does not
+        // mark failed_ct (DownloadManagerWorkerTest). Insert and transport do
+        // not read that row: b is seated, warmed at priority 0, and seeked.
+        val priorTransport = PlayerHolder.lastTransportAction
+        StickyUnplayableRegistry.clearForTests()
+        try {
+            clearMocks(mockDownloadManager, recordedCalls = true, answers = false)
+            coEvery {
+                mockDownloadManager.enqueue(any(), any(), priority = any(), isDownload = any())
+            } just Runs
+            val m = mgr()
+            m.applyPartyQueue(
+                listOf(track("a")),
+                listOf(url("a")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+            clearMocks(mockPlayer, recordedCalls = true, answers = false)
+            clearMocks(mockDownloadManager, recordedCalls = true, answers = false)
+            every { mockPlayer.currentMediaItem } returns
+                MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+            every { mockPlayer.currentMediaItemIndex } returns 0
+            every { mockPlayer.mediaItemCount } returns 2
+            every { mockPlayer.currentPosition } returns 4_000L
+            every { mockPlayer.isPlaying } returns true
+
+            assertTrue(
+                m.applyPartyQueue(
+                    listOf(track("a"), track("b")),
+                    listOf(url("a"), url("b")),
+                    startIndex = 0,
+                    positionMs = 4_000L,
+                    playWhenReady = true,
+                ),
+            )
+
+            assertEquals(listOf("a", "b"), m.currentQueueMediaIdList())
+            verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+            verify(exactly = 1) { mockPlayer.addMediaItem(1, match { it.mediaId == "b" }) }
+            coVerify(exactly = 1) {
+                mockDownloadManager.enqueue("b", url("b"), priority = 0, isDownload = false)
+            }
+            coVerify(exactly = 0) {
+                mockDownloadManager.enqueue(any(), any(), priority = any(), isDownload = true)
+            }
+            coVerify(exactly = 0) { mockDownloadManager.markFailedCt(any(), any()) }
+
+            m.applyPartyTransport(index = 1, playing = true, positionMs = 4_000L)
+            verify { mockPlayer.seekToDefaultPosition(1) }
+            verify(exactly = 0) { mockPlayer.removeMediaItem(any()) }
+            assertEquals("PARTY_TRANSPORT", PlayerHolder.lastTransportAction)
+            coVerify(exactly = 0) { mockDownloadManager.isStickyCt(any()) }
+            coVerify(exactly = 0) { mockDownloadManager.isTerminalFailed(any()) }
+
+            val ids = listOf("a", "b", "c")
+            assertFalse(StickyUnplayableRegistry.contains("b"))
+            assertEquals(
+                1,
+                findNextPlayableIndex(
+                    fromIndex = 1,
+                    mediaItemCount = 2,
+                    mediaIdAt = { ids[it] },
+                    isStickyId = StickyUnplayableRegistry::contains,
+                ),
+            )
+            assertEquals(
+                1,
+                findPreviousPlayableIndex(
+                    fromIndex = 2,
+                    mediaItemCount = 3,
+                    mediaIdAt = { ids[it] },
+                    isStickyId = StickyUnplayableRegistry::contains,
+                ),
+            )
+            StickyUnplayableRegistry.mark("b")
+            assertNull(
+                findNextPlayableIndex(
+                    fromIndex = 1,
+                    mediaItemCount = 2,
+                    mediaIdAt = { ids[it] },
+                    isStickyId = StickyUnplayableRegistry::contains,
+                ),
+            )
+            assertEquals(
+                0,
+                findPreviousPlayableIndex(
+                    fromIndex = 2,
+                    mediaItemCount = 3,
+                    mediaIdAt = { ids[it] },
+                    isStickyId = StickyUnplayableRegistry::contains,
+                ),
+            )
+        } finally {
+            StickyUnplayableRegistry.clearForTests()
+            PlayerHolder.lastTransportAction = priorTransport
         }
     }
 

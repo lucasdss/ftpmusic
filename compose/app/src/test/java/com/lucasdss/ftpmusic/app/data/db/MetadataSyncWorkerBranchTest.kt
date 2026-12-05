@@ -14,7 +14,9 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -24,6 +26,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +53,12 @@ class MetadataSyncWorkerBranchTest {
     private val dailyMixRepository: com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository =
         mockk(relaxed = true)
     private val lifecycleScheduler = TestCoroutineScheduler()
+
+    @After
+    fun tearDown() {
+        com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder.resetForTests(true)
+        com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState.resetForTests()
+    }
 
     @Before
     fun setUp() {
@@ -102,6 +112,17 @@ class MetadataSyncWorkerBranchTest {
             "albumList2" to mapOf("album" to albums),
         ),
     )
+
+    private fun openSyncGates(reachable: Boolean = true) {
+        com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState.resetForTests()
+        com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder.resetForTests(reachable)
+    }
+
+    private fun syncingFlag(worker: MetadataSyncWorker): Boolean {
+        val field = MetadataSyncWorker::class.java.getDeclaredField("isSyncing")
+        field.isAccessible = true
+        return (field.get(worker) as java.util.concurrent.atomic.AtomicBoolean).get()
+    }
 
     // ── SyncStatus.toRows rendering ─────────────────────────────────────────
 
@@ -275,6 +296,125 @@ class MetadataSyncWorkerBranchTest {
         coEvery { metadataDao.countUncachedAlbums() } returns 0
         assertTrue(w.syncNow(forceTrackResync = true))
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `killed run with prior drain stamp is incomplete — start launches FULL`() = runTest {
+        openSyncGates()
+        val w = makeWorker()
+        coEvery { metadataDao.albumCount() } returns 42
+        every { prefs.getLong("last_drain_complete_ms", any()) } returns 1_700_000_000_000L
+        every { prefs.getString("last_sync_outcome", any()) } returns MetadataSyncWorker.SYNC_OUTCOME_ERROR
+        coEvery { api.getAlbumList2(any(), any(), any(), any()) } returns okAlbumsResponse(emptyList())
+        coEvery { api.getArtists(any()) } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok", "artists" to mapOf("index" to emptyList<Any>())),
+        )
+        coEvery { api.getGenres(any()) } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok", "genres" to mapOf<String, Any>()),
+        )
+        coEvery { metadataDao.getAllAlbums() } returns emptyList()
+        coEvery { metadataDao.countUncachedAlbums() } returns 0
+        assertEquals(1_700_000_000_000L, prefs.getLong("last_drain_complete_ms", 0L))
+        assertTrue(w.isDrainIncomplete())
+        w.start(0)
+        advanceUntilIdle()
+        coVerify(atLeast = 1) {
+            api.getAlbumList2("alphabeticalByName", any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `syncNowAsync cancel does not stamp error or cadence`() = runTest {
+        openSyncGates()
+        val w = makeWorker()
+        val hold = CompletableDeferred<Unit>()
+        coEvery { api.getAlbumList2(any(), any(), any(), any()) } coAnswers {
+            hold.await()
+            okAlbumsResponse(emptyList())
+        }
+        val job = w.syncNowAsync(mode = LibrarySyncMode.FULL, bypassCooldown = true)
+        assertNotNull(job)
+        assertTrue(w.status.value.isRunning)
+        assertEquals("albums", w.status.value.phase)
+        job!!.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertFalse(syncingFlag(w))
+        assertFalse(w.status.value.isRunning)
+        assertFalse(w.status.value.drainComplete)
+        assertEquals("albums", w.status.value.phase)
+        verify(exactly = 0) {
+            prefsEditor.putString(MetadataSyncWorker.PREF_LAST_SYNC_OUTCOME, any())
+        }
+        verify(exactly = 0) {
+            prefsEditor.putLong(MetadataSyncWorker.PREF_LAST_FULL_SYNC_MS, any())
+        }
+        verify(exactly = 0) {
+            prefsEditor.putLong(MetadataSyncWorker.PREF_LAST_DELTA_SYNC_MS, any())
+        }
+        coVerify(exactly = 0) { metadataDao.replaceAlbumsDiffPreserveEnrich(any()) }
+    }
+
+    @Test
+    fun `second syncNowAsync loses CAS`() = runTest {
+        openSyncGates()
+        val w = makeWorker()
+        val hold = CompletableDeferred<Unit>()
+        var albumListCalls = 0
+        coEvery { api.getAlbumList2(any(), any(), any(), any()) } coAnswers {
+            albumListCalls++
+            if (albumListCalls == 1) hold.await()
+            okAlbumsResponse(
+                listOf(
+                    mapOf<String, Any?>(
+                        "id" to "al-1",
+                        "name" to "Album",
+                        "artist" to "A",
+                        "songCount" to 3,
+                    ),
+                ),
+            )
+        }
+        coEvery { api.getArtists(any()) } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok", "artists" to mapOf("index" to emptyList<Any>())),
+        )
+        coEvery { api.getGenres(any()) } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok", "genres" to mapOf<String, Any>()),
+        )
+        coEvery { api.getStarred2(any()) } returns mapOf(
+            "subsonic-response" to mapOf("status" to "ok", "starred2" to mapOf<String, Any>()),
+        )
+        coEvery { metadataDao.getAllAlbums() } returns emptyList()
+        coEvery { metadataDao.countUncachedAlbums() } returns 0
+        val first = w.syncNowAsync(forceTrackResync = true, bypassCooldown = true)
+        val second = w.syncNowAsync(forceTrackResync = true, bypassCooldown = true)
+        assertNotNull(first)
+        assertNull(second)
+        assertEquals(1, albumListCalls)
+        verify {
+            prefsEditor.putString(MetadataSyncWorker.PREF_LAST_SYNC_SKIP_REASON, "already_running")
+        }
+        coVerify(exactly = 0) { metadataDao.replaceAlbumsDiffPreserveEnrich(any()) }
+        hold.complete(Unit)
+        first!!.join()
+        coVerify(exactly = 1) { metadataDao.replaceAlbumsDiffPreserveEnrich(any()) }
+    }
+
+    @Test
+    fun `syncNowAsync records unreachable and does not page`() = runTest {
+        openSyncGates(reachable = false)
+        try {
+            val w = makeWorker()
+            val job = w.syncNowAsync(mode = LibrarySyncMode.FULL, bypassCooldown = true)
+            assertNull(job)
+            verify {
+                prefsEditor.putString(MetadataSyncWorker.PREF_LAST_SYNC_SKIP_REASON, "unreachable")
+            }
+            coVerify(exactly = 0) { api.getAlbumList2(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadataDao.replaceAlbumsDiffPreserveEnrich(any()) }
+        } finally {
+            com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder.resetForTests(true)
+        }
     }
 
     // ── syncAlbums change detection ─────────────────────────────────────────

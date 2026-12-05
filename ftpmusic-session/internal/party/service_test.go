@@ -318,6 +318,91 @@ func TestHeartbeatKeepsSeekPosition(t *testing.T) {
 	}
 }
 
+func TestHeartbeatFarSampleAfterSeekGuard(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	// One second past the seek guard so this is the escape hatch, not the zero-timestamp shortcut.
+	updatedAt := time.Now().UTC().Add(-heartbeatSeekGuard - time.Second)
+	const seekMs int64 = 128_885
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 11,
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: updatedAt},
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: seekMs, UpdatedAt: updatedAt},
+	}, "")
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	far := int64(24_665)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &far, EntryID: "e1", TrackID: "t1", TransportUpdatedAt: updatedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Revision != 11 {
+		t.Fatalf("revision bumped: %d", doc.Revision)
+	}
+	if doc.Transport.PositionMs != far {
+		t.Fatalf("far sample after seek guard did not move playhead: %d", doc.Transport.PositionMs)
+	}
+	if !doc.Transport.UpdatedAt.After(updatedAt) {
+		t.Fatalf("accepted sample left updatedAt at %s", doc.Transport.UpdatedAt)
+	}
+}
+
+func TestRejectedHeartbeatUpdatesLastSeenNotPlayhead(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seekAt := time.Now().UTC().Add(-200 * time.Millisecond)
+	seenAt := seekAt.Add(-time.Minute)
+	const seekMs int64 = 128_885
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 11,
+		PlaybackNode: &PlaybackNode{DeviceID: "phone-1", LastSeen: seenAt},
+		Transport:    Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", PositionMs: seekMs, UpdatedAt: seekAt},
+	}, "")
+	client := svc.Hub.Subscribe("s1", "member", "g1")
+	t.Cleanup(func() { svc.Hub.Unsubscribe(client) })
+
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	stale := int64(24_665)
+	if err := svc.Heartbeat(ctx, "s1", host, HeartbeatRequest{
+		PositionMs: &stale, EntryID: "e1", TrackID: "t1",
+		TransportUpdatedAt: seekAt.Add(-2 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := store.GetSession(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Transport.PositionMs != seekMs {
+		t.Fatalf("rejected sample moved position to %d", doc.Transport.PositionMs)
+	}
+	if !doc.Transport.UpdatedAt.Equal(seekAt) {
+		t.Fatalf("rejected sample moved updatedAt to %s", doc.Transport.UpdatedAt)
+	}
+	if doc.PlaybackNode == nil || !doc.PlaybackNode.LastSeen.After(seenAt) {
+		t.Fatalf("lastSeen=%v", doc.PlaybackNode)
+	}
+	select {
+	case ev := <-client.Events():
+		if ev.Name != "projection" {
+			t.Fatalf("event=%s", ev.Name)
+		}
+		proj, ok := ev.Data.(ProjectionEvent)
+		if !ok {
+			t.Fatalf("projection payload=%T", ev.Data)
+		}
+		if proj.PositionMs != seekMs {
+			t.Fatalf("projection position=%d", proj.PositionMs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no projection event")
+	}
+}
+
 func TestRemoveCurrentEntryRepairsTransport(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()
