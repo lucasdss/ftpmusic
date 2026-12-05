@@ -1167,6 +1167,34 @@ func TestJoinCapsCountGuestsNotTheHost(t *testing.T) {
 	}
 }
 
+func TestJoinGlobalCapSkipsEndedSessions(t *testing.T) {
+	svc, store := testService(t)
+	svc.MaxPartyGuests = 5
+	svc.MaxGuests = 2
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Hour)
+	// Zombie party: hard-expired but not yet GC'd — three guests must not
+	// block joins on a live party under a global cap of 2.
+	seedSession(t, store, model.SessionDocument{
+		ID: "zombie", JoinCode: "zombiecode", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "zh", Username: "host", Role: RoleHost},
+			{MemberID: "zg1", Username: "zg1", Role: RoleGuest},
+			{MemberID: "zg2", Username: "zg2", Role: RoleGuest},
+			{MemberID: "zg3", Username: "zg3", Role: RoleGuest},
+		},
+		CreatedAt: past.Add(-time.Hour), LastActivityAt: past, ExpiresAt: past,
+	}, "")
+	seedSession(t, store, model.SessionDocument{
+		ID: "live", JoinCode: "livecode001", HostUser: "host", Revision: 1,
+		Members: []Member{{MemberID: "h", Username: "host", Role: RoleHost}},
+	}, "")
+	_, err := svc.Join(ctx, "live", JoinRequest{JoinCode: "livecode001", DisplayName: "Ada"})
+	if err != nil {
+		t.Fatalf("live join blocked by ended guests: %v", err)
+	}
+}
+
 func TestPlayingHeartbeatResetsIdleAndPauseDoesNot(t *testing.T) {
 	svc, store := testService(t)
 	ctx := context.Background()

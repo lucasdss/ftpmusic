@@ -8,7 +8,8 @@ object PartyApplyPolicy {
     const val HEARTBEAT_PLAYING_MS = 1_000L
     const val HEARTBEAT_PAUSED_MS = 15_000L
     const val HEARTBEAT_SEEK_GAP_MS = 2_000L
-    const val HEARTBEAT_SETTLE_WINDOW_MS = 2_000L
+    /** Must match ftpmusic-session heartbeatSeekGuard (3s). */
+    const val HEARTBEAT_SETTLE_WINDOW_MS = 3_000L
 
     /**
      * Shorter cadence while the player has not reached a seek. Session still

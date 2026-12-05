@@ -22,6 +22,7 @@ import {
 } from './api'
 import { CoverArt } from './CoverArt'
 import { suggestedGuestDisplayName } from './guestDisplayName'
+import { joinErrorRequiresPin } from './joinPinRequired'
 import { ListenAlongPlayer, type ListenAlongStatus } from './listenAlongPlayer'
 import { isListenAlong } from './listenAlongSync'
 import { transportControlsEnabled } from './partyControlBusy'
@@ -252,7 +253,9 @@ export default function App() {
     } catch (err) {
       const msg = (err as Error).message || 'Join failed'
       setJoinError(msg)
-      if (/invalid pin/i.test(msg) || (err as Error & { status?: number }).status === 403) {
+      // Only invalid PIN should surface the PIN field. Party/server full and
+      // invalid join code are also 403 and must keep the error text only.
+      if (joinErrorRequiresPin(msg)) {
         setPinRequired(true)
       }
     } finally {

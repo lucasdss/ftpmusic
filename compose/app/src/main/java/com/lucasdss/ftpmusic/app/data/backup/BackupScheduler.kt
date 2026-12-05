@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.data.backup
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -37,7 +38,13 @@ class BackupScheduler @Inject constructor(
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            // WorkManager not initialized yet (unit tests / early process).
+            Log.w(TAG, "Backup schedule sync skipped: ${e.message}")
         }
+    }
+
+    private companion object {
+        const val TAG = "ftpmusic-backup"
     }
 }

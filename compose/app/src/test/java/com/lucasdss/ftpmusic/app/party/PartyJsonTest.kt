@@ -103,7 +103,9 @@ class PartyJsonTest {
 
     @Test
     fun sessionFromWelcome() {
-        val data = """{"protocolVersion":2,"revision":3,"session":{"id":"s","joinCode":"c","revision":3,"queue":[],"transport":{"state":"stopped"}}}"""
+        val data = """
+            {"protocolVersion":2,"revision":3,"session":{"id":"s","joinCode":"c","revision":3,"queue":[],"transport":{"state":"stopped"}}}
+        """.trimIndent()
         val s = PartyJson.sessionFromWelcomeOrDelta(data)!!
         assertEquals("s", s.id)
         assertEquals(3L, s.revision)

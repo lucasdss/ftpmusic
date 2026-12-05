@@ -2,7 +2,7 @@ package com.lucasdss.ftpmusic.app.data.backup
 
 /**
  * Automatic generations are `ftpmusic-backup-<epochMillis>.zip`.
- * An 8-digit `yyyyMMdd` manual export does not match.
+ * Manual `yyyyMMdd-HHmmss` exports do not match (hyphenated stamp).
  */
 internal object BackupRetention {
     const val MIN_DAYS = 1

@@ -11,7 +11,7 @@ most settings. There is no user-facing export/import for prefs + Room user data.
 1. **Transport:** SAF `CreateDocument` / `OpenDocument` with MIME
    `application/zip`. Covers local storage, Google Drive, and other document
    providers (no Drive SDK).
-2. **Package** (`ftpmusic-backup-YYYYMMDD.zip`):
+2. **Package** (`ftpmusic-backup-YYYYMMDD-HHmmss.zip`):
    - `manifest.json` — schemaVersion, appVersion, roomDbVersion, createdAt,
      includeSecrets, downloadedTrackIds[]
    - `prefs.json` — non-secret SecureStorage keys + cast prefs; always includes

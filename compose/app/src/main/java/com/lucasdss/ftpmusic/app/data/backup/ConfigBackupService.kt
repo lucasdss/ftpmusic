@@ -43,7 +43,7 @@ class ConfigBackupService @Inject constructor(
     private val flight: BackupFlight = BackupFlight(),
 ) {
     fun suggestedFileName(): String {
-        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         return "ftpmusic-backup-$stamp.zip"
     }
 

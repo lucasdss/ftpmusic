@@ -50,7 +50,9 @@ class PartyPlaybackNode @Inject constructor(
     private var memberToken: String? = null
     private var deviceId: String? = null
     private var lastSession: PartySessionDocument? = null
+
     @Volatile private var heartbeatNow: Boolean = false
+
     @Volatile private var settleUntilElapsedMs: Long = 0L
 
     fun start(sessionId: String, memberToken: String, deviceId: String? = null) {
@@ -187,10 +189,12 @@ class PartyPlaybackNode @Inject constructor(
                         val line = reader.readLine() ?: break
                         when {
                             line.startsWith("event:") -> eventName = line.substring(6).trim()
+
                             line.startsWith("data:") -> {
                                 if (dataLines.isNotEmpty()) dataLines.append('\n')
                                 dataLines.append(line.substring(5).trim())
                             }
+
                             line.isEmpty() -> {
                                 val data = dataLines.toString()
                                 dataLines.clear()
@@ -216,6 +220,7 @@ class PartyPlaybackNode @Inject constructor(
                 applySession(session)
                 resyncSuggestions()
             }
+
             "delta" -> {
                 val sid = sessionId ?: return
                 val token = memberToken ?: return
@@ -244,6 +249,7 @@ class PartyPlaybackNode @Inject constructor(
                 }
                 applySession(snap)
             }
+
             "projection" -> {
                 val updated = PartyProjectionApplier.apply(
                     session = lastSession,
@@ -252,10 +258,12 @@ class PartyPlaybackNode @Inject constructor(
                 lastSession = updated
                 mirror.updateSession(updated)
             }
+
             "suggestion" -> {
                 val sug = runCatching { PartyJson.parseSuggestion(data) }.getOrNull() ?: return
                 mirror.offerSuggestion(sug)
             }
+
             "suggestion_resolved" -> {
                 val o = runCatching { org.json.JSONObject(data) }.getOrNull() ?: return
                 val id = o.optString("suggestionId")
@@ -266,6 +274,7 @@ class PartyPlaybackNode @Inject constructor(
                     action = o.optString("action"),
                 )
             }
+
             "ended" -> {
                 Log.i(TAG, "party ended remotely")
                 withContext(Dispatchers.Main) {
@@ -287,14 +296,19 @@ class PartyPlaybackNode @Inject constructor(
 
     private suspend fun applySession(session: PartySessionDocument) = applyMutex.withLock {
         val prev = lastSession
-        lastSession = session
-        mirror.updateSession(session)
         val intent = PartyQueueApplier.toIntent(session)
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
         val transportChanged = PartyQueueApplier.transportChanged(prev, session)
         val volumeChanged = PartyQueueApplier.volumeChanged(prev, session)
-        if (!queueChanged && !transportChanged && !volumeChanged) return
+        if (!queueChanged && !transportChanged && !volumeChanged) {
+            // Mirror-only: keep lastSession/mirror in sync when nothing to apply.
+            lastSession = session
+            mirror.updateSession(session)
+            return
+        }
 
+        // Apply Dual/player before publishing lastSession so heartbeat/echo
+        // paths do not see session state ahead of Exo (match host-CAS order).
         withContext(Dispatchers.Main) {
             fence.runAsNode {
                 val dualIds = playbackManager.currentQueueMediaIdList()
@@ -357,16 +371,14 @@ class PartyPlaybackNode @Inject constructor(
                 }
             }
         }
+        lastSession = session
+        mirror.updateSession(session)
         if (transportChanged) {
             heartbeatNow = true
         }
     }
 
-    private fun applyQueue(
-        intent: PartyPlaybackIntent,
-        session: PartySessionDocument,
-        prev: PartySessionDocument?,
-    ) {
+    private fun applyQueue(intent: PartyPlaybackIntent, session: PartySessionDocument, prev: PartySessionDocument?) {
         if (intent.trackIds.isEmpty()) {
             playbackManager.clearPartyPlayback()
             return
@@ -494,6 +506,7 @@ class PartyPlaybackNode @Inject constructor(
                     )
                 ) {
                     PartyHeartbeatResult.Ok -> Unit
+
                     PartyHeartbeatResult.NeedsReregister -> {
                         val did = deviceId
                         if (did.isNullOrBlank()) {
@@ -507,6 +520,7 @@ class PartyPlaybackNode @Inject constructor(
                             }
                         }
                     }
+
                     is PartyHeartbeatResult.Failed -> {
                         Log.w(TAG, "heartbeat soft-fail code=${result.code}")
                     }

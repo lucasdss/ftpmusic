@@ -41,7 +41,7 @@ import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.spacingXL
 
 /** Invite QR display size (party-create-readability-auto-spec). */
-const val PartyInviteQrDp = 260
+const val PARTY_INVITE_QR_DP = 260
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,7 +148,7 @@ fun PartyInviteContent(
                 bitmap = qr.asImageBitmap(),
                 contentDescription = stringResource(R.string.player_party_qr_cd),
                 modifier = Modifier
-                    .size(PartyInviteQrDp.dp)
+                    .size(PARTY_INVITE_QR_DP.dp)
                     .testTag("party_invite_qr"),
             )
         } else {

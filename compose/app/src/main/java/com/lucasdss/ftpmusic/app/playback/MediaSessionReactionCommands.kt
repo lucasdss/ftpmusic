@@ -34,25 +34,18 @@ object MediaSessionReactionCommands {
         isDisliked: Boolean,
         forAutoCompanion: Boolean = false,
     ): ImmutableList<CommandButton> {
-        val likeSlots = if (forAutoCompanion) {
-            intArrayOf(CommandButton.SLOT_FORWARD, CommandButton.SLOT_OVERFLOW)
-        } else {
-            intArrayOf(CommandButton.SLOT_OVERFLOW)
-        }
-        val dislikeSlots = if (forAutoCompanion) {
-            intArrayOf(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW)
-        } else {
-            intArrayOf(CommandButton.SLOT_OVERFLOW)
-        }
-        val like = CommandButton.Builder(
+        val likeBuilder = CommandButton.Builder(
             if (isStarred) CommandButton.ICON_THUMB_UP_FILLED else CommandButton.ICON_THUMB_UP_UNFILLED,
         )
             .setDisplayName(if (isStarred) "Unlike" else "Like")
             .setCustomIconResId(R.drawable.ic_thumb_up)
             .setSessionCommand(LIKE_COMMAND)
-            .setSlots(*likeSlots)
-            .build()
-        val dislike = CommandButton.Builder(
+        val like = if (forAutoCompanion) {
+            likeBuilder.setSlots(CommandButton.SLOT_FORWARD, CommandButton.SLOT_OVERFLOW).build()
+        } else {
+            likeBuilder.setSlots(CommandButton.SLOT_OVERFLOW).build()
+        }
+        val dislikeBuilder = CommandButton.Builder(
             if (isDisliked) {
                 CommandButton.ICON_THUMB_DOWN_FILLED
             } else {
@@ -62,8 +55,11 @@ object MediaSessionReactionCommands {
             .setDisplayName(if (isDisliked) "Remove dislike" else "Dislike")
             .setCustomIconResId(R.drawable.ic_thumb_down)
             .setSessionCommand(DISLIKE_COMMAND)
-            .setSlots(*dislikeSlots)
-            .build()
+        val dislike = if (forAutoCompanion) {
+            dislikeBuilder.setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW).build()
+        } else {
+            dislikeBuilder.setSlots(CommandButton.SLOT_OVERFLOW).build()
+        }
         return ImmutableList.of(like, dislike)
     }
 

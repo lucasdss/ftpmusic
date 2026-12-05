@@ -392,7 +392,7 @@ func (s *Store) Mutate(ctx context.Context, sessionID string, expectedRevision i
 		return model.SessionDocument{}, nil, false, ErrSessionEnded
 	}
 	if caps, ok := guestCapsFrom(ctx); ok {
-		inParty, global, err := countGuestsTx(ctx, tx)
+		inParty, global, err := countGuestsTx(ctx, tx, s.IdleTTL)
 		if err != nil {
 			return model.SessionDocument{}, nil, false, err
 		}
@@ -605,12 +605,13 @@ func guestCapsFrom(ctx context.Context) (GuestCaps, bool) {
 	return caps, ok
 }
 
-func countGuestsTx(ctx context.Context, tx *sql.Tx) (map[string]int, int, error) {
+func countGuestsTx(ctx context.Context, tx *sql.Tx, idleTTL time.Duration) (map[string]int, int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, doc FROM sessions`)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
+	now := time.Now()
 	per := map[string]int{}
 	global := 0
 	for rows.Next() {
@@ -621,6 +622,10 @@ func countGuestsTx(ctx context.Context, tx *sql.Tx) (map[string]int, int, error)
 		var doc model.SessionDocument
 		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 			return nil, 0, err
+		}
+		// Ended rows linger until GC; do not inflate live caps.
+		if SessionEnded(doc, idleTTL, now) {
+			continue
 		}
 		n := 0
 		for _, m := range doc.Members {

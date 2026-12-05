@@ -141,7 +141,6 @@ class SyncingViewModelTest {
         return flow
     }
 
-
     @Test
     fun `rebuildOnly regenerates mixes without server sync`() = runTest(testDispatcher) {
         coEvery { metadataDao.albumCount() } returns 5
@@ -202,14 +201,14 @@ class SyncingViewModelTest {
             ),
         )
         // Completed status → collect persists metrics + generates mixes
-        val __flow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
-        every { metadataSyncWorker.status } returns __flow
+        val statusFlow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
+        every { metadataSyncWorker.status } returns statusFlow
         every { metadataSyncWorker.syncNowAsync(any(), any(), any(), any()) } returns mockk(relaxed = true)
 
         val viewModel = createViewModel()
         viewModel.startSync()
         pump()
-        __flow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
+        statusFlow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
         pump()
 
         coVerify(atLeast = 1) { dailyMixRepository.generateAll(any(), false, false, any()) }
@@ -325,14 +324,14 @@ class SyncingViewModelTest {
                 isDefault = true,
             ),
         )
-        val __flow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
-        every { metadataSyncWorker.status } returns __flow
+        val statusFlow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
+        every { metadataSyncWorker.status } returns statusFlow
         every { metadataSyncWorker.syncNowAsync(any(), any(), any(), any()) } returns mockk(relaxed = true)
 
         val viewModel = createViewModel()
         viewModel.startSync()
         pump()
-        __flow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
+        statusFlow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
         pump()
 
         coVerify(exactly = 1) { dailyMixRepository.generateAll(any(), false, false, any()) }
@@ -429,14 +428,14 @@ class SyncingViewModelTest {
                 isDefault = true,
             ),
         )
-        val __flow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
-        every { metadataSyncWorker.status } returns __flow
+        val statusFlow = MutableStateFlow(SyncStatus(phase = "albums", isRunning = true, runId = 1L))
+        every { metadataSyncWorker.status } returns statusFlow
         every { metadataSyncWorker.syncNowAsync(any(), any(), any(), any()) } returns mockk(relaxed = true)
 
         val viewModel = createViewModel()
         viewModel.startSync()
         pump()
-        __flow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
+        statusFlow.value = SyncStatus(phase = "complete", isRunning = false, runId = 1L, drainComplete = true)
         pump()
 
         // Generation is delegated to the repository (local DB pools only)

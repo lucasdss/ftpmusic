@@ -1,6 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
-import com.lucasdss.ftpmusic.app.ui.player.PartyInviteQrDp
+import com.lucasdss.ftpmusic.app.ui.player.PARTY_INVITE_QR_DP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -20,7 +20,7 @@ class PartyQrEncoderTest {
 
     @Test
     fun encode_640MatchesInviteSheetContract() {
-        assertEquals(260, PartyInviteQrDp)
+        assertEquals(260, PARTY_INVITE_QR_DP)
         val bmp = PartyQrEncoder.encode("https://music.xdsa.net/party/aabbccddee", sizePx = 640)
         assertNotNull(bmp)
         assertEquals(640, bmp!!.width)
