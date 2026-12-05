@@ -234,6 +234,21 @@ class PlaybackManager @Inject constructor(
     @Volatile
     var castReceiverItemId: (() -> Int?)? = null
 
+    /**
+     * Dual [queueEntryId] for a receiver-assigned itemId after insert-without-
+     * itemId (`customData.entryId`). MediaService wires MediaQueue lookup;
+     * tests stub the hint directly.
+     */
+    @Volatile
+    var castEntryIdHint: ((receiverItemId: Int) -> Int?)? = null
+
+    /**
+     * Cast receiver approximate stream position while casting. MediaService
+     * wires RemoteMediaClient; without it, Exo position is used (not CastPlayer).
+     */
+    @Volatile
+    var castApproxPositionMs: (() -> Long?)? = null
+
     /** Canonical queue size — reads directly from Player. */
     val queueSize: Int get() = PlayerHolder.player?.mediaItemCount ?: 0
 
@@ -1166,11 +1181,15 @@ class PlaybackManager @Inject constructor(
         )
     }
 
-    fun playQueueItem(index: Int, playWhenReady: Boolean = true) {
+    fun playQueueItem(
+        index: Int,
+        playWhenReady: Boolean = true,
+        startPositionMs: Long = 0L,
+    ) {
         if (partyBlocksNative()) {
             val entryId = partyEntryIdAt(index)
             if (entryId != null) {
-                partyCommander?.playEntry(entryId)
+                partyCommander?.playEntry(entryId, positionMs = startPositionMs.coerceAtLeast(0L))
             } else {
                 toastPartyReplaceBlocked()
             }
@@ -1178,13 +1197,18 @@ class PlaybackManager @Inject constructor(
         }
         if (PlayerHolder.isCasting) {
             val entryId = dualQueue.getMerged().getOrNull(index)?.queueEntryId()?.takeIf { it > 0 } ?: return
-            castQueueListener?.invoke(CastQueueAction.JumpTo(entryId))
+            castQueueListener?.invoke(
+                CastQueueAction.JumpTo(entryId, positionMs = startPositionMs.coerceAtLeast(0L)),
+            )
             val player = PlayerHolder.player
             if (player != null && !playWhenReady) {
                 player.pause()
             }
         } else {
             queueManager.playFromIndex(index, playWhenReady = playWhenReady)
+            if (startPositionMs > 0L) {
+                PlayerHolder.player?.seekTo(startPositionMs)
+            }
         }
     }
 
@@ -1426,22 +1450,18 @@ class PlaybackManager @Inject constructor(
         val merged = dualQueue.getMerged()
         if (merged.isEmpty()) return
         val si = index.coerceIn(0, merged.lastIndex)
-        val current = currentCanonicalIndex()
         // Canonical −1 while casting means the CastPlayer mediaId is unmapped.
         // Jumping on every −1 thrashes play() (party+Cast silence). If the
         // receiver currentItemId maps to a different Dual index, that playhead
         // is real — emit one JumpTo. An unmapped receiver still skips JumpTo.
         // Play/pause and the 2s seek deadband still apply below.
-        val playhead = if (current >= 0) {
-            current
-        } else if (PlayerHolder.isCasting) {
-            receiverPlayheadIndex() ?: -1
-        } else {
-            -1
-        }
-        if (si != playhead && playhead >= 0) {
+        val playhead = partyPlayheadIndex()
+        val jumped = si != playhead && playhead >= 0
+        if (jumped) {
             PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
-            playQueueItem(si, playWhenReady = playing)
+            // Carry session position on the JumpTo / playEntry — do not compare
+            // the pre-jump item's clock to the destination (2s deadband poison).
+            playQueueItem(si, playWhenReady = playing, startPositionMs = positionMs)
         }
         val player = PlayerHolder.player
         if (player != null) {
@@ -1452,7 +1472,10 @@ class PlaybackManager @Inject constructor(
             }
             // Pure position seeks always land. Pause, skip, and volume keep the
             // 2s deadband so a heartbeat about 1s behind does not rewind.
-            if (PartyApplyPolicy.shouldSeekPlayer(pureSeek, player.currentPosition, positionMs)) {
+            // After JumpTo the destination seat already carries positionMs.
+            if (!jumped &&
+                PartyApplyPolicy.shouldSeekPlayer(pureSeek, player.currentPosition, positionMs)
+            ) {
                 PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
                 player.seekTo(positionMs)
             }
@@ -2209,14 +2232,26 @@ class PlaybackManager @Inject constructor(
      * and no seek of a stale session clock.
      */
     private fun seatPartyTransportIfPlayheadMoved(si: Int, playWhenReady: Boolean) {
-        val playhead = currentCanonicalIndex()
+        val playhead = partyPlayheadIndex()
         if (playhead < 0 || playhead == si) return
         playQueueItem(si, playWhenReady = playWhenReady)
     }
 
     /**
+     * Live Dual playhead for party JumpTo: canonical index, else Cast receiver
+     * map (identity / customData entryId hint / unstamped mediaId hash).
+     */
+    private fun partyPlayheadIndex(): Int {
+        val current = currentCanonicalIndex()
+        if (current >= 0) return current
+        if (!PlayerHolder.isCasting) return -1
+        return receiverPlayheadIndex() ?: -1
+    }
+
+    /**
      * Dual index of the Cast receiver playhead, or null when unmapped.
      * Identity match on [queueEntryId] (queueLoad stamps itemId = entryId).
+     * Insert-without-itemId uses [castEntryIdHint] (`customData.entryId`).
      * Exo mirror is the fallback for unstamped rows; the short CastPlayer
      * timeline is not an index space for party JumpTo.
      */
@@ -2224,10 +2259,16 @@ class PlaybackManager @Inject constructor(
         val itemId = resolveCastReceiverItemId() ?: return null
         if (itemId == com.google.android.gms.cast.MediaQueueItem.INVALID_ITEM_ID) return null
         val merged = dualQueue.getMerged()
+        val hint = castEntryIdHint?.invoke(itemId)?.takeIf { it > 0 && it != itemId }
+        if (hint != null) {
+            val byHint = merged.indexOfFirst { it.queueEntryId() == hint }
+            if (byHint >= 0) return byHint
+        }
         val byEntry = merged.indexOfFirst { it.queueEntryId() == itemId }
         if (byEntry >= 0) return byEntry
         val timeline = PlayerHolder.exoPlayer ?: return null
-        return resolveLocalIndexFromReceiverId(timeline, itemId)?.takeIf { it in merged.indices }
+        return resolveLocalIndexFromReceiverId(timeline, itemId, entryIdHint = hint)
+            ?.takeIf { it in merged.indices }
     }
 
     private fun resolveCastReceiverItemId(): Int? {
@@ -2295,8 +2336,19 @@ class PlaybackManager @Inject constructor(
                 activeId?.let { id -> merged.indexOfFirst { it.mediaId == id } } ?: -1
             }
         }
-        val currentIdx = if (mappedIndex >= 0) mappedIndex else player.currentMediaItemIndex
-        val currentPos = active?.currentPosition ?: player.currentPosition
+        val currentIdx = when {
+            mappedIndex >= 0 -> mappedIndex
+            PlayerHolder.isCasting -> receiverPlayheadIndex() ?: player.currentMediaItemIndex
+            else -> player.currentMediaItemIndex
+        }
+        // While casting, CastPlayer.currentPosition is often 0 after the remote
+        // delegate switch — use approx stream position or Exo, never CastPlayer.
+        val currentPos = if (PlayerHolder.isCasting) {
+            castApproxPositionMs?.invoke()?.coerceAtLeast(0L)
+                ?: player.currentPosition.coerceAtLeast(0L)
+        } else {
+            active?.currentPosition ?: player.currentPosition
+        }
         player.setMediaItems(merged, currentIdx.coerceIn(0, merged.lastIndex), currentPos)
     }
 

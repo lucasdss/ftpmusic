@@ -497,10 +497,12 @@ class MetadataSyncWorker(
                 )
                 return true
             }
+            var catalogMutated = false
+            var cancelledWithoutCooldown = false
             try {
                 Log.d(TAG, "Starting metadata sync… mode=$resolvedMode forceTrackResync=$forceTrackResync")
                 DiagnosticLog.d(TAG, "sync start mode=$resolvedMode force=$forceTrackResync")
-                syncAlbums(resolvedMode)
+                syncAlbums(resolvedMode) { catalogMutated = true }
                 if (abortIfCellularPolicyViolated()) return@syncJob
                 val albumCount = metadataDao.albumCount()
                 DiagnosticLog.d(TAG, "phase=albums albums=$albumCount mode=$resolvedMode")
@@ -719,13 +721,27 @@ class MetadataSyncWorker(
                     editor.apply()
                 }
             } catch (e: CancellationException) {
-                // Cancellation leaves the run unfinished. Keep the current phase
-                // and skip outcome / FULL / DELTA stamps.
-                _status.value = _status.value.copy(
-                    isRunning = false,
-                    drainComplete = false,
-                    elapsedMs = System.currentTimeMillis() - startMs,
-                )
+                // Cancel after album replace / drain leaves a torn catalog —
+                // stamp ERROR so LibraryDrainState FULL-heals and SyncingScreen
+                // sees a terminal phase. Pre-mutation cancel keeps prior outcome.
+                cancelledWithoutCooldown = true
+                if (catalogMutated) {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putString(PREF_LAST_SYNC_OUTCOME, SYNC_OUTCOME_ERROR)
+                        .apply()
+                    _status.value = _status.value.copy(
+                        isRunning = false,
+                        phase = "error",
+                        drainComplete = false,
+                        elapsedMs = System.currentTimeMillis() - startMs,
+                    )
+                } else {
+                    _status.value = _status.value.copy(
+                        isRunning = false,
+                        drainComplete = false,
+                        elapsedMs = System.currentTimeMillis() - startMs,
+                    )
+                }
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Metadata sync failed: ${e.message}")
@@ -755,7 +771,11 @@ class MetadataSyncWorker(
                     drainComplete = false,
                 )
             } finally {
-                lastSyncFinishMs = System.currentTimeMillis()
+                // Cancel must not start the 5-minute cooldown — user/timeout
+                // should be able to FULL-heal immediately.
+                if (!cancelledWithoutCooldown) {
+                    lastSyncFinishMs = System.currentTimeMillis()
+                }
                 isSyncing.set(false)
                 syncJobs.remove(coroutineContext[kotlinx.coroutines.Job]!!)
                 com.lucasdss.ftpmusic.app.data.sync.LibrarySyncService.stop(context)
@@ -776,7 +796,10 @@ class MetadataSyncWorker(
     }
 
     @Suppress("ThrowsCount")
-    internal suspend fun syncAlbums(mode: LibrarySyncMode = LibrarySyncMode.FULL) {
+    internal suspend fun syncAlbums(
+        mode: LibrarySyncMode = LibrarySyncMode.FULL,
+        onCatalogMutated: (() -> Unit)? = null,
+    ) {
         val username = SubsonicCredentials.username
         val password = SubsonicCredentials.password
         if (username.isEmpty() || password.isEmpty()) return
@@ -898,6 +921,7 @@ class MetadataSyncWorker(
             // Preserve enrich columns (notes/MBID) — ADR-0085.
             if (uniqueAlbums.isNotEmpty()) {
                 metadataDao.upsertAlbumsPreserveEnrich(uniqueAlbums)
+                onCatalogMutated?.invoke()
                 try {
                     metadataDao.insertNewAlbumsToLedger()
                     metadataDao.refreshAlbumLedgerMetadata()
@@ -911,6 +935,7 @@ class MetadataSyncWorker(
             // Diff-replace — delete missing ids, upsert-preserve enrich (ADR-0085).
             // Empty list with empty cache is a legitimate no-op.
             metadataDao.replaceAlbumsDiffPreserveEnrich(uniqueAlbums)
+            onCatalogMutated?.invoke()
             // Repopulate the albums ledger (favorites table) — ON CONFLICT DO
             // UPDATE preserves starred_at/user_rating/is_disliked/disliked_at across wipes.
             try {

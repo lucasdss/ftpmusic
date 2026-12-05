@@ -93,4 +93,20 @@ class CastQueueSyncHelperTest {
         // Identity path already wins; hint equal to itemId must not change result.
         assertEquals(1, resolveLocalIndexFromReceiverId(player, 2, entryIdHint = 2))
     }
+
+    @Test
+    fun `hint preferred when receiver itemId collides with another Dual entryId`() {
+        // Receiver assigns 2 for an insert whose customData.entryId is 77, but
+        // Dual row 0 already has entryId=2. Identity-first would bind the wrong row.
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 3
+        every { player.getMediaItemAt(0) } returns MediaItem.Builder().setMediaId("a").build().withQueueEntryId(2)
+        every { player.getMediaItemAt(1) } returns MediaItem.Builder().setMediaId("n").build().withQueueEntryId(77)
+        every { player.getMediaItemAt(2) } returns MediaItem.Builder().setMediaId("b").build().withQueueEntryId(3)
+
+        assertEquals(
+            1,
+            resolveLocalIndexFromReceiverId(player, 2, entryIdHint = 77),
+        )
+    }
 }

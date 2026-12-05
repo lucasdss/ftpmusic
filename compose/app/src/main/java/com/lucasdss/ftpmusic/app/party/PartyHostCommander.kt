@@ -51,6 +51,10 @@ class PartyHostCommander @Inject constructor(
     fun seek(positionMs: Long) = enqueueTransport("seek", positionMs = positionMs)
     fun playEntry(entryId: String, positionMs: Long = 0L) =
         enqueueTransport("playEntry", positionMs = positionMs, entryId = entryId)
+
+    /** Resolve Dual index → session entryId for cross-item MediaSession seeks. */
+    fun entryIdAtDualIndex(dualTrackIds: List<String>, index: Int): String? =
+        mirror.entryIdAtDualIndex(dualTrackIds, index)
     fun setVolume(volume: Float) =
         enqueueTransport("setVolume", volume = volume.coerceIn(0f, 1f))
 

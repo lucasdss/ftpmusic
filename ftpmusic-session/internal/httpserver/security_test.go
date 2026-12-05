@@ -99,14 +99,22 @@ func TestNonMediaPathsKeepSameOriginCORP(t *testing.T) {
 	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	req := httptest.NewRequest(http.MethodGet, "/rest/ext/party/sessions/abc", nil)
-	req.Header.Set("X-Forwarded-Proto", "https")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
-		t.Fatalf("CORP=%q", got)
+	for _, path := range []string{
+		"/rest/ext/party/sessions/abc",
+		"/party/",
+		"/party/getcoverart", // join-code lookalike must keep document headers
+		"/party/rest/stream",
+		"/GetCoverArt",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+			t.Fatalf("%s CORP=%q want same-origin", path, got)
+		}
+		assertSecurityHeaders(t, rec.Header(), true)
 	}
-	assertSecurityHeaders(t, rec.Header(), true)
 }
 
 func assertSecurityHeaders(t *testing.T, h http.Header, https bool) {

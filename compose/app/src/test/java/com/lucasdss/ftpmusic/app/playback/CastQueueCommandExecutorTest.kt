@@ -104,7 +104,7 @@ class CastQueueCommandExecutorTest {
         executor.execute(CastQueueAction.Remove(7), receiver)
         executor.execute(CastQueueAction.JumpTo(7), receiver)
 
-        assertEquals(listOf("remove:7", "jump:7"), receiver.calls)
+        assertEquals(listOf("remove:7", "jump:7:0"), receiver.calls)
     }
 
     @Test
@@ -229,8 +229,8 @@ class CastQueueCommandExecutorTest {
             calls += "move:$itemId:$beforeItemId"
         }
 
-        override fun jumpTo(itemId: Int) {
-            calls += "jump:$itemId"
+        override fun jumpTo(itemId: Int, positionMs: Long) {
+            calls += "jump:$itemId:$positionMs"
         }
 
         override fun replaceThroughPlayer(items: List<MediaItem>, startIndex: Int, startPositionMs: Long): Boolean {

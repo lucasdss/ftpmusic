@@ -53,6 +53,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -283,7 +284,9 @@ class LibraryViewModel @Inject constructor(
     private val albumPending = FavoritePendingStore()
     private val artistPending = FavoritePendingStore()
     private val trackReactions = TrackListReactionCoordinator(favoriteRepository)
-    private var trackReactionWatchJob: kotlinx.coroutines.Job? = null
+    private var trackReactionWatchJob: Job? = null
+    private var artistsLoadJob: Job? = null
+    private var albumsLoadJob: Job? = null
 
     private val albumToggleMutexes = ConcurrentHashMap<String, Mutex>()
     private val artistToggleMutexes = ConcurrentHashMap<String, Mutex>()
@@ -482,6 +485,10 @@ class LibraryViewModel @Inject constructor(
                     val was = previous
                     previous = localOnly
                     if (was == null || was == localOnly) return@collect
+                    // Drop in-flight Wi-Fi catalog fetches so a late API response
+                    // cannot overwrite the hard-local Room reload (ADR-0105).
+                    artistsLoadJob?.cancel()
+                    albumsLoadJob?.cancel()
                     if (username().isNotEmpty()) {
                         loadArtists()
                         if (alphaBrowseActive) loadAlphaAlbums() else loadAlbums()
@@ -1844,7 +1851,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun loadArtists() {
-        viewModelScope.launch {
+        artistsLoadJob?.cancel()
+        artistsLoadJob = viewModelScope.launch {
             try {
                 // Load cached artists first — filter to offline-only when offline.
                 // The Room read is bounded: a startup DB write storm must never
@@ -1875,6 +1883,12 @@ class LibraryViewModel @Inject constructor(
                 // never stick beyond this window even if a socket hangs.
                 val response = withTimeoutOrNull(30_000) { api.getArtists(auth) }
                     ?: throw java.net.SocketTimeoutException("Server took too long to respond")
+                // Policy may have flipped to hard-local while the socket was open —
+                // drop the network list; observeLocalOnly owns the Room reload.
+                if (isLocalOnly()) {
+                    _state.value = _state.value.copy(isLoading = false)
+                    return@launch
+                }
                 val sr = response["subsonic-response"] as? Map<*, *>
                 val artistsData = sr?.get("artists") as? Map<*, *>
                 val indices = artistsData?.get("index") as? List<*> ?: emptyList<Any>()
@@ -1898,12 +1912,17 @@ class LibraryViewModel @Inject constructor(
                 // like/dislike ledger ensure (INSERT…SELECT FROM cached_artists)
                 // cannot silently no-op for a subset of the list.
                 ensureCachedArtistsForLikes(artists)
+                if (isLocalOnly()) {
+                    _state.value = _state.value.copy(isLoading = false)
+                    return@launch
+                }
                 _state.value = _state.value.copy(
                     artists = artists.map { a -> a.copy(albumCount = cachedCounts[a.id] ?: a.albumCount) },
                     isLoading = false,
                     hasLoadedOnce = true,
                 )
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.value = _state.value.copy(error = e.message, isLoading = false)
             } finally {
                 // Never leave the loading spinner stuck, whatever stalled.
@@ -1913,7 +1932,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun loadAlbums() {
-        viewModelScope.launch {
+        albumsLoadJob?.cancel()
+        albumsLoadJob = viewModelScope.launch {
             // Alpha window owns Albums-tab browse — never dump full catalog into state.
             if (alphaBrowseActive) {
                 _state.value = _state.value.copy(isLoading = false, hasLoadedOnce = true)
@@ -1954,6 +1974,10 @@ class LibraryViewModel @Inject constructor(
                 // beyond this window even if a socket hangs.
                 val response = withTimeoutOrNull(30_000) { api.getAlbumList2("newest", 50, albumOffset, auth) }
                     ?: throw java.net.SocketTimeoutException("Server took too long to respond")
+                if (isLocalOnly()) {
+                    _state.value = _state.value.copy(isLoading = false)
+                    return@launch
+                }
                 val sr = response["subsonic-response"] as? Map<*, *>
                 val albumList = sr?.get("albumList2") as? Map<*, *>
                 val apiAlbums = (albumList?.get("album") as? List<*>)?.mapNotNull { a ->
@@ -1973,6 +1997,10 @@ class LibraryViewModel @Inject constructor(
                     ensureCachedAlbumsForLikes(apiAlbums)
                     return@launch
                 }
+                if (isLocalOnly()) {
+                    _state.value = _state.value.copy(isLoading = false)
+                    return@launch
+                }
                 // Merge: cached albums + API newest (deduplicated by ID, cache takes precedence)
                 val cachedIds = cached.map { it.id }.toSet()
                 val merged = cached.map {
@@ -1985,6 +2013,7 @@ class LibraryViewModel @Inject constructor(
                 ensureCachedAlbumsForLikes(apiAlbums.filter { it.id !in cachedIds })
                 _state.value = _state.value.copy(albums = merged, isLoading = false, hasLoadedOnce = true)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.value = _state.value.copy(error = e.message, isLoading = false)
             } finally {
                 // Never leave the loading spinner stuck, whatever stalled.

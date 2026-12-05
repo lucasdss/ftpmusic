@@ -1064,10 +1064,10 @@ class MediaServiceCastQueueTest {
     @Test
     fun `syncLocalToRemote JumpTo sends queueJumpToItem`() {
         injectField(service, "castMediaQueue", mockMediaQueue)
-        service.syncLocalToRemote(CastQueueAction.JumpTo(3))
+        service.syncLocalToRemote(CastQueueAction.JumpTo(3, positionMs = 12_000L))
 
         verify(exactly = 1) {
-            mockRmc.queueJumpToItem(eq(3), isNull())
+            mockRmc.queueJumpToItem(eq(3), eq(12_000L), isNull())
         }
     }
 

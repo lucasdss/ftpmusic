@@ -66,6 +66,9 @@ export class ListenAlongPlayer {
     sync()
     this.timer = window.setInterval(() => {
       if (document.hidden) return
+      // Re-check host-offline grace on the clock — syncFromStore only runs on
+      // store pushes, and a silent host sends nothing after the first offline snap.
+      this.tickOfflineGrace()
       this.correctDrift(false)
     }, SYNC_TICK_MS)
     return () => this.unbind()
@@ -122,6 +125,25 @@ export class ListenAlongPlayer {
     return interpolatePosition(a.pos, a.at, performance.now(), a.playing)
   }
 
+  /** Host-offline grace: runs on store push and on the 1s tick. */
+  private tickOfflineGrace(): boolean {
+    const store = this.store
+    if (!store) return false
+    const state = store.getState()
+    if (!isListenAlong(state.session) || state.ended) return false
+    if (!state.nodeOnline) {
+      if (this.offlineSince == null) this.offlineSince = Date.now()
+      if (Date.now() - this.offlineSince >= OFFLINE_GRACE_MS) {
+        this.audio.pause()
+        this.setStatus('host_offline')
+        return true
+      }
+      return false
+    }
+    this.offlineSince = null
+    return false
+  }
+
   private syncFromStore(store: SessionStore) {
     if (this.disposed) return
     const state = store.getState()
@@ -137,17 +159,7 @@ export class ListenAlongPlayer {
 
     this.reseatAnchor(store)
 
-    const nodeOnline = state.nodeOnline
-    if (!nodeOnline) {
-      if (this.offlineSince == null) this.offlineSince = Date.now()
-      if (Date.now() - this.offlineSince >= OFFLINE_GRACE_MS) {
-        this.audio.pause()
-        this.setStatus('host_offline')
-        return
-      }
-    } else {
-      this.offlineSince = null
-    }
+    if (this.tickOfflineGrace()) return
 
     if (!this.unlocked) {
       this.setStatus('locked')

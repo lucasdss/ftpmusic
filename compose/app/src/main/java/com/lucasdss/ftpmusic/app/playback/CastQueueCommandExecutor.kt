@@ -25,7 +25,7 @@ sealed class CastQueueAction {
 
     data class Remove(val entryId: Int) : CastQueueAction()
     data class Move(val entryId: Int, val beforeEntryId: Int?) : CastQueueAction()
-    data class JumpTo(val entryId: Int) : CastQueueAction()
+    data class JumpTo(val entryId: Int, val positionMs: Long = 0L) : CastQueueAction()
     data class ClearAndPlay(val mediaItems: List<MediaItem>, val startIndex: Int = 0, val startPositionMs: Long = 0L) :
         CastQueueAction()
 }
@@ -68,7 +68,7 @@ interface CastQueueReceiver {
     fun removeAll(itemIds: IntArray)
 
     fun move(itemId: Int, beforeItemId: Int)
-    fun jumpTo(itemId: Int)
+    fun jumpTo(itemId: Int, positionMs: Long = 0L)
 
     /** Returns true when CastPlayer accepted the replacement. */
     fun replaceThroughPlayer(items: List<MediaItem>, startIndex: Int, startPositionMs: Long): Boolean
@@ -125,7 +125,9 @@ class CastQueueCommandExecutor(
             }
 
             is CastQueueAction.JumpTo -> {
-                receiver.receiverItemId(action.entryId)?.let(receiver::jumpTo)
+                receiver.receiverItemId(action.entryId)?.let { id ->
+                    receiver.jumpTo(id, action.positionMs.coerceAtLeast(0L))
+                }
             }
 
             is CastQueueAction.ClearAndPlay -> {

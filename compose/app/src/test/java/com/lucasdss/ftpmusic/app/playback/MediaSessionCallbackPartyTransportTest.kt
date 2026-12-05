@@ -155,12 +155,20 @@ class MediaSessionCallbackPartyTransportTest {
     }
 
     @Test
-    fun sessionSeek_otherIndex_stillReachesDelegate() {
+    fun sessionSeek_otherIndex_casPlayEntry_notDelegate() {
         every { player.currentMediaItemIndex } returns 0
+        every { player.mediaItemCount } returns 4
+        every { player.getMediaItemAt(any()) } answers {
+            androidx.media3.common.MediaItem.Builder()
+                .setMediaId("t${firstArg<Int>()}")
+                .build()
+        }
+        every { commander.entryIdAtDualIndex(any(), 3) } returns "entry-3"
         val transport = PartySessionTransportPlayer(player, commander)
         transport.seekTo(3, 1_000L)
+        verify { commander.playEntry("entry-3", 1_000L) }
+        verify(exactly = 0) { player.seekTo(3, 1_000L) }
         verify(exactly = 0) { commander.seek(any()) }
-        verify(exactly = 1) { player.seekTo(3, 1_000L) }
     }
 
     @Test

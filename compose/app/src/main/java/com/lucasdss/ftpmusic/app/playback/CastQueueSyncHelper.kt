@@ -19,10 +19,9 @@ internal fun resolveLocalIndexFromReceiverId(
     entryIdHint: Int? = null,
 ): Int? {
     if (receiverItemId == com.google.android.gms.cast.MediaQueueItem.INVALID_ITEM_ID) return null
-    val byEntry = (0 until player.mediaItemCount).firstOrNull { i ->
-        player.getMediaItemAt(i).queueEntryId() == receiverItemId
-    }
-    if (byEntry != null) return byEntry
+    // Prefer customData.entryId when it differs from the receiver-assigned id —
+    // inserts leave itemId unassigned and the new id can collide with another
+    // Dual entryId in the same int space.
     val hint = entryIdHint?.takeIf { it > 0 && it != receiverItemId }
     if (hint != null) {
         val byHint = (0 until player.mediaItemCount).firstOrNull { i ->
@@ -30,6 +29,10 @@ internal fun resolveLocalIndexFromReceiverId(
         }
         if (byHint != null) return byHint
     }
+    val byEntry = (0 until player.mediaItemCount).firstOrNull { i ->
+        player.getMediaItemAt(i).queueEntryId() == receiverItemId
+    }
+    if (byEntry != null) return byEntry
     return (0 until player.mediaItemCount).firstOrNull { i ->
         val item = player.getMediaItemAt(i)
         !item.hasQueueEntryId() && item.mediaId.hashCode() == receiverItemId

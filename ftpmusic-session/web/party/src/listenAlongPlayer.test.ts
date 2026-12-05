@@ -141,13 +141,12 @@ describe('ListenAlongPlayer', () => {
     player.bind(store)
     expect(statuses).not.toContain('host_offline')
 
-    vi.setSystemTime(new Date('2026-06-01T00:00:03.999Z'))
-    store.applySession(listenSession(0), false)
+    // Quiet host: no further projections — grace must fire on the 1s tick.
+    el.paused = false
+    vi.advanceTimersByTime(3999)
     expect(statuses).not.toContain('host_offline')
 
-    el.paused = false
-    vi.setSystemTime(new Date('2026-06-01T00:00:04.000Z'))
-    store.applySession(listenSession(0), false)
+    vi.advanceTimersByTime(1)
     expect(statuses.at(-1)).toBe('host_offline')
     expect(el.paused).toBe(true)
   })

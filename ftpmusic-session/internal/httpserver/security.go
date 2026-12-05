@@ -17,24 +17,29 @@ const (
 // load cross-origin. Page CSP + CORP:same-origin on these responses make Nest
 // Hub Default Media Receiver stay in LOADING after a successful 206 (HITL
 // 2026-12-05: Hallway party + non-party).
+//
+// Match is prefix/segment based — never a bare substring — so a party SPA join
+// code like /party/getcoverart keeps document CORP/CSP/COOP.
 func isMediaPath(path string) bool {
 	p := strings.ToLower(path)
-	switch {
-	case strings.Contains(p, "/rest/stream"):
-		return true
-	case strings.Contains(p, "/rest/download"):
-		return true
-	case strings.Contains(p, "/rest/hls"):
-		return true
-	case strings.Contains(p, "/getcoverart"):
-		return true
-	case strings.Contains(p, "/library/stream/"):
-		return true
-	case strings.Contains(p, "/library/cover/"):
-		return true
-	default:
+	if !strings.HasPrefix(p, "/rest/") {
 		return false
 	}
+	rest := strings.TrimPrefix(p, "/rest/")
+	method, _, _ := strings.Cut(rest, "/")
+	method = strings.TrimSuffix(method, ".view")
+	switch method {
+	case "stream", "download", "getcoverart":
+		return true
+	}
+	if strings.HasPrefix(method, "hls") {
+		return true
+	}
+	// Party library media: /rest/ext/party/sessions/{id}/library/stream|cover/...
+	if strings.Contains(p, "/library/stream/") || strings.Contains(p, "/library/cover/") {
+		return true
+	}
+	return false
 }
 
 func setSecurityHeaders(w http.ResponseWriter, r *http.Request) {

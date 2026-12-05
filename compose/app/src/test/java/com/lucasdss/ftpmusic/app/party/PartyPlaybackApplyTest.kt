@@ -815,9 +815,44 @@ class PartyPlaybackApplyTest {
 
         val jump = actions.filterIsInstance<CastQueueAction.JumpTo>().single()
         assertEquals(merged[1].queueEntryId(), jump.entryId)
+        assertEquals(11_500L, jump.positionMs)
         verify { mockPlayer.play() }
+        // Position rides on JumpTo — no pre-jump deadband seek on the old item.
         verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
         verify(exactly = 0) { mockPlayer.pause() }
+    }
+
+    @Test
+    fun applyPartyTransport_castMinusOne_insertItemId_usesEntryIdHint_emitsJumpTo() {
+        // Insert-without-itemId: receiver assigns 9001; Dual entryId lives in customData.
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        val merged = m.mergedMediaItems()
+        val dualEntry = merged[0].queueEntryId()
+        assertTrue(dualEntry > 0)
+        PlayerHolder.isCasting = true
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        m.castReceiverItemId = { 9001 }
+        m.castEntryIdHint = { id -> dualEntry.takeIf { id == 9001 } }
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns false
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns false
+
+        m.applyPartyTransport(index = 1, playing = true, positionMs = 11_500L)
+
+        val jump = actions.filterIsInstance<CastQueueAction.JumpTo>().single()
+        assertEquals(merged[1].queueEntryId(), jump.entryId)
     }
 
     @Test

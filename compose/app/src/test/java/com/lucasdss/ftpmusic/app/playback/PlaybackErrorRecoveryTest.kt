@@ -373,6 +373,27 @@ class PlaybackErrorRecoveryTest {
     }
 
     @Test
+    fun `handleSkipNext cached-jump gate matches networkBlocked not server ping alone`() {
+        // Production onPlayerError passes reachable = !isBtPlaybackNetworkBlocked().
+        // Cellular LOCAL_ONLY with a reachable server must still take findNextCachedIndex.
+        val blocked = computeBtPlaybackNetworkBlocked(
+            offlineQueueEnabled = false,
+            hasOsNetwork = true,
+            serverReachable = true,
+            cellularHardLocal = true,
+        )
+        assertTrue(blocked)
+        assertFalse(!blocked) // mediaNetworkAllowed
+    }
+
+    @Test
+    fun `partyAutoAdvanceDualIndex prefers Dual map over Cast window`() {
+        assertEquals(18, partyAutoAdvanceDualIndex(dualMappedIndex = 18, playerWindowIndex = 1))
+        assertEquals(1, partyAutoAdvanceDualIndex(dualMappedIndex = null, playerWindowIndex = 1))
+        assertEquals(0, partyAutoAdvanceDualIndex(dualMappedIndex = null, playerWindowIndex = -1))
+    }
+
+    @Test
     fun `error auto-skip resumes playback after seeking to next track`() {
         // SKIP_NEXT contract: seekToNextMediaItem() positions the next source but
         // does NOT resume — the handler must set playWhenReady=true and prepare(),

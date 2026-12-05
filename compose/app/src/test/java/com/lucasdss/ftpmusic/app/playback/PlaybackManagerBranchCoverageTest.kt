@@ -306,6 +306,7 @@ class PlaybackManagerBranchCoverageTest {
         PlayerHolder.isCasting = true
         every { mockPlayer.currentMediaItem } returns
             MediaItem.Builder().setMediaId("b").setUri(url("b")).build()
+        // CastPlayer clock is often 0 after seat — sync must not use it.
         every { mockPlayer.currentPosition } returns 50L
 
         m.syncDualQueueToPlayer()
@@ -314,7 +315,7 @@ class PlaybackManagerBranchCoverageTest {
             exo.setMediaItems(
                 match { it.map { item -> item.mediaId } == listOf("a", "b") },
                 1,
-                50L,
+                10L, // Exo (or castApprox), never CastPlayer.currentPosition
             )
         }
     }
