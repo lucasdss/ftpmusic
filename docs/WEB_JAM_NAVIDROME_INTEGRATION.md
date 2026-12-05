@@ -145,6 +145,46 @@ server {
 
 Set `PUBLIC_BASE_URL=https://music.example.com`.
 
+### 3.4.1 Cast (LAN HTTP only)
+
+FTP Music Cast (Nest Hub / Default Media Receiver) is **LAN-only** and uses
+**HTTP** stream URLs — not HTTPS contentIds and not a public tunnel path.
+
+When you put a reverse proxy / edge in front of `ftpmusic-session`, keep these
+constraints or Cast will connect but stay silent:
+
+1. **Allow cleartext HTTP** for Subsonic media on the LAN:
+   `/rest/stream`, `/rest/getCoverArt`, `/rest/download` (and the same paths
+   when clients use the gateway’s LAN IPv4 as `Host`).
+2. **Do not force those paths to HTTPS** with a blanket `:80` → `:443`
+   redirect that outranks an explicit media router. Cast receivers on this
+   stack cannot play HTTPS contentIds.
+3. **Restrict Cast HTTP to the LAN** (IP allowlist). Do not expose Cast media
+   HTTP through a public CDN/tunnel the way you expose HTTPS party/Subsonic for
+   phones off-LAN.
+4. **Security headers on media bodies:** stream/cover responses must allow
+   cross-origin use (`Cross-Origin-Resource-Policy: cross-origin`). Page-level
+   `CORP: same-origin` / CSP on `/rest/stream` can leave the receiver in
+   LOADING after HTTP 206. The gateway sets this for media paths; do not
+   re-add stricter CORP on those responses at the edge.
+5. Prefer **site-local IPv4** stream URLs for Cast (the Android app rewrites
+   when a LAN A exists). Dual-stack public AAAA + “always HTTPS” edges will
+   break hostname HTTP even if Traefik is correct on LAN IPv4.
+
+Phone HTTPS Subsonic / party over TLS can stay as usual. Cast is the exception.
+
+Smoke (from a LAN host; replace `GATEWAY_LAN_IP`):
+
+```bash
+# Must NOT be 301/308
+curl -4 -sI -H "Host: $GATEWAY_LAN_IP" \
+  "http://$GATEWAY_LAN_IP/rest/stream?id=x&u=x&t=x&s=x&v=1.16.1&c=ftpmusic" | head -5
+
+# Party / SPA can still redirect HTTP → HTTPS
+curl -4 -sI -H "Host: music.example.com" \
+  "http://$GATEWAY_LAN_IP/party/" | head -3
+```
+
 ### 3.5 Local binary (no Docker)
 
 ```bash
@@ -383,6 +423,7 @@ Navidrome accounts.
 | Heartbeat 409 | No lease yet | `POST …/playback-node` first |
 | PIN join fails / no PIN field | Stale SPA or wrong code | Confirm resolve `pinRequired`; rebuild SPA; check join body `pin` |
 | Streams stall / no Range | Buffering proxy | Disable proxy buffering; long read timeout for `stream` and SSE |
+| Cast connects but silent / LOADING | HTTP Cast URL 308→HTTPS, tunnel-only media, or CORP `same-origin` on streams | See §3.4.1 — LAN HTTP media without HTTPS redirect; LAN allowlist; CORP `cross-origin` on stream/cover |
 | Party vanished after idle | TTL GC | Recreate session; raise `PARTY_IDLE_TTL` if needed |
 | Upload `501` | `MUSIC_UPLOAD_ROOT` unset | Set env + share music volume rw with session (§3.6) |
 | Upload `503 privateLibraryNotProvisioned` | Private dir / ND library missing | mkdir + ND library + user ACL (§3.6) |

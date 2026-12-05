@@ -72,13 +72,28 @@ Publishes the gateway on host port **4533**. Point FTP Music’s server URL at
 the gateway (not raw Navidrome). Step-by-step Compose, TLS, and FTP Music
 setup: [WEB_JAM_NAVIDROME_INTEGRATION.md](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md).
 
+### Cast edge (operators)
+
+FTP Music Cast is **LAN + HTTP only**. Nest Hub / Default Media Receiver
+contentIds are cleartext `http://<lan-ipv4>/rest/stream…` (and cover/download).
+Your TLS terminator must:
+
+- Serve those paths on **:80 without 308→HTTPS** for LAN clients.
+- Keep Cast HTTP **LAN-allowlisted** (not on the public tunnel/CDN path used
+  for phone HTTPS).
+- Leave gateway media headers alone (`CORP: cross-origin` on stream bodies).
+
+Full checklist and smoke curls:
+[WEB_JAM_NAVIDROME_INTEGRATION.md §3.4.1](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md).
+
 ## FTP Music integration notes
 
 1. Probe `GET {baseUrl}/rest/ext/party/health` on login/server save.
 2. When present, create/join sessions via `/rest/ext/party/*`.
 3. Register as playback-node and subscribe to SSE (`role=playbackNode`).
 4. Apply queue/transport deltas to Dual / ExoPlayer / Cast; never let guests
-   become Cast senders.
+   become Cast senders. Cast audio is host-only and expects LAN HTTP streams
+   (§ Cast edge above).
 5. During an active party, native queue edits should be blocked or forwarded
    through the party API (no Dual split-brain).
 
