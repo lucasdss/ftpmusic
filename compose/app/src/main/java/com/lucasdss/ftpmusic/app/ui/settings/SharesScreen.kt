@@ -1,7 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +54,7 @@ import com.lucasdss.ftpmusic.app.data.repository.ShareListResult
 import com.lucasdss.ftpmusic.app.data.repository.ShareRepository
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.SurfaceElevated
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
@@ -277,8 +280,14 @@ fun SharesScreen(
                             }
                         }
                     } else {
+                        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = 8.dp,
+                                end = 16.dp,
+                                bottom = 8.dp + miniBottomPad,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(state.shares, key = { it.id }) { share ->
@@ -414,6 +423,9 @@ internal fun buildShareSubtitle(context: Context, share: ManagedShare): String {
 }
 
 private fun reShareUrl(context: Context, url: String) {
+    val scheme = Uri.parse(url).scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return
+    if (url.any { it == '\n' || it == '\r' || it == '\u0000' }) return
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, url)
@@ -423,5 +435,9 @@ private fun reShareUrl(context: Context, url: String) {
         intent,
         context.getString(R.string.settings_shares_chooser_title),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(chooser)
+    try {
+        context.startActivity(chooser)
+    } catch (_: ActivityNotFoundException) {
+        // No share target installed — no-op.
+    }
 }

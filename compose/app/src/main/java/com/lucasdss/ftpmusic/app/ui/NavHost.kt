@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -123,8 +124,8 @@ data class BottomNavItem(
 
 /**
  * Mini player. Position ticks stay in this function so the shell does not
- * recompose at 5 Hz. On primary tabs the caller slides it with
- * [miniPlayerScrollSlide]; detail routes keep it in the bottom bar.
+ * recompose at 5 Hz. Shell overlays it and slides with [miniPlayerScrollSlide]
+ * whenever a track is loaded (ADR-0187).
  */
 @Composable
 private fun ShellMiniPlayer(
@@ -339,8 +340,14 @@ fun FtpmusicNavHost() {
     // Hoisted above Scaffold so bottomBar + content share scroll chrome (ADR-0114).
     val headerScroll = rememberAppHeaderScrollState()
     val miniScroll = rememberMiniPlayerScrollVisibility()
-    val primaryTabScrollConnection = remember(headerScroll, miniScroll) {
-        headerScroll.nestedScrollConnection.withMiniPlayerScrollVisibility(miniScroll)
+    // ADR-0187: mini hide on all showBottomBar routes; header enterAlways only on tabs.
+    val shellScrollConnection = remember(showHeader, headerScroll, miniScroll) {
+        val base: NestedScrollConnection = if (showHeader) {
+            headerScroll.nestedScrollConnection
+        } else {
+            object : NestedScrollConnection {}
+        }
+        base.withMiniPlayerScrollVisibility(miniScroll)
     }
     LaunchedEffect(currentRoute) {
         // Instant reset on tab/detail change — no mid-collapse flash; mini returns.
@@ -451,23 +458,9 @@ fun FtpmusicNavHost() {
     Scaffold(
         bottomBar = {
             Column(Modifier.navigationBarsPadding()) {
-                // ADR-0070: hide idle mini when no track. Primary tabs overlay the
-                // mini and slide it (miniPlayerScrollSlide) so Scaffold height stays
-                // fixed during a fling. Detail routes keep it in this bar: they do
-                // not hide the mini on scroll.
-                val trackLoaded = playbackState.isVisible && !isFullPlayer && !isLoginScreen
-                if (trackLoaded && !showHeader) {
-                    val openNowPlaying = remember(navController) {
-                        { navController.navigate("nowplaying") }
-                    }
-                    ShellMiniPlayer(
-                        playbackViewModel = playbackViewModel,
-                        playbackState = playbackState,
-                        coverArtUrl = miniCoverUrl,
-                        colors = miniPlayerColors,
-                        onOpenNowPlaying = openNowPlaying,
-                    )
-                }
+                // ADR-0070 / ADR-0187: idle mini stays out of this bar. Overlay +
+                // miniPlayerScrollSlide keeps Scaffold height fixed while flinging
+                // on every showBottomBar route (tabs and detail).
                 if (showBottomBar) {
                     // ADR-0127: density + hide-labels drive bar/item height; clear M3
                     // default insets — Column already applies navigationBarsPadding().
@@ -623,8 +616,8 @@ fun FtpmusicNavHost() {
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (showHeader) {
-                                Modifier.nestedScroll(primaryTabScrollConnection)
+                            if (showBottomBar) {
+                                Modifier.nestedScroll(shellScrollConnection)
                             } else {
                                 Modifier
                             },
@@ -843,6 +836,8 @@ fun FtpmusicNavHost() {
                                 )
                             },
                             onPlaylistClick = { navController.navigate("playlist/$it") },
+                            currentTrackId = playbackState.currentTrackId,
+                            isPlaying = playbackState.isPlaying,
                         )
                     }
                     composable("search/{query}") { backStackEntry ->
@@ -865,6 +860,8 @@ fun FtpmusicNavHost() {
                                 )
                             },
                             onPlaylistClick = { navController.navigate("playlist/$it") },
+                            currentTrackId = playbackState.currentTrackId,
+                            isPlaying = playbackState.isPlaying,
                         )
                     }
                     composable("album/{albumId}") { backStackEntry ->
@@ -1679,11 +1676,11 @@ fun FtpmusicNavHost() {
                 )
             }
 
-            // Primary-tab mini sits over the list. The clip box keeps the slide
+            // Overlay mini over the list (tabs + detail). Clip keeps the slide
             // off the nav bar. List bottom padding still clears the bar when it
-            // is showing, and the revealed band is list content when it hides.
+            // is showing; the revealed band is list content when it hides (ADR-0187).
             val trackLoaded = playbackState.isVisible && !isFullPlayer && !isLoginScreen
-            if (trackLoaded && showHeader) {
+            if (trackLoaded && showBottomBar) {
                 val openNowPlaying = remember(navController) {
                     { navController.navigate("nowplaying") }
                 }

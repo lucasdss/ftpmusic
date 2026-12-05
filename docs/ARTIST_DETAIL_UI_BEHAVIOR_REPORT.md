@@ -8,24 +8,24 @@
 ## Layout (top → bottom)
 
 ```
-Hero (adp 130) + back + like/dislike + name + album/track counts  [fixed]
+Floating DetailBackButton overlay (always on; ADR-0187)
 → collapsing chrome (nestedScroll; scrolls away above tabs):
-    optional MusicBrainz public ★ (textLabelM)
-    biography teaser (max 3 lines; never in-place expand)
+    Square hero (aspectRatio 1f; Mix parity) + like/dislike + name + counts
+    optional About (bottom-end on art) → sheet with ★ + full bio (ADR-0188)
     DetailActionRow: Play All | ⋮   (full catalog; no Shuffle)
     optional Desired CTA
     optional Similar Artists LazyRow
-→ TabRow: Albums (default 0) | Songs (1)  [pinned]
-→ AlbumsTab grid XOR Songs LazyColumn
+→ TabRow: Albums (default 0) | Songs (1)  [pinned — sole pin]
+→ AlbumsTab grid XOR Songs LazyColumn (+ LocalMiniPlayerBottomContentPadding)
 ```
 
-## Biography
+## Biography / About
 
 - Source: Last.fm / Navidrome `getArtistInfo2` (≤2000 chars). MusicBrainz = public ★ only.
-- Chrome shows a **compact teaser** (`ArtistBioUi.TEASER_MAX_LINES` = 3, ellipsis). Never
-  `Int.MAX_VALUE` expand in chrome (that collapsed the album grid).
-- “Read more” (length > 160) opens a scrollable **`ModalBottomSheet`** with full text +
-  subtle “Artist info” source line. No dedicated `artist/{id}/bio` route.
+- No inline teaser under the hero (ADR-0188). **About** on art (bottom-end) when bio
+  and/or public rating exist (`ArtistBioUi.shouldShowAbout`).
+- About opens a scrollable **`ModalBottomSheet`**: optional ★ + votes, full bio when
+  present, “Artist info” source line. No dedicated `artist/{id}/bio` route.
 - HTML stripped on Navidrome enrich (`TextHtml.sanitizeBiography`) and again at display
   for already-cached dirty rows.
 
@@ -87,12 +87,27 @@ Tab state: local `remember`; process death → Albums. No VM persistence.
 
 ## Amendment (2026-11-11) — bio teaser + collapsing chrome
 
-- Bio expand-in-chrome removed; sheet + teaser only.
-- Rating / teaser / Play All / Desired / Similar live in collapsing header region;
+- Bio expand-in-chrome removed; sheet + teaser only (teaser later removed in ADR-0188).
+- Rating / teaser / Play All / Desired / Similar lived in collapsing header region;
   TabRow stays pinned. Not Library AppHeader ride.
 - **2.1.8:** chrome `Column` measured with `wrapContentHeight(unbounded=true)` inside the
   clipped visible-height `Box` (NavHost / ADR-0107) so `onSizeChanged` never feeds
   constrained height into `updateHeaderHeight`.
+
+## Amendment (2026-12-05, ADR-0187) — hero joins collapse
+
+- Hero moves **into** the collapsing chrome so small screens reclaim the banner;
+  only Albums/Songs `TabRow` stays pinned.
+- On-art back removed; always-on floating `DetailBackButton` overlay.
+- Like/dislike remain on the hero and scroll away with it.
+- EnterAlways still reveals hero + Play All on scroll-up.
+- Songs / Albums lists reserve `LocalMiniPlayerBottomContentPadding`.
+
+## Amendment (2026-12-05, ADR-0188) — square hero + About
+
+- Hero is square full-bleed (`aspectRatio(1f)`) with Mix bottom-only scrim.
+- Inline rating + bio teaser removed; **About** on art opens sheet with ★ + bio.
+- About hidden when neither biography nor public rating is present.
 
 ## Amendment (2026-11-03, ADR-0152)
 

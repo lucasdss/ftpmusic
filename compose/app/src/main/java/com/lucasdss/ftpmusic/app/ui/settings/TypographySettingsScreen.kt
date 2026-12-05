@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.CaptionFontPreset
+import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.PrimaryWeightBias
 import com.lucasdss.ftpmusic.app.ui.TypographyPrefs
 import com.lucasdss.ftpmusic.app.ui.UiDensityPreset
@@ -107,7 +108,7 @@ fun TypographySettingsScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(bottom = 20.dp + LocalMiniPlayerBottomContentPadding.current),
         ) {
             SectionLabel("DISPLAY SIZE")
             SectionCard(Modifier.testTag("settings_typography_section")) {

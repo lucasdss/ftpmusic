@@ -10,17 +10,22 @@ also drifts (Playlist tighter than Mix/Album).
 
 ## Contract
 
-### Detail heroes (Playlist, Album)
+### Detail heroes (Playlist, Album, Artist)
 
 1. Hero is full-bleed square: `fillMaxWidth` + `aspectRatio(1f)`.
 2. Title (and count / secondary meta) sit on the art over a bottom scrim.
-3. Back sits on the art via `DetailBackButton` — no second status-bar inset.
-4. Play / Shuffle / overflow pin via `stickyHeader` with cover-scheme gradient.
+3. Back: Mix/Album/Playlist use on-art `DetailBackButton`. Artist uses floating
+   overlay back (hero collapses away; ADR-0187 / ADR-0188) — no second status-bar inset.
+4. Mix/Album/Playlist: Play / Shuffle / overflow pin via `stickyHeader` with
+   cover-scheme gradient. Artist: Play All stays in collapsing chrome; TabRow is
+   the sole pin (no Shuffle; ADR-0141).
 5. Playlist Add / Sort / Edit / search stay **below** sticky actions (scroll).
 6. Album star / public rating / Desired stay **below** sticky actions (scroll).
-7. Lazy header counts feed now-playing auto-center (parity with
+7. Artist About (bio / MusicBrainz rating) lives on-art bottom-end → sheet; never
+   inline teaser under the hero (ADR-0188).
+8. Lazy header counts feed now-playing auto-center (parity with
    `mixDetailLazyHeaderCount`); every lazy item has `key` + `contentType`.
-8. Detail cover decode is large (screen width / ~480); list cards stay modest.
+9. Detail cover decode is large (screen width / ~480); list cards stay modest.
 
 ### Track chrome
 
@@ -35,14 +40,14 @@ also drifts (Playlist tighter than Mix/Album).
 
 ## Out of scope
 
-- Artist detail hero square upgrade.
 - New Library Songs tab.
 - Search Songs / Favorites listing redesign.
 - Shared mega-DetailScaffold unless duplication exceeds ~80 lines after land.
+- Pinning Artist Play All with TabRow.
 
 ## Edges
 
 - Empty playlist: hero + sticky overflow still available; empty CTA below.
 - Loading / hard error: back still reachable.
 - Playlist reorder / edit mode unchanged under the new header stack.
-- Mini player: detail routes keep scaffold bottom bar; Library listing overlays.
+- Mini player: overlay on all `showBottomBar` routes (tabs + detail + settings); Scaffold `bottomBar` is nav-only (ADR-0187).

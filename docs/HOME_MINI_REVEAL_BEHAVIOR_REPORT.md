@@ -1,17 +1,17 @@
 # Home Mini Reveal — Behavior Report
 
 Date: 2026-10-15  
-Status: Delivered (amended: Home header riding)  
-Related: ADR-0143, ADR-0114, ADR-0070  
-Shell: `MiniPlayerScrollVisibility`, NavHost Scaffold `bottomBar`
+Status: Delivered (amended: Home header riding; ADR-0187 shell-wide overlay)  
+Related: ADR-0143, ADR-0114, ADR-0070, ADR-0187  
+Shell: `MiniPlayerScrollVisibility`, overlay mini (Scaffold `bottomBar` = nav only)
 
 ## Verdict (Caveman)
 
 Scroll Home → AppHeader hide (enterAlways) + mini hide.  
 Opaque `Background` rides with list (ADR-0114) → Settings/Cast stay readable
 on reveal; list not paint-through chrome.  
-Reach list end → idle 200ms → mini reveal → viewport shrink ~64dp.  
-LazyList keep `firstVisibleItem` → last ~miniHeight below fold without pad.  
+Detail / settings Lazy also hide mini (ADR-0187): one overlay, not bottomBar slot.  
+Reach list end → idle 200ms → mini reveal → last rows need Local mini pad.  
 Fix: `contentPadding.bottom = miniHeight` while track loaded (ADR-0143).  
 Pad stay during hide → absorb reveal delta. No `scrollBy` (nested-scroll loop).
 
@@ -32,6 +32,8 @@ Pad stay during hide → absorb reveal delta. No `scrollBy` (nested-scroll loop)
   (mini-slot gates minus `miniScroll.visible`).
 - Home LazyColumn: `PaddingValues(top = spacingS(), bottom = miniBottomPad)`.
 - Search LazyColumn: `PaddingValues(top = headerPad, bottom = miniBottomPad)`.
+- Mix / Album / Playlist / Artist / Genre / Downloads / Shares / CustomDailyMixes
+  Lazy lists also consume the Local bottom pad (ADR-0187).
 - No track → bottom pad `0`. Non-positive mini height → `0`.
 
 ### Explicit non-goals

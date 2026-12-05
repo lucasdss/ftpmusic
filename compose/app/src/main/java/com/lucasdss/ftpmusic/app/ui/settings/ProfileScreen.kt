@@ -64,7 +64,7 @@ fun ProfileScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp),
+                .padding(bottom = 32.dp + LocalMiniPlayerBottomContentPadding.current),
         ) {
             PeriodChips(
                 selected = state.period,

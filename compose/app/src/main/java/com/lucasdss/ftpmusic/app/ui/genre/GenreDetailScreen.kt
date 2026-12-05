@@ -131,11 +131,15 @@ fun GenreDetailScreen(
                                 if (nearEnd && hasMore) viewModel.loadMore()
                             }
                         }
+                        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.padding(horizontal = spacingM()),
-                            contentPadding = PaddingValues(vertical = spacingS()),
+                            contentPadding = PaddingValues(
+                                top = spacingS(),
+                                bottom = spacingS() + miniBottomPad,
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -190,7 +194,7 @@ fun GenreDetailScreen(
                                 }
                             }
                             if (state.isLoadingMore) {
-                                item {
+                                item(key = "genre_load_more", contentType = "loading") {
                                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(
                                             color = BrandTeal,
@@ -220,7 +224,11 @@ fun GenreDetailScreen(
                                 if (nearEnd && hasMore) viewModel.loadMore()
                             }
                         }
-                        LazyColumn(state = listState) {
+                        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(bottom = miniBottomPad),
+                        ) {
                             items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
                                 Row(
                                     Modifier.fillMaxWidth().clickable {
@@ -252,7 +260,7 @@ fun GenreDetailScreen(
                                 }
                             }
                             if (state.isLoadingMore) {
-                                item {
+                                item(key = "genre_load_more", contentType = "loading") {
                                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(
                                             color = BrandTeal,

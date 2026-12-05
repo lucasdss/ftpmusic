@@ -1,7 +1,7 @@
 # LIST_CHROME — Behavior Report (caveman)
 
-**ADR:** 0104  
-**Defaults:** reactions ON · duration ON  
+**ADR:** 0104 (amended ADR-0116 album `#`, ADR-0189 mixed covers)  
+**Defaults:** reactions ON · duration ON · album track numbers ON  
 **NP / mini:** thumbs always (ignore prefs)
 
 ## Prefs
@@ -10,16 +10,25 @@
 |---|---|---|---|
 | `showListReactions` | `list_show_reactions` | true | Like and dislike on track lists |
 | `showListDuration` | `list_show_duration` | true | Duration on track lists |
-| `showAlbumTrackNumbers` | `list_show_album_track_numbers` | true | Track numbers on albums (ADR-0116) |
-| `showListSequence` | `list_show_sequence` | true | Numbers on playlists and mixes (ADR-0116) |
+| `showAlbumTrackNumbers` | `list_show_album_track_numbers` | true | Track numbers on albums |
+| `showListSequence` | `list_show_sequence` | true | *(unused chrome after ADR-0189; no Appearance toggle)* |
 | `autoCenterNowPlaying` | `list_auto_center_now_playing` | true | Scroll lists to now playing (ADR-0126) |
 
 SoT: `SettingsViewModel` → `FtpmusicTheme` → `LocalListChromePrefs`.
 
+## Leading chrome (ADR-0189)
+
+| Surface | Leading |
+|---|---|
+| Album | Metadata `trackNumber` (or EQ when active) |
+| Playlist / Daily Mix / Artist Songs / Favorites / Search | `SongListLeadingCover` (~48dp); EQ when active |
+| Downloads | Cover thumb (already) |
+| Playlist edit | Checkbox replaces cover |
+
 ## SongListRow layout
 
 ```
-title (weight) | duration?     ← title line
+[leading] title (weight) | duration?     ← title line
 subtitle?
 meta: cache? · like? · dislike?
 trailing ⋮ / custom

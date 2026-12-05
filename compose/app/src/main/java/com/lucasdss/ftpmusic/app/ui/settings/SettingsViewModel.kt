@@ -571,6 +571,7 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
+    /** Legacy pref write; no longer drives leading chrome (ADR-0189). */
     fun setShowListSequence(enabled: Boolean) {
         storage.put(SecureStorage.KEY_LIST_SHOW_SEQUENCE, enabled.toString())
         _state.value = _state.value.copy(

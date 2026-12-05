@@ -56,6 +56,7 @@ import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
 import com.lucasdss.ftpmusic.app.ui.Dimmed
+import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.Muted
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.StatusOk
@@ -361,6 +362,8 @@ fun SystemStatusRow(
 
 @Composable
 fun SettingsPageScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    // Overlay mini (ADR-0187): pad content for trackLoaded, not mini visibility.
+    val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
     Column(
         Modifier
             .fillMaxSize()
@@ -379,7 +382,7 @@ fun SettingsPageScaffold(title: String, onBack: () -> Unit, content: @Composable
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(bottom = 20.dp + miniBottomPad),
             content = content,
         )
     }

@@ -1,11 +1,5 @@
 package com.lucasdss.ftpmusic.app.ui.artist
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,12 +51,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -73,6 +71,7 @@ import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsMode
 import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsSort
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
+import com.lucasdss.ftpmusic.app.util.TextHtml
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
@@ -92,6 +91,7 @@ import com.lucasdss.ftpmusic.app.ui.components.SegmentedChip
 import com.lucasdss.ftpmusic.app.ui.components.SegmentedChipRow
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
+import com.lucasdss.ftpmusic.app.ui.components.SongListLeadingCover
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
@@ -179,107 +179,12 @@ fun ArtistDetailScreen(
         imageUrl = artistArtUrl,
     )
     ArtBackdrop(scheme = coverScheme) {
-        Column(Modifier.fillMaxSize()) {
-            // ═══ Hero section — artist art with gradient overlay (Album pattern) ═══
-            // Half the Album hero height (260/2 = 130dp) — compact header so more
-            // track/album rows are visible below.
-            Box(Modifier.fillMaxWidth().height(adp(130f))) {
-                if (artistArtUrl != null) {
-                    AsyncImage(
-                        model = artistArtUrl,
-                        contentDescription = state.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Person,
-                            null,
-                            tint = Color(0xFF444444),
-                            modifier = Modifier.size(iconLarge()),
-                        )
-                    }
-                }
-                // Gradient overlay — scrim keeps title readable on light covers
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            listOf(
-                                coverScheme.bgTop.copy(alpha = 0.3f),
-                                Background.copy(alpha = 0.98f),
-                            ),
-                        ),
-                    ),
-                )
-                DetailBackButton(onBack = onBack)
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(spacingL()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FavoriteThumbButton(
-                        icon = Icons.Filled.ThumbUp,
-                        active = state.artistId in state.likedArtistIds,
-                        contentDescription = if (state.artistId in state.likedArtistIds) {
-                            "Unlike artist"
-                        } else {
-                            "Like artist"
-                        },
-                        onClick = { viewModel.toggleArtistLike(state.artistId) },
-                    )
-                    FavoriteThumbButton(
-                        icon = Icons.Filled.ThumbDown,
-                        active = state.artistId in state.dislikedArtistIds,
-                        activeTint = Color(0xFFE84040),
-                        contentDescription = if (state.artistId in state.dislikedArtistIds) {
-                            "Remove dislike"
-                        } else {
-                            "Dislike artist"
-                        },
-                        onClick = { viewModel.toggleArtistDislike(state.artistId) },
-                    )
-                }
-                // Artist name at bottom
-                Column(
-                    Modifier.align(Alignment.BottomStart).padding(horizontal = spacingXL(), vertical = spacingL()),
-                ) {
-                    Text(
-                        state.name.ifEmpty {
-                            "Artist"
-                        },
-                        color = Color.White,
-                        fontSize = textDisplay(),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        Modifier.padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${state.albums.size} albums",
-                            color = coverScheme.onBgSecondary,
-                            fontSize = textLabelM(),
-                        )
-                        if (state.albums.isNotEmpty() && state.tracks.isNotEmpty()) {
-                            Text(" · ", color = coverScheme.onBgSecondary.copy(alpha = 0.5f), fontSize = textLabelM())
-                        }
-                        if (state.tracks.isNotEmpty()) {
-                            Text(
-                                "${state.tracks.size} tracks",
-                                color = coverScheme.onBgSecondary,
-                                fontSize = textLabelM(),
-                            )
-                        }
-                    }
-                }
-            }
-            // Content below hero — collapsing chrome above pinned TabRow so
-            // Albums/Songs reclaim height (bio never expands in chrome).
+        // ADR-0187: hero joins collapsing chrome; only TabRow stays pinned. Floating
+        // back stays hittable after art scrolls away (uno-reverse: always-on overlay).
+        Box(Modifier.fillMaxSize()) {
             Column(
                 Modifier
-                    .weight(1f)
+                    .fillMaxSize()
                     .nestedScroll(chromeScroll.nestedScrollConnection),
             ) {
                 // NavHost / ADR-0107 pattern: measure chrome unbounded so
@@ -309,36 +214,134 @@ fun ArtistDetailScreen(
                                 if (chromeMeasured) translationY = -chromeScroll.offsetPx
                             },
                     ) {
-                        // Public rating (MusicBrainz) — ABOVE Play (parity with Album)
-                        state.publicRating?.let { rating ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "★ %.1f".format(rating),
-                                    color = Color(0xFFFFC107),
-                                    fontSize = textLabelM(),
-                                    fontWeight = FontWeight.SemiBold,
+                        // Hero — square Mix parity; scrolls away with chrome (ADR-0188).
+                        val showAbout = ArtistBioUi.shouldShowAbout(
+                            state.biography,
+                            state.publicRating,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .semantics { testTag = "artist_detail_cover_art" },
+                        ) {
+                            if (artistArtUrl != null) {
+                                AsyncImage(
+                                    model = artistArtUrl,
+                                    contentDescription = state.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
                                 )
-                                state.publicRatingVotes?.let { votes ->
-                                    Spacer(Modifier.width(6.dp))
-                                    FittingText(
-                                        text = "($votes votes · MusicBrainz)",
-                                        color = Color(0xFF666666),
-                                        fontSize = textLabelM(),
-                                        minFontSize = textMicro(),
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        fillMaxWidth = false,
+                            } else {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color(0xFF1E1E1E)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Person,
+                                        null,
+                                        tint = Color(0xFF444444),
+                                        modifier = Modifier.size(iconLarge()),
                                     )
                                 }
                             }
-                        }
-                        state.biography?.takeIf { it.isNotBlank() }?.let { bio ->
-                            ArtistBioTeaser(
-                                bio = bio,
-                                onReadMore = { showBioSheet = true },
+                            // Bottom band only — square stays visible; title readable (Mix parity).
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Transparent,
+                                            0.62f to Color.Transparent,
+                                            1.0f to Background.copy(alpha = 0.94f),
+                                        ),
+                                    ),
+                                ),
                             )
+                            Row(
+                                Modifier.align(Alignment.TopEnd).padding(spacingL()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FavoriteThumbButton(
+                                    icon = Icons.Filled.ThumbUp,
+                                    active = state.artistId in state.likedArtistIds,
+                                    contentDescription = if (state.artistId in state.likedArtistIds) {
+                                        "Unlike artist"
+                                    } else {
+                                        "Like artist"
+                                    },
+                                    onClick = { viewModel.toggleArtistLike(state.artistId) },
+                                )
+                                FavoriteThumbButton(
+                                    icon = Icons.Filled.ThumbDown,
+                                    active = state.artistId in state.dislikedArtistIds,
+                                    activeTint = Color(0xFFE84040),
+                                    contentDescription = if (state.artistId in state.dislikedArtistIds) {
+                                        "Remove dislike"
+                                    } else {
+                                        "Dislike artist"
+                                    },
+                                    onClick = { viewModel.toggleArtistDislike(state.artistId) },
+                                )
+                            }
+                            Column(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = spacingXL(),
+                                        end = if (showAbout) adp(88f) else spacingXL(),
+                                        top = spacingL(),
+                                        bottom = spacingL(),
+                                    ),
+                            ) {
+                                Text(
+                                    state.name.ifEmpty { "Artist" },
+                                    color = Color.White,
+                                    fontSize = textDisplay(),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    Modifier.padding(top = spacingXS()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "${state.albums.size} albums",
+                                        color = coverScheme.onBgSecondary,
+                                        fontSize = textLabelM(),
+                                    )
+                                    if (state.albums.isNotEmpty() && state.tracks.isNotEmpty()) {
+                                        Text(
+                                            " · ",
+                                            color = coverScheme.onBgSecondary.copy(alpha = 0.5f),
+                                            fontSize = textLabelM(),
+                                        )
+                                    }
+                                    if (state.tracks.isNotEmpty()) {
+                                        Text(
+                                            "${state.tracks.size} tracks",
+                                            color = coverScheme.onBgSecondary,
+                                            fontSize = textLabelM(),
+                                        )
+                                    }
+                                }
+                            }
+                            if (showAbout) {
+                                Text(
+                                    text = stringResource(R.string.artist_about),
+                                    color = BrandTeal,
+                                    fontSize = textLabelM(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = spacingXL(), bottom = spacingL())
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("artist_about")
+                                        .semantics { role = Role.Button }
+                                        .clickable { showBioSheet = true },
+                                )
+                            }
                         }
                         // Play All only — order from Settings (ADR-0141); no artist Shuffle chrome
                         DetailActionRow(
@@ -469,14 +472,23 @@ fun ArtistDetailScreen(
                 }
             }
 
-            val sheetBio = state.biography?.takeIf { it.isNotBlank() }
-            if (showBioSheet && sheetBio != null) {
-                ArtistBioSheet(
+            DetailBackButton(
+                onBack = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(1f),
+            )
+
+            val aboutEligible = ArtistBioUi.shouldShowAbout(state.biography, state.publicRating)
+            if (showBioSheet && aboutEligible) {
+                ArtistAboutSheet(
                     artistName = state.name.ifEmpty { "Artist" },
-                    bio = sheetBio,
+                    biography = state.biography?.takeIf { it.isNotBlank() },
+                    publicRating = state.publicRating,
+                    publicRatingVotes = state.publicRatingVotes,
                     onDismiss = { showBioSheet = false },
                 )
-            } else if (showBioSheet && sheetBio == null) {
+            } else if (showBioSheet) {
                 LaunchedEffect(Unit) { showBioSheet = false }
             }
 
@@ -665,10 +677,14 @@ private fun TracksTab(
             sort = state.songsSort,
             onClick = { showSortSheet = true },
         )
+        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = spacingXL()),
-            contentPadding = PaddingValues(vertical = spacingS()),
+            contentPadding = PaddingValues(
+                top = spacingS(),
+                bottom = spacingS() + miniBottomPad,
+            ),
         ) {
             itemsIndexed(
                 state.tracks,
@@ -678,7 +694,6 @@ private fun TracksTab(
                 val isActive = currentTrackId != null && track.id == currentTrackId && isPlaying
                 TrackRow(
                     track = track,
-                    index = index,
                     isActive = isActive,
                     onClick = { viewModel.playTrack(index) },
                     onLongClick = { onTrackMenu(index) },
@@ -727,7 +742,7 @@ private fun TracksTab(
                     }
                 }
             } else if (state.tracks.isEmpty() && !state.isLoadingSongs) {
-                item {
+                item(key = "songs_empty", contentType = "empty") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
                         Text("No tracks found", color = Color(0xFF666666), fontSize = textBodyM())
                     }
@@ -777,47 +792,15 @@ private fun ArtistSongsSortBar(sort: ArtistSongsSort, onClick: () -> Unit) {
     }
 }
 
-@Composable
-internal fun ArtistBioTeaser(bio: String, onReadMore: () -> Unit) {
-    val showReadMore = ArtistBioUi.shouldShowReadMore(bio)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = spacingL(), vertical = spacingS())
-            .then(
-                if (showReadMore) {
-                    Modifier.clickable(onClick = onReadMore)
-                } else {
-                    Modifier
-                },
-            )
-            .testTag("artist_biography"),
-    ) {
-        Text(
-            bio,
-            color = Color(0xFFBBBBBB),
-            fontSize = textLabelM(),
-            maxLines = ArtistBioUi.TEASER_MAX_LINES,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("artist_biography_teaser"),
-        )
-        if (showReadMore) {
-            Text(
-                stringResource(R.string.artist_bio_read_more),
-                color = BrandTeal,
-                fontSize = textLabelM(),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .testTag("artist_biography_read_more"),
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ArtistBioSheet(artistName: String, bio: String, onDismiss: () -> Unit) {
+internal fun ArtistAboutSheet(
+    artistName: String,
+    biography: String?,
+    publicRating: Double?,
+    publicRatingVotes: Int?,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Surface,
@@ -843,14 +826,41 @@ internal fun ArtistBioSheet(artistName: String, bio: String, onDismiss: () -> Un
                     .padding(horizontal = spacingL(), vertical = spacingM())
                     .testTag("artist_biography_sheet_title"),
             )
-            Text(
-                bio,
-                color = Color(0xFFCCCCCC),
-                fontSize = textBodyM(),
-                modifier = Modifier
-                    .padding(horizontal = spacingL())
-                    .testTag("artist_biography_sheet_body"),
-            )
+            publicRating?.let { rating ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacingL())
+                        .padding(bottom = spacingS())
+                        .testTag("artist_about_sheet_rating"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "★ %.1f".format(rating),
+                        color = Color(0xFFFFC107),
+                        fontSize = textLabelM(),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    publicRatingVotes?.let { votes ->
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.artist_about_rating_votes, votes),
+                            color = Color(0xFF666666),
+                            fontSize = textLabelM(),
+                        )
+                    }
+                }
+            }
+            TextHtml.sanitizeBiography(biography)?.let { bio ->
+                Text(
+                    bio,
+                    color = Color(0xFFCCCCCC),
+                    fontSize = textBodyM(),
+                    modifier = Modifier
+                        .padding(horizontal = spacingL())
+                        .testTag("artist_biography_sheet_body"),
+                )
+            }
             Text(
                 stringResource(R.string.artist_bio_source),
                 color = Color(0xFF666666),
@@ -988,7 +998,6 @@ private fun artistSongsDirectionLabel(mode: ArtistSongsMode, ascending: Boolean)
 @Composable
 private fun TrackRow(
     track: Track,
-    index: Int,
     isActive: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -998,7 +1007,7 @@ private fun TrackRow(
     onToggleDislike: () -> Unit,
     downloadStatus: String = "none",
 ) {
-    val showSequence = LocalListChromePrefs.current.showListSequence
+    val coverUrl = rememberCoverArtUrl(track.coverArt, 48)
     SongListRow(
         title = track.title,
         subtitle = track.artist,
@@ -1014,71 +1023,14 @@ private fun TrackRow(
         onLongClick = onLongClick,
         // Horizontal pad comes from the songs LazyColumn (spacingXL); vertical matches Mix/Album.
         modifier = Modifier.padding(vertical = spacingM()),
-        leadingContent = when {
-            isActive -> {
-                {
-                    Box(
-                        Modifier.widthIn(min = 16.dp, max = 28.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { AnimatedEqBarsArtist() }
-                }
-            }
-
-            showSequence -> {
-                {
-                    Box(
-                        Modifier.widthIn(min = 16.dp, max = 28.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "${index + 1}",
-                            color = Color(0xFF666666),
-                            fontSize = textLabelM(),
-                        )
-                    }
-                }
-            }
-
-            else -> null
+        leadingContent = {
+            SongListLeadingCover(
+                coverUrl = coverUrl,
+                isActive = isActive,
+                contentDescription = track.title,
+            )
         },
     )
-}
-
-@Composable
-private fun AnimatedEqBarsArtist() {
-    val transition = rememberInfiniteTransition(label = "eq")
-    val bars = listOf(
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            "b1",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(400, easing = FastOutSlowInEasing, delayMillis = 100), RepeatMode.Reverse),
-            "b2",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(550, easing = FastOutSlowInEasing, delayMillis = 200), RepeatMode.Reverse),
-            "b3",
-        ),
-    )
-    Row(
-        Modifier.width(12.dp).height(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        bars.forEach { anim ->
-            Box(
-                Modifier.weight(1f).fillMaxHeight(fraction = 0.35f + anim.value * 0.65f)
-                    .clip(RoundedCornerShape(1.dp)).background(BrandTeal),
-            )
-        }
-    }
 }
 
 // ─── Artist Action Sheet ───
@@ -1294,11 +1246,15 @@ private fun AlbumsTab(state: ArtistDetailState, viewModel: ArtistDetailViewModel
     val gridState = rememberLazyGridState(
         cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.2f),
     )
+    val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize().padding(horizontal = spacingM()),
-        contentPadding = PaddingValues(vertical = spacingS()),
+        contentPadding = PaddingValues(
+            top = spacingS(),
+            bottom = spacingS() + miniBottomPad,
+        ),
         horizontalArrangement = Arrangement.spacedBy(gridGapH()),
         verticalArrangement = Arrangement.spacedBy(gridGapV()),
     ) {

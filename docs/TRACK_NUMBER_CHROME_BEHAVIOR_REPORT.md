@@ -1,22 +1,23 @@
-# Track number chrome — behavior report
+# Track number / leading chrome — behavior report
 
-Date: 2026-10-11  
-Related: ADR-0104 (list chrome), ADR-0116 (surface rules)
+Date: 2026-10-11 (amended 2026-12-05, ADR-0189)  
+Related: ADR-0104 (list chrome), ADR-0116 (album numbers), ADR-0189 (mixed cover leading)
 
 ## Rules
 
-| Surface | Toggle | Value when shown | Order |
-|---|---|---|---|
-| Album | `showAlbumTrackNumbers` (default ON) | Metadata `trackNumber` tag | Disc then track ASC; nulls last |
-| Playlist | `showListSequence` (default ON) | Sequence `index + 1` | Playlist position |
-| Daily Mix | `showListSequence` | Sequence `index + 1` | Mix `position` |
-| Artist songs | `showListSequence` | Sequence `index + 1` | Title ASC (DAO already) |
+| Surface | Leading | Toggle / notes |
+|---|---|---|
+| Album | Metadata `trackNumber` tag | `showAlbumTrackNumbers` (default ON); order disc then track ASC |
+| Playlist / Daily Mix / Artist Songs | Cover thumb (`SongListLeadingCover`) | No sequence; ADR-0189 |
+| Favorites / Search | Cover thumb | Same helper; EQ when `currentTrackId` matches **and** playing |
+| Playing row | EQ in leading slot | Replaces cover or album `#` (gated on `isPlaying`) |
+| Playlist edit mode | Checkbox | Temporarily replaces cover |
 
 ## Leading slot
 
-- Toggle ON + idle: number in narrow `widthIn(16..28.dp)` cell.
-- Playing: EQ replaces number in same slot.
-- Toggle OFF: no leading slot (`leadingContent = null`); EQ only when active.
+- Mixed lists: ~48dp clipped cover (`iconLarge` / Favorites parity); MusicNote fallback.
+- Album: narrow `widthIn(16..28.dp)` cell for `#` or EQ.
+- `showListSequence` no longer drives chrome (Appearance toggle removed; storage key kept for backup).
 
 ## Sync tags
 
@@ -32,4 +33,4 @@ Library sync persists Subsonic `track` → `track_number` and `discNumber` → `
 Appearance → list chrome:
 
 1. Track numbers on albums  
-2. Numbers on playlists and mixes (also artist songs)
+2. ~~Numbers on playlists and mixes~~ (removed; ADR-0189)

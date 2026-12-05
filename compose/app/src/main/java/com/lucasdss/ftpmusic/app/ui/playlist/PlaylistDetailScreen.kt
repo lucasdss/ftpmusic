@@ -72,7 +72,9 @@ import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
+import com.lucasdss.ftpmusic.app.ui.components.SongListLeadingCover
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
+import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
 import com.lucasdss.ftpmusic.app.ui.components.indexOfTrackId
@@ -227,7 +229,11 @@ fun PlaylistDetailScreen(
                 }
             } else {
                 // Sync conflicts: AppHeader IssueStatusIcon + sheet (ADR-0120).
-                LazyColumn(state = listState) {
+                val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = miniBottomPad),
+                ) {
                     // Full-bleed square. Title on art; Play/Shuffle/⋮ stick below.
                     item(key = "playlist_detail_cover", contentType = "playlist_cover") {
                         val pl = state.playlist
@@ -556,31 +562,16 @@ fun PlaylistDetailScreen(
                                         )
                                     }
                                 }
-                                isActive -> {
+                                else -> {
                                     {
-                                        Box(
-                                            Modifier.widthIn(min = 16.dp, max = 28.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) { AnimatedEqBars() }
+                                        val coverUrl = rememberCoverArtUrl(track.coverArt, 48)
+                                        SongListLeadingCover(
+                                            coverUrl = coverUrl,
+                                            isActive = isActive,
+                                            contentDescription = track.title,
+                                        )
                                     }
                                 }
-
-                                    LocalListChromePrefs.current.showListSequence -> {
-                                        {
-                                            Box(
-                                                Modifier.widthIn(min = 16.dp, max = 28.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    "${index + 1}",
-                                                    color = Color(0xFF666666),
-                                                    fontSize = textLabelM(),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                else -> null
                             },
                             trailingContent = if (canReorder) {
                                 {
@@ -1187,41 +1178,4 @@ private fun PlaylistSheetAction(label: String, subtitle: String, icon: ImageVect
         }
     }
     HorizontalDivider(color = Color.White.copy(alpha = 0.04f), modifier = Modifier.padding(horizontal = spacingL()))
-}
-
-@Composable
-private fun AnimatedEqBars() {
-    val transition = rememberInfiniteTransition(label = "eq")
-    val bars = listOf(
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            "b1",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(400, easing = FastOutSlowInEasing, delayMillis = 100), RepeatMode.Reverse),
-            "b2",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(550, easing = FastOutSlowInEasing, delayMillis = 200), RepeatMode.Reverse),
-            "b3",
-        ),
-    )
-    Row(
-        Modifier.width(12.dp).height(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        bars.forEach { anim ->
-            Box(
-                Modifier.weight(1f).fillMaxHeight(fraction = 0.35f + anim.value * 0.65f)
-                    .clip(RoundedCornerShape(1.dp)).background(BrandTeal),
-            )
-        }
-    }
 }

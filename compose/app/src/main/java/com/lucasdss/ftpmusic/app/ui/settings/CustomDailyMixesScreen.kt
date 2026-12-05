@@ -71,6 +71,7 @@ import com.lucasdss.ftpmusic.app.data.repository.MixFilters
 import com.lucasdss.ftpmusic.app.ui.BrandBg
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -196,9 +197,15 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
             return
         }
 
+        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 16.dp,
+                bottom = 8.dp + miniBottomPad,
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(state.mixes, key = { _, mix -> mix.id }) { index, mix ->
@@ -355,7 +362,11 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
         }
 
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = LocalMiniPlayerBottomContentPadding.current),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (editor.pendingDelete) {

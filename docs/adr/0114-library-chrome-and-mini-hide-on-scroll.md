@@ -1,8 +1,8 @@
 # ADR 0114 — Library Chrome Translate + Mini Hide-on-Scroll
 
 Date: 2026-10-10  
-Status: Accepted (amended 2026-10-15)  
-Related: ADR-0097, ADR-0107, ADR-0070, ADR-0143  
+Status: Accepted (amended 2026-10-15; shell-wide mini hide scope → ADR-0187)  
+Related: ADR-0097, ADR-0107, ADR-0070, ADR-0143, ADR-0187  
 Behavior: `docs/LIBRARY_SCROLL_CHROME_BEHAVIOR_REPORT.md`, `docs/HOME_MINI_REVEAL_BEHAVIOR_REPORT.md`
 
 ## Context

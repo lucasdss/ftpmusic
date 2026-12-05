@@ -27,7 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Discrete mini-player hide while primary-tab lists scroll (ADR-0114).
+ * Discrete mini-player hide while shell lists scroll (ADR-0114 / ADR-0187).
  *
  * Vertical nested-scroll activity hides immediately; [idleDelayMs] after the
  * last activity reveals again. Horizontal deltas ignored (Search chips).

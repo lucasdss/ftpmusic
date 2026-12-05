@@ -62,6 +62,7 @@ import com.lucasdss.ftpmusic.app.ui.components.OverwriteModal
 import com.lucasdss.ftpmusic.app.ui.components.ScrollToNowPlayingEffect
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackAction
 import com.lucasdss.ftpmusic.app.ui.components.ShareTrackSheet
+import com.lucasdss.ftpmusic.app.ui.components.SongListLeadingEqBars
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.indexOfTrackId
@@ -190,7 +191,11 @@ fun AlbumDetailScreen(
         imageUrl = artUrl,
     )
     ArtBackdrop(scheme = coverScheme) {
-        LazyColumn(state = listState) {
+        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = miniBottomPad),
+        ) {
             // ═══ Hero — full-bleed square (Mix parity) ═══
             item(key = "album_detail_cover", contentType = "album_cover") {
                 Box(
@@ -462,7 +467,7 @@ fun AlbumDetailScreen(
                                 Box(
                                     Modifier.widthIn(min = 16.dp, max = 28.dp),
                                     contentAlignment = Alignment.Center,
-                                ) { AnimatedEqBars() }
+                                ) { SongListLeadingEqBars() }
                             }
                         }
 
@@ -657,44 +662,6 @@ fun AlbumDetailScreen(
             onKeepQueue = { viewModel.resolveOverwrite(false) },
             onClearAndPlay = { viewModel.resolveOverwrite(true) },
         )
-    }
-}
-
-// ─── Animated EQ bars for active track ───
-@Composable
-private fun AnimatedEqBars() {
-    val transition = rememberInfiniteTransition(label = "eq")
-    val bars = listOf(
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            "b1",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(400, easing = FastOutSlowInEasing, delayMillis = 100), RepeatMode.Reverse),
-            "b2",
-        ),
-        transition.animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(550, easing = FastOutSlowInEasing, delayMillis = 200), RepeatMode.Reverse),
-            "b3",
-        ),
-    )
-    Row(
-        Modifier.width(12.dp).height(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        bars.forEach { anim ->
-            Box(
-                Modifier.weight(1f).fillMaxHeight(fraction = 0.35f + anim.value * 0.65f)
-                    .clip(RoundedCornerShape(1.dp)).background(BrandTeal),
-            )
-        }
     }
 }
 

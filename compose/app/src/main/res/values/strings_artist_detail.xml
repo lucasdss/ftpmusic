@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Artist detail biography teaser + sheet -->
-    <string name="artist_bio_read_more">Read more</string>
+    <!-- Artist detail About on art + sheet (ADR-0188) -->
+    <string name="artist_about">About</string>
     <string name="artist_bio_sheet_title">About %1$s</string>
     <string name="artist_bio_source">Artist info</string>
     <string name="artist_bio_source_lastfm">Last.fm</string>
+    <string name="artist_about_rating_votes">(%1$d votes · MusicBrainz)</string>
 </resources>

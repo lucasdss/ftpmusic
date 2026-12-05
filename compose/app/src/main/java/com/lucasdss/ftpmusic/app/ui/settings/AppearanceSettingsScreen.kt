@@ -99,13 +99,6 @@ fun AppearanceSettingsScreen(
                 )
                 SectionDivider()
                 SectionToggleRow(
-                    label = "Numbers on playlists and mixes",
-                    subtitle = "Sequence order on playlists, Daily Mix, and artist songs",
-                    checked = state.listChromePrefs.showListSequence,
-                    onToggle = { viewModel.setShowListSequence(it) },
-                )
-                SectionDivider()
-                SectionToggleRow(
                     label = "Scroll lists to now playing",
                     subtitle = "Center the playing track in playlists, albums, mixes, and queue",
                     checked = state.listChromePrefs.autoCenterNowPlaying,

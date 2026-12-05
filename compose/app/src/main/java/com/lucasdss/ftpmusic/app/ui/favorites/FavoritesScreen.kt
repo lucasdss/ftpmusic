@@ -65,6 +65,7 @@ import com.lucasdss.ftpmusic.app.ui.components.RadioBookmarkIcon
 import com.lucasdss.ftpmusic.app.ui.components.ReactionGlyphButton
 import com.lucasdss.ftpmusic.app.ui.components.SegmentedChip
 import com.lucasdss.ftpmusic.app.ui.components.SegmentedChipRow
+import com.lucasdss.ftpmusic.app.ui.components.SongListLeadingCover
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
@@ -1536,7 +1537,7 @@ private fun LikedFavoritesList(
             ) { index, track ->
                 TrackFavoriteRow(
                     track = track,
-                    isActive = currentTrackId != null && track.id == currentTrackId,
+                    isActive = currentTrackId != null && track.id == currentTrackId && isPlaying,
                     actionIcon = Icons.Filled.ThumbUp,
                     actionTint = BrandTeal,
                     actionCd = "Unlike",
@@ -1646,7 +1647,7 @@ private fun DislikedFavoritesList(
             ) { index, track ->
                 TrackFavoriteRow(
                     track = track,
-                    isActive = currentTrackId != null && track.id == currentTrackId,
+                    isActive = currentTrackId != null && track.id == currentTrackId && isPlaying,
                     actionIcon = Icons.Filled.ThumbDown,
                     actionTint = dislikeTint,
                     actionCd = "Remove dislike",
@@ -1724,26 +1725,11 @@ private fun TrackFavoriteRow(
             .padding(horizontal = spacingL(), vertical = 10.dp)
             .testTag("fav_track_${track.id}"),
         leadingContent = {
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E1E1E)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (trackCoverUrl != null) {
-                    CoverArtImage(
-                        url = trackCoverUrl,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        decodeSize = 48.dp,
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        null,
-                        tint = NavUnselected,
-                        modifier = Modifier.size(iconSmall()),
-                    )
-                }
-            }
+            SongListLeadingCover(
+                coverUrl = trackCoverUrl,
+                isActive = isActive,
+                contentDescription = track.title,
+            )
         },
         trailingContent = if (showListReactions) {
             {

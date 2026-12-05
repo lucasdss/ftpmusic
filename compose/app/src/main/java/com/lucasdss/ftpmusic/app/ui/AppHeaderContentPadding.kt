@@ -35,13 +35,14 @@ val ZeroAppHeaderOffsetPx = AppHeaderOffsetPx { 0f }
 val LocalAppHeaderOffsetPx = staticCompositionLocalOf { ZeroAppHeaderOffsetPx }
 
 /**
- * Bottom Lazy [contentPadding] reserve for the mini-player hide/reveal delta (ADR-0143).
+ * Bottom Lazy [contentPadding] reserve for the mini-player hide/reveal delta
+ * (ADR-0143 / ADR-0187).
  *
- * Scaffold already insets content by the live bottomBar height. Primary-tab lists that
- * only top-pad for the overlay header still need a fixed bottom reserve equal to mini
- * height whenever a track is loaded — otherwise reveal shrinks the viewport while
- * LazyList keeps [firstVisibleItem] and the last ~miniHeight clips under the mini.
- * Independent of scroll-hide visibility so the pad absorbs the AnimatedVisibility tween.
+ * Scaffold bottomBar is nav-only; the mini overlays the list and slides without
+ * changing Scaffold height. Lists need a fixed bottom reserve equal to mini height
+ * whenever a track is loaded — otherwise idle reveal would clip the last
+ * ~miniHeight under the mini while LazyList keeps [firstVisibleItem].
+ * Independent of scroll-hide visibility so the pad absorbs the slide tween.
  */
 val LocalMiniPlayerBottomContentPadding = compositionLocalOf { 0.dp }
 

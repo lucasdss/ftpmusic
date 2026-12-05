@@ -41,8 +41,9 @@ Spotify/YTM keep mini — we diverge on purpose (more list space).
 
 ### Mini hide-on-scroll
 
-- Shell-owned on primary tabs (Home / Library / Search / Favorites).
-- Vertical nested-scroll activity → mini slot height → 0 (discrete anim).
+- Shell-owned on every `showBottomBar` route (tabs **and** detail; ADR-0187).
+- Overlay slide (`miniPlayerScrollSlide`); Scaffold bottomBar is nav-only.
+- Vertical nested-scroll activity → mini slides off (layout height fixed).
 - Idle debounce **200ms** → mini returns.
 - Idle nested-scroll frame while hidden (drag end **without fling**) also settles/reveal.
 - `onPostFling` still settles (unchanged).
@@ -66,7 +67,6 @@ Spotify/YTM keep mini — we diverge on purpose (more list space).
 
 - Chip row / search: opaque `Background` under translate — contrast over album art OK.
 - SegmentedChip hit targets unchanged (≥48dp row).
-- Mini: `expandVertically`/`shrinkVertically` + fade — discrete, no bounce past nav.
+- Mini: overlay offset + alpha slide (180ms; snap on reduce-motion) — discrete, no bounce past nav.
 - Nav labels/icons stay; optical bottom edge = nav only while mini hidden.
-- TalkBack: mini removed from tree while hidden (`AnimatedVisibility`).
-- Market: top enterAlways ≈ YTM; mini hide = intentional FTPMusic divergence.
+- Market: top enterAlways ≈ YTM; mini hide = intentional FTPMusic divergence (now shell-wide).

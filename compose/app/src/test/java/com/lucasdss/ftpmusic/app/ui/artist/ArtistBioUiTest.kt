@@ -1,30 +1,30 @@
 package com.lucasdss.ftpmusic.app.ui.artist
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtistBioUiTest {
     @Test
-    fun `teaser max lines stays compact never Int MAX_VALUE`() {
-        assertEquals(3, ArtistBioUi.TEASER_MAX_LINES)
-        assertTrue(ArtistBioUi.TEASER_MAX_LINES < 10)
-        assertTrue(ArtistBioUi.TEASER_MAX_LINES != Int.MAX_VALUE)
+    fun `about hidden when no bio and no rating`() {
+        assertFalse(ArtistBioUi.shouldShowAbout(null, null))
+        assertFalse(ArtistBioUi.shouldShowAbout("", null))
+        assertFalse(ArtistBioUi.shouldShowAbout("   ", null))
     }
 
     @Test
-    fun `read more hidden for short bio`() {
-        assertFalse(ArtistBioUi.shouldShowReadMore("Short bio."))
-        assertFalse(ArtistBioUi.shouldShowReadMore("x".repeat(ArtistBioUi.READ_MORE_LENGTH_THRESHOLD)))
+    fun `about shown when bio present`() {
+        assertTrue(ArtistBioUi.shouldShowAbout("A short bio.", null))
     }
 
     @Test
-    fun `read more shown when longer than threshold`() {
-        assertTrue(
-            ArtistBioUi.shouldShowReadMore(
-                "x".repeat(ArtistBioUi.READ_MORE_LENGTH_THRESHOLD + 1),
-            ),
-        )
+    fun `about shown when rating present without bio`() {
+        assertTrue(ArtistBioUi.shouldShowAbout(null, 4.2))
+        assertTrue(ArtistBioUi.shouldShowAbout("", 4.2))
+    }
+
+    @Test
+    fun `about shown when both bio and rating present`() {
+        assertTrue(ArtistBioUi.shouldShowAbout("Bio text", 3.8))
     }
 }

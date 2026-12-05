@@ -62,6 +62,7 @@ import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DownloadDot
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
+import com.lucasdss.ftpmusic.app.ui.components.SongListLeadingCover
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
@@ -85,6 +86,8 @@ fun SearchScreen(
     onTrackClick: (com.lucasdss.ftpmusic.app.data.model.Track) -> Unit = {},
     onGenreClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    currentTrackId: String? = null,
+    isPlaying: Boolean = false,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -1423,28 +1426,11 @@ fun SearchScreen(
                             onLongClick = { searchSaveTrackId = t.id },
                             modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingS()),
                             leadingContent = {
-                                if (trackCoverUrl != null) {
-                                    CoverArtImage(
-                                        url = trackCoverUrl,
-                                        contentDescription = t.title,
-                                        modifier = Modifier.size(iconLarge()).clip(RoundedCornerShape(6.dp)),
-                                        decodeSize = iconLarge(),
-                                    )
-                                } else {
-                                    Box(
-                                        Modifier.size(iconLarge())
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF1E1E1E)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            Icons.Default.MusicNote,
-                                            null,
-                                            tint = NavUnselected,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                                SongListLeadingCover(
+                                    coverUrl = trackCoverUrl,
+                                    isActive = currentTrackId != null && t.id == currentTrackId && isPlaying,
+                                    contentDescription = t.title,
+                                )
                             },
                             trailingContent = { TypeBadge("song") },
                         )
