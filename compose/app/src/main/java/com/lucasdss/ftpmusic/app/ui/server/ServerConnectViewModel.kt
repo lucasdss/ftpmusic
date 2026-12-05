@@ -75,7 +75,7 @@ class ServerConnectViewModel @Inject constructor(
                     isConnecting = false,
                     connected = true,
                     error = null,
-                    partyAvailable = party?.ok == true,
+                    partyAvailable = party?.isUsable() == true,
                 )
                 onSuccess()
             } catch (e: Exception) {

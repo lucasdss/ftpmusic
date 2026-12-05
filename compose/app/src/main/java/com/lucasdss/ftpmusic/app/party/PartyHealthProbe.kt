@@ -25,7 +25,7 @@ class PartyHealthProbe @Inject constructor(
     suspend fun probe(): PartyHealth? = withContext(Dispatchers.IO) {
         val health = api.probeHealth()
         _last.value = health
-        _available.value = health?.ok == true
+        _available.value = health?.isUsable() == true
         health
     }
 

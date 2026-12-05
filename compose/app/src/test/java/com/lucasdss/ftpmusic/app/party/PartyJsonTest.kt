@@ -8,10 +8,32 @@ import org.junit.Test
 class PartyJsonTest {
     @Test
     fun parseHealth() {
-        val h = PartyJson.parseHealth("""{"ok":true,"ndReachable":true,"push":"sse","version":"1"}""")
+        val h = PartyJson.parseHealth(
+            """{"ok":true,"ndReachable":true,"push":"sse","version":"1","protocolVersion":2}""",
+        )
         assertTrue(h.ok)
         assertTrue(h.ndReachable)
         assertEquals("sse", h.push)
+        assertEquals(2, h.protocolVersion)
+        assertTrue(h.isUsable())
+    }
+
+    @Test
+    fun parseHealth_missingProtocolVersion_notUsable() {
+        val h = PartyJson.parseHealth("""{"ok":true,"ndReachable":true,"push":"sse","version":"1"}""")
+        assertEquals(0, h.protocolVersion)
+        assertTrue(h.isProtocolOutdated())
+        assertTrue(!h.isUsable())
+    }
+
+    @Test
+    fun parseHealth_protocolOne_notUsable() {
+        val h = PartyJson.parseHealth(
+            """{"ok":true,"ndReachable":true,"push":"sse","version":"1","protocolVersion":1}""",
+        )
+        assertEquals(1, h.protocolVersion)
+        assertTrue(h.isProtocolOutdated())
+        assertTrue(!h.isUsable())
     }
 
     @Test

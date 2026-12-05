@@ -240,7 +240,7 @@ member tokens alone are not sufficient — Subsonic user auth is required.
    Success:
 
    ```json
-   { "ok": true, "version": "1", "ndReachable": true, "push": "sse" }
+   { "ok": true, "version": "1", "protocolVersion": 2, "ndReachable": true, "push": "sse" }
    ```
 
 4. If this returns **404**, you are talking to stock Navidrome: Web Jam is
@@ -356,7 +356,7 @@ Navidrome accounts.
 ## 8. Verification / smoke test
 
 - [ ] `GET {gateway}/healthz` → `{ "ok": true }`
-- [ ] `GET {gateway}/rest/ext/party/health` → `ok: true`, `ndReachable: true`,
+- [ ] `GET {gateway}/rest/ext/party/health` → `ok: true`, `protocolVersion: 2`, `ndReachable: true`,
       `push: "sse"`
 - [ ] Pass-through: `GET {gateway}/rest/ping.view?u=…&t=…&s=…&v=1.16.1&c=ftpmusic&f=json`
 - [ ] Create session (host Subsonic auth); copy `spaUrl`

@@ -92,10 +92,11 @@ func (s *Server) handlePartyHealth(w http.ResponseWriter, r *http.Request) {
 	reachable := s.gw.Ping("ftpmusic-session", "1.16.1")
 	metrics.SetNDReachable(reachable)
 	writeJSON(w, http.StatusOK, party.HealthResponse{
-		OK:          true,
-		Version:     "1",
-		NDReachable: reachable,
-		Push:        "sse",
+		OK:              true,
+		Version:         "1",
+		ProtocolVersion: 2,
+		NDReachable:     reachable,
+		Push:            "sse",
 	})
 }
 

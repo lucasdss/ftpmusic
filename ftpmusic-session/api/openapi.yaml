@@ -37,10 +37,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok, version]
+                required: [ok, version, protocolVersion]
                 properties:
                   ok: { type: boolean }
-                  version: { type: string, example: "1" }
+                  version:
+                    type: string
+                    example: "1"
+                    description: REST ext API generation (not SSE wire protocol)
+                  protocolVersion:
+                    type: integer
+                    example: 2
+                    description: SSE welcome/delta contract (2 = compact deltas; ADR-0178)
                   ndReachable: { type: boolean }
                   push: { type: string, enum: [sse, sse+ws], example: sse }
 

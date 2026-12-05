@@ -10,6 +10,7 @@ internal object PartyJson {
             ok = o.optBoolean("ok", false),
             ndReachable = o.optBoolean("ndReachable", false),
             push = o.optString("push", "sse"),
+            protocolVersion = o.optInt("protocolVersion", 0),
         )
     }
 

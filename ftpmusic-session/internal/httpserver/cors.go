@@ -60,11 +60,13 @@ func originAllowed(origin string, allowlist []string) bool {
 func CORSMiddleware(allowlist []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setSecurityHeaders(w, r)
+		// Always vary on Origin so caches never collapse allowlisted ACAO with
+		// no-ACAO / 403 variants (spec: party-session-go-hardening).
+		w.Header().Set("Vary", "Origin")
 		origin := r.Header.Get("Origin")
 		if originAllowed(origin, allowlist) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Member-Token, Last-Event-ID")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 		}

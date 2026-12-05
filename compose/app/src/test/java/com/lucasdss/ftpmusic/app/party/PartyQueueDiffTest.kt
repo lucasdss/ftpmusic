@@ -52,6 +52,50 @@ class PartyQueueDiffTest {
     }
 
     @Test
+    fun decomposeMoves_identical_empty() {
+        assertEquals(
+            emptyList<Pair<Int, Int>>(),
+            PartyQueueDiff.decomposeMoves(listOf("a", "b"), listOf("a", "b")),
+        )
+    }
+
+    @Test
+    fun decomposeMoves_adjacentSwap_matchesSingleMove() {
+        val old = listOf("a", "b", "c", "d")
+        val new = listOf("a", "c", "b", "d")
+        val one = PartyQueueDiff.singleMove(old, new)
+        assertEquals(listOf(one), PartyQueueDiff.decomposeMoves(old, new))
+    }
+
+    @Test
+    fun decomposeMoves_reverse3_withinCap() {
+        val moves = PartyQueueDiff.decomposeMoves(listOf("a", "b", "c"), listOf("c", "b", "a"))
+        assertEquals(listOf(2 to 0, 2 to 1), moves)
+        val cur = mutableListOf("a", "b", "c")
+        for ((from, to) in moves!!) {
+            val id = cur.removeAt(from)
+            cur.add(to, id)
+        }
+        assertEquals(listOf("c", "b", "a"), cur)
+    }
+
+    @Test
+    fun decomposeMoves_overCap_null() {
+        // Reverse 5 needs more than MAX_DECOMPOSE_MOVES=3 greedy moves.
+        assertNull(
+            PartyQueueDiff.decomposeMoves(
+                listOf("a", "b", "c", "d", "e"),
+                listOf("e", "d", "c", "b", "a"),
+            ),
+        )
+    }
+
+    @Test
+    fun decomposeMoves_duplicates_null() {
+        assertNull(PartyQueueDiff.decomposeMoves(listOf("A", "A", "B"), listOf("A", "B", "A")))
+    }
+
+    @Test
     fun singleMove_nullOnDuplicateIds() {
         assertNull(PartyQueueDiff.singleMove(listOf("A", "A"), listOf("A", "A")))
         assertNull(PartyQueueDiff.singleMove(listOf("A", "B", "A"), listOf("A", "A", "B")))

@@ -251,7 +251,7 @@ each call (transparent). Mutating bodies include `expectedRevision` unless noted
 
 | Method | Path | Actor | Behavior |
 |--------|------|-------|----------|
-| GET | `/rest/ext/party/health` | Any | `{ "ok": true, "version": "1", "ndReachable": bool }` — feature detect |
+| GET | `/rest/ext/party/health` | Any | `{ "ok": true, "version": "1", "protocolVersion": 2, "ndReachable": bool }` — feature detect (`protocolVersion` = SSE contract) |
 | POST | `/rest/ext/party/sessions` | Host (ND user) | Create; seed `queue[]` of trackIds; optional PIN; return `{ session, joinCode, memberToken }` |
 | POST | `/rest/ext/party/sessions/{id}/join` | Guest | Body `{ joinCode?, pin? }`; return `{ session, memberToken }` |
 | GET | `/rest/ext/party/sessions/{id}` | Member | Full snapshot; optional `?sinceRevision=` → 204 if unchanged |
@@ -678,7 +678,7 @@ Cache-Control: no-cache
 Connection: keep-alive
 
 event: welcome
-data: {"protocolVersion":1,"revision":…,"session":{…}}
+data: {"protocolVersion":2,"revision":…,"session":{…}}
 
 event: delta
 data: {"revision":…,"changes":[…],"clientTag":"…"}
@@ -700,7 +700,7 @@ data: {"reason":"host_ended|idle_ttl|error"}
 
 ```text
 // server → client (same JSON shapes as SSE data payloads)
-Welcome { protocolVersion: 1, revision, sessionId, permissions, members[], queue[], transport, playlistId? }
+Welcome { protocolVersion: 2, revision, sessionId, permissions, members[], queue[], transport, playlistId? }
 Delta   { revision, changes[], clientTag? }
 Reject  { reason, clientTag?, snapshot? }
 Heartbeat

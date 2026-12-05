@@ -341,11 +341,14 @@ type ResolveResponse struct {
 }
 
 // HealthResponse is the feature-detect payload.
+// Version is the REST ext API generation ("1"); ProtocolVersion matches SSE
+// welcome.protocolVersion (ADR-0178 compact deltas = 2).
 type HealthResponse struct {
-	OK          bool   `json:"ok"`
-	Version     string `json:"version"`
-	NDReachable bool   `json:"ndReachable"`
-	Push        string `json:"push"`
+	OK              bool   `json:"ok"`
+	Version         string `json:"version"`
+	ProtocolVersion int    `json:"protocolVersion"`
+	NDReachable     bool   `json:"ndReachable"`
+	Push            string `json:"push"`
 }
 
 // ConflictError carries a 409 snapshot.

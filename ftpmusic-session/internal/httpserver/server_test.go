@@ -43,7 +43,7 @@ func TestHealthEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
-	if !body.OK || body.Version != "1" || body.Push != "sse" {
+	if !body.OK || body.Version != "1" || body.ProtocolVersion != 2 || body.Push != "sse" {
 		t.Fatalf("%+v", body)
 	}
 }

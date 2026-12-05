@@ -58,6 +58,46 @@ object PartyQueueDiff {
     }
 
     /**
+     * Decompose a same-length unique-id permutation into sequential
+     * `(from,to)` moves using removeAt+add semantics (matches Exo
+     * [Player.moveMediaItem] / Dual.move). Caps at [maxMoves]; returns null
+     * when over budget, duplicates, or non-permutation. Identical lists →
+     * empty list. Prefer [singleMove] for the one-move case (same result).
+     *
+     * Cast callers must not emit N [CastQueueAction.Move] for one SSE delta
+     * (ADR-0031 / castAck); use local Exo only until a multi-Move ack design.
+     */
+    fun decomposeMoves(
+        oldIds: List<String>,
+        newIds: List<String>,
+        maxMoves: Int = MAX_DECOMPOSE_MOVES,
+    ): List<Pair<Int, Int>>? {
+        if (oldIds.size != newIds.size || oldIds.isEmpty()) return null
+        if (oldIds == newIds) return emptyList()
+        if (oldIds.toSet().size != oldIds.size) return null
+        if (newIds.toSet().size != newIds.size) return null
+        if (oldIds.toSet() != newIds.toSet()) return null
+
+        singleMove(oldIds, newIds)?.let { return listOf(it) }
+
+        val cur = oldIds.toMutableList()
+        val moves = ArrayList<Pair<Int, Int>>(maxMoves)
+        for (i in newIds.indices) {
+            if (cur[i] == newIds[i]) continue
+            val j = cur.indexOf(newIds[i])
+            if (j < 0) return null
+            val id = cur.removeAt(j)
+            cur.add(i, id)
+            moves += j to i
+            if (moves.size > maxMoves) return null
+        }
+        if (cur != newIds) return null
+        return moves
+    }
+
+    const val MAX_DECOMPOSE_MOVES: Int = 3
+
+    /**
      * Prefer live Exo position when the seated track is already playing so
      * stale session [positionMs] does not rewind the playhead on queue rewrite.
      */

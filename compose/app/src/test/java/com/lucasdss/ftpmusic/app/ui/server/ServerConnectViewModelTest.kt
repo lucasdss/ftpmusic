@@ -34,7 +34,8 @@ class ServerConnectViewModelTest {
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         every { serverConfigStore.initialize(any()) } returns ServerConfig()
-        coEvery { partyHealthProbe.probe() } returns PartyHealth(ok = true, ndReachable = true)
+        coEvery { partyHealthProbe.probe() } returns
+            PartyHealth(ok = true, ndReachable = true, protocolVersion = 2)
     }
 
     private fun vm() = ServerConnectViewModel(serverConfigStore, serverProbe, partyHealthProbe)

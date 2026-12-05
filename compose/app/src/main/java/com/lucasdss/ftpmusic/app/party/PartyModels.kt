@@ -69,7 +69,21 @@ data class PartyHealth(
     val ok: Boolean,
     val ndReachable: Boolean,
     val push: String = "sse",
-)
+    /** SSE/CAS wire contract; absent on legacy sidecars → 0. */
+    val protocolVersion: Int = 0,
+) {
+    /** Feature-detect gate: process up and protocol at least [EXPECTED_PROTOCOL_VERSION]. */
+    fun isUsable(): Boolean =
+        ok && protocolVersion >= EXPECTED_PROTOCOL_VERSION
+
+    fun isProtocolOutdated(): Boolean =
+        ok && protocolVersion < EXPECTED_PROTOCOL_VERSION
+
+    companion object {
+        /** Matches SSE welcome.protocolVersion (ADR-0178 compact deltas). */
+        const val EXPECTED_PROTOCOL_VERSION: Int = 2
+    }
+}
 
 data class PartyCreateResult(
     val session: PartySessionDocument,

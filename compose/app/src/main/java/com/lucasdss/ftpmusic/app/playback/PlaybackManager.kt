@@ -1265,9 +1265,9 @@ class PlaybackManager @Inject constructor(
 
         // C7: preserve-in-place single-item reorder — never setMediaItems / Dual restamp.
         val move = entryMove ?: trackMove
+        val dualMatchesPrev = prevTrackIds == null || oldIds == prevTrackIds
         if (move != null && oldIds.isNotEmpty()) {
             val (from, to) = move
-            val dualMatchesPrev = prevTrackIds == null || oldIds == prevTrackIds
             val reorderedIds = oldIds.toMutableList().also { list ->
                 val movedId = list.removeAt(from)
                 list.add(to, movedId)
@@ -1299,6 +1299,61 @@ class PlaybackManager @Inject constructor(
                     )
                     enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
                     return true
+                }
+            }
+        }
+
+        // Multi-move LCS decompose — local Exo only (ADR-0031/0111: no N Cast Moves
+        // per SSE delta). Cast multi still falls through to Full / ClearAndPlay.
+        if (!PlayerHolder.isCasting && oldIds.isNotEmpty() && dualMatchesPrev) {
+            val multiMoves = if (prevEntryIds != null && nextEntryIds != null) {
+                com.lucasdss.ftpmusic.app.party.PartyQueueDiff.decomposeMoves(
+                    prevEntryIds,
+                    nextEntryIds,
+                )
+            } else {
+                com.lucasdss.ftpmusic.app.party.PartyQueueDiff.decomposeMoves(oldIds, newIds)
+            }
+            if (multiMoves != null && multiMoves.size > 1) {
+                val simulated = oldIds.toMutableList()
+                var simOk = true
+                for ((from, to) in multiMoves) {
+                    if (from !in simulated.indices || to !in 0..simulated.size) {
+                        simOk = false
+                        break
+                    }
+                    // After removeAt(from), to must be in 0..size (inclusive for append).
+                    val id = simulated.removeAt(from)
+                    if (to !in 0..simulated.size) {
+                        simOk = false
+                        break
+                    }
+                    simulated.add(to, id)
+                }
+                if (simOk && simulated == newIds) {
+                    var applied = true
+                    for ((from, to) in multiMoves) {
+                        if (!dualQueue.move(from, to)) {
+                            applied = false
+                            break
+                        }
+                        player?.moveMediaItem(from, to)
+                    }
+                    if (applied) {
+                        PlayerHolder.lastTransportAction = "PARTY_QUEUE"
+                        if (playWhenReady) {
+                            if (player?.isPlaying == false) player.play()
+                        } else {
+                            player?.pause()
+                        }
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                            "ftpmusic-playback",
+                            "queueEdit action=applyPartyQueueMultiMove moves=${multiMoves.size} " +
+                                "size=${dualQueue.getMerged().size} idx=$si pos=$pos casting=false",
+                        )
+                        enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
+                        return true
+                    }
                 }
             }
         }

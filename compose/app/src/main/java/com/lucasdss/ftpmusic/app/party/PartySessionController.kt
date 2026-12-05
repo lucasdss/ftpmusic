@@ -127,7 +127,13 @@ class PartySessionController @Inject constructor(
                 health.probe()
             }
             if (!health.isAvailable()) {
-                val err = PartyHostState(error = "Web Jam unavailable (party health missing)")
+                val last = health.last.value
+                val msg = when {
+                    last?.isProtocolOutdated() == true ->
+                        "Web Jam server outdated (protocol ${last.protocolVersion}; need ${PartyHealth.EXPECTED_PROTOCOL_VERSION})"
+                    else -> "Web Jam unavailable (party health missing)"
+                }
+                val err = PartyHostState(error = msg)
                 _state.value = err
                 return@withContext err
             }

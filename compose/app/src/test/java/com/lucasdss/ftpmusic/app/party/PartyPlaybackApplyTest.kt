@@ -491,4 +491,149 @@ class PartyPlaybackApplyTest {
         verify(atLeast = 1) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
         verify(exactly = 0) { mockPlayer.moveMediaItem(any(), any()) }
     }
+
+    @Test
+    fun applyPartyQueue_cast_entryIdSingleMove_emitsMoveNotClearAndPlay() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val dual = DualQueueManager()
+        val m = PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+            dual,
+            OptimisticQueueDelegate(dual),
+            storage = null,
+            partyFence = fence,
+        )
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = false,
+                nextEntryIds = listOf("e1", "e2", "e3"),
+            )
+        }
+        val intsBefore = dual.getMerged().map { it.queueEntryId() }
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 10_000L
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 10_000L
+
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("c"), track("b")),
+                listOf(url("a"), url("c"), url("b")),
+                startIndex = 0,
+                positionMs = 10_000L,
+                playWhenReady = false,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e1", "e3", "e2"),
+                prevTrackIds = listOf("a", "b", "c"),
+            )
+        }
+        assertTrue(actions.none { it is CastQueueAction.ClearAndPlay })
+        val move = actions.filterIsInstance<CastQueueAction.Move>().single()
+        assertEquals(intsBefore[1], move.entryId)
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 0) { mockPlayer.moveMediaItem(any(), any()) }
+    }
+
+    @Test
+    fun applyPartyQueue_cast_multiPermutation_clearAndPlay() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = false,
+                nextEntryIds = listOf("e1", "e2", "e3"),
+            )
+        }
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 5_000L
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 5_000L
+
+        // Reverse 3 → multi; Cast ADR fence keeps ClearAndPlay.
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("c"), track("b"), track("a")),
+                listOf(url("c"), url("b"), url("a")),
+                startIndex = 0,
+                positionMs = 5_000L,
+                playWhenReady = false,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e3", "e2", "e1"),
+                prevTrackIds = listOf("a", "b", "c"),
+            )
+        }
+        assertTrue(actions.any { it is CastQueueAction.ClearAndPlay })
+        assertTrue(actions.none { it is CastQueueAction.Move })
+    }
+
+    @Test
+    fun applyPartyQueue_local_multiMove_usesMoveMediaItemNotSetMediaItems() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+        io.mockk.clearMocks(mockPlayer, answers = false, recordedCalls = true)
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 20_000L
+        every { mockPlayer.isPlaying } returns true
+
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("c"), track("b"), track("a")),
+                listOf(url("c"), url("b"), url("a")),
+                startIndex = 0,
+                positionMs = 1_000L,
+                playWhenReady = true,
+                prevEntryIds = listOf("e1", "e2", "e3"),
+                nextEntryIds = listOf("e3", "e2", "e1"),
+                prevTrackIds = listOf("a", "b", "c"),
+            )
+        }
+        verify(exactly = 0) { mockPlayer.setMediaItems(any(), any<Int>(), any<Long>()) }
+        verify(exactly = 2) { mockPlayer.moveMediaItem(any(), any()) }
+        assertEquals(listOf("c", "b", "a"), m.currentQueueMediaIdList())
+    }
 }

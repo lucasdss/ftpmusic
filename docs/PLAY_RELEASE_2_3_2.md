@@ -34,7 +34,8 @@ No new Room migrations in this cut (still 73). **No** `fallbackToDestructiveMigr
 
 **Deploy note:** Ship matching `ftpmusic-session` image with the Android cut
 (compact `queue_add` index is a monorepo protocol assumption). Pin the sidecar
-built from the same monorepo revision as this AAB.
+built from the same monorepo revision as this AAB. Android Start Party also
+fails closed unless `GET /rest/ext/party/health` returns `protocolVersion >= 2`.
 
 ## Pre-upload gates
 
