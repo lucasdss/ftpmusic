@@ -166,6 +166,23 @@ func (s *Service) ResolveSuggestion(ctx context.Context, sessionID string, membe
 	}
 }
 
+// suggestEntryID prefers a queue seat inserted in this attempt. On an idempotent
+// client-tag hit (CAS retry after add committed), falls back to the last seat
+// with that trackId so Play now can still call playEntry.
+func suggestEntryID(beforeIDs map[string]struct{}, queue []QueueEntry, trackID string) string {
+	var existing string
+	for _, e := range queue {
+		if e.TrackID != trackID {
+			continue
+		}
+		if _, existed := beforeIDs[e.EntryID]; !existed {
+			return e.EntryID
+		}
+		existing = e.EntryID
+	}
+	return existing
+}
+
 func (s *Service) resolveTrackSuggestion(
 	ctx context.Context,
 	sessionID string,
@@ -207,14 +224,11 @@ func (s *Service) resolveTrackSuggestion(
 	if err != nil {
 		return SessionDocument{}, SuggestionResolvedEvent{}, err
 	}
-	var entryID string
-	for _, e := range next.Queue {
-		if _, existed := beforeIDs[e.EntryID]; !existed && e.TrackID == pending.TrackID {
-			entryID = e.EntryID
-			break
+	entryID := suggestEntryID(beforeIDs, next.Queue, pending.TrackID)
+	if req.Action == SuggestionPlayNow {
+		if entryID == "" {
+			return next, SuggestionResolvedEvent{}, fmt.Errorf("suggestion track not in queue")
 		}
-	}
-	if req.Action == SuggestionPlayNow && entryID != "" {
 		played, err := s.ApplyTransport(ctx, sessionID, member, TransportOp{
 			Op:               "playEntry",
 			EntryID:          entryID,
@@ -222,6 +236,7 @@ func (s *Service) resolveTrackSuggestion(
 			ClientTag:        "suggest-play-" + pending.ID,
 		})
 		if err != nil {
+			// Leave suggestion pending so the host CAS retry can still seat play.
 			return next, SuggestionResolvedEvent{}, err
 		}
 		next = played
@@ -267,7 +282,7 @@ func (s *Service) resolveAlbumSuggestion(
 
 	next := doc
 	expected := req.ExpectedRevision
-	var firstNewEntryID string
+	var firstEntryID string
 	for i, track := range detail.Tracks {
 		added, err := s.ApplyQueue(ctx, sessionID, member, QueueOp{
 			Op:               "add",
@@ -282,20 +297,21 @@ func (s *Service) resolveAlbumSuggestion(
 		}
 		next = added
 		expected = added.Revision
-		if firstNewEntryID == "" {
-			for _, e := range added.Queue {
-				if _, existed := beforeIDs[e.EntryID]; !existed && e.TrackID == track.ID {
-					firstNewEntryID = e.EntryID
-					break
-				}
-			}
+		if firstEntryID == "" {
+			firstEntryID = suggestEntryID(beforeIDs, added.Queue, track.ID)
 		}
 	}
 
-	if req.Action == SuggestionPlayNow && firstNewEntryID != "" {
+	if req.Action == SuggestionPlayNow {
+		if firstEntryID == "" && len(detail.Tracks) > 0 {
+			firstEntryID = suggestEntryID(beforeIDs, next.Queue, detail.Tracks[0].ID)
+		}
+		if firstEntryID == "" {
+			return next, SuggestionResolvedEvent{}, fmt.Errorf("suggestion album not in queue")
+		}
 		played, err := s.ApplyTransport(ctx, sessionID, member, TransportOp{
 			Op:               "playEntry",
-			EntryID:          firstNewEntryID,
+			EntryID:          firstEntryID,
 			ExpectedRevision: next.Revision,
 			ClientTag:        "suggest-play-" + pending.ID,
 		})

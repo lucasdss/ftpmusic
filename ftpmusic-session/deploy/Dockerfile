@@ -2,7 +2,7 @@
 FROM node:22-alpine AS web
 WORKDIR /web
 COPY web/party/package.json web/party/package-lock.json* ./
-RUN npm ci || npm install
+RUN npm ci
 COPY web/party/ ./
 RUN npm run build
 

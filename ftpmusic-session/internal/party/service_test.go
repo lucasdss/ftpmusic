@@ -721,6 +721,73 @@ func TestGuestMoveWithoutReorderACLForbidden(t *testing.T) {
 	}
 }
 
+func TestResolveTrackPlayNow_seatsAfterIdempotentAddRetry(t *testing.T) {
+	// playEntry 409 after a committed suggest-{id} add: CAS retry must still
+	// seat playEntry instead of accepting with transport left on the old track.
+	nd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			id = "t9"
+		}
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"` + id + `","title":"Song","artist":"A","coverArt":"c1","duration":10}}}`))
+	}))
+	t.Cleanup(nd.Close)
+	svc, store := serviceWithND(t, nd.URL)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	doc := model.SessionDocument{
+		ID: "s1", JoinCode: "code123456", HostUser: "host", Revision: 1,
+		ListeningMode: ListeningModeListenAlong,
+		Permissions:   Permissions{GuestsCanReorder: true, GuestsCanControlPlayback: true},
+		Queue:         []QueueEntry{{EntryID: "e1", TrackID: "t1", Band: BandContext}},
+		Transport:     Transport{State: TransportPlaying, EntryID: "e1", TrackID: "t1", UpdatedAt: now},
+		CreatedAt:     now, LastActivityAt: now, ExpiresAt: now.Add(time.Hour),
+	}
+	if err := store.PutSession(ctx, doc, "", model.HostCreds{User: "host", Password: "x", Client: "test", Version: "1.16.1"}); err != nil {
+		t.Fatal(err)
+	}
+	sugID := "sug-retry-play"
+	if err := store.PutSuggestion(ctx, Suggestion{
+		ID: sugID, SessionID: "s1", TrackID: "t9", Title: "Song", Kind: SuggestionKindTrack,
+		SuggestedByMemberID: "g1", Status: SuggestionPending, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+
+	// Simulate first attempt: queue add committed under suggest-{id}, playEntry failed.
+	added, err := svc.ApplyQueue(ctx, "s1", host, QueueOp{
+		Op: "add", TrackID: "t9", Band: BandPriority, ExpectedRevision: 1, ClientTag: "suggest-" + sugID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.Transport.TrackID != "t1" {
+		t.Fatalf("precondition: transport should still be t1, got %+v", added.Transport)
+	}
+
+	next, ev, err := svc.ResolveSuggestion(ctx, "s1", host, sugID, ResolveSuggestionRequest{
+		Action: SuggestionPlayNow, ExpectedRevision: added.Revision,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Status != SuggestionAccepted {
+		t.Fatalf("ev=%+v", ev)
+	}
+	if next.Transport.TrackID != "t9" {
+		t.Fatalf("retry must seat playEntry on t9, got %+v", next.Transport)
+	}
+	still, err := store.GetSuggestion(ctx, sugID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if still.Status != SuggestionAccepted {
+		t.Fatalf("status=%s", still.Status)
+	}
+}
+
 func TestResolvePlayNowKeepsPendingWhenCASFails(t *testing.T) {
 	// F1 contract: failed resolve (before Accepted finalize) must leave suggestion pending
 	// so the host can retry. Covers ApplyQueue conflict; playEntry-fail path shares the
