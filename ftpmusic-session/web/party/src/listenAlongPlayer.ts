@@ -12,8 +12,11 @@ export type ListenAlongStatus = 'locked' | 'synced' | 'catching_up' | 'host_offl
 
 const SYNC_TICK_MS = 1000
 const OFFLINE_GRACE_MS = 4000
+/** Must match server NODE_LEASE_TTL default (internal/config). */
+const NODE_LEASE_MS = 45_000
 
 export class ListenAlongPlayer {
+  /** Single element for the player lifetime — never swap for prefetch (keeps unlock + volume). */
   private audio = new Audio()
   private prefetch: HTMLAudioElement | null = null
   private unlocked = false
@@ -25,6 +28,7 @@ export class ListenAlongPlayer {
   private latencyOffsetMs = 0
   private latencyCalibrated = false
   private offlineSince: number | null = null
+  private localVolume = 1
   private status: ListenAlongStatus = 'locked'
   private onStatus: (s: ListenAlongStatus) => void
   private store: SessionStore | null = null
@@ -41,21 +45,29 @@ export class ListenAlongPlayer {
   }
 
   setLocalVolume(v: number) {
-    this.audio.volume = Math.min(1, Math.max(0, v))
+    this.localVolume = Math.min(1, Math.max(0, v))
+    this.audio.volume = this.localVolume
   }
 
   async unlock(): Promise<void> {
     this.unlocked = true
     this.setStatus('catching_up')
+    // Sync while still inside the user-gesture turn so the real play() below
+    // (or in syncFromStore) inherits the click — do not await first.
+    if (this.store) this.syncFromStore(this.store)
     try {
       this.audio.muted = false
-      await this.audio.play().catch(() => {
-        /* may fail until src is set — ok */
-      })
-    } catch {
-      /* ignore */
+      if (this.audio.paused && this.loadedTrackId) {
+        await this.audio.play()
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : ''
+      if (name === 'NotAllowedError') {
+        this.unlocked = false
+        this.setStatus('locked')
+      }
+      /* AbortError / missing src — keep unlocked */
     }
-    if (this.store) this.syncFromStore(this.store)
   }
 
   bind(store: SessionStore): () => void {
@@ -68,7 +80,9 @@ export class ListenAlongPlayer {
       if (document.hidden) return
       // Re-check host-offline grace on the clock — syncFromStore only runs on
       // store pushes, and a silent host sends nothing after the first offline snap.
-      this.tickOfflineGrace()
+      // Do not drift-correct after grace trips: correctDrift would overwrite
+      // host_offline with catching_up/synced.
+      if (this.tickOfflineGrace()) return
       this.correctDrift(false)
     }, SYNC_TICK_MS)
     return () => this.unbind()
@@ -125,13 +139,21 @@ export class ListenAlongPlayer {
     return interpolatePosition(a.pos, a.at, performance.now(), a.playing)
   }
 
+  /** True when the store says offline or the playback-node lease is stale. */
+  private hostLooksOffline(state: ReturnType<SessionStore['getState']>): boolean {
+    if (!state.nodeOnline) return true
+    const lastSeen = state.session?.playbackNode?.lastSeen
+    if (!lastSeen) return false
+    return Date.now() - new Date(lastSeen).getTime() > NODE_LEASE_MS
+  }
+
   /** Host-offline grace: runs on store push and on the 1s tick. */
   private tickOfflineGrace(): boolean {
     const store = this.store
     if (!store) return false
     const state = store.getState()
     if (!isListenAlong(state.session) || state.ended) return false
-    if (!state.nodeOnline) {
+    if (this.hostLooksOffline(state)) {
       if (this.offlineSince == null) this.offlineSince = Date.now()
       if (Date.now() - this.offlineSince >= OFFLINE_GRACE_MS) {
         this.audio.pause()
@@ -183,12 +205,21 @@ export class ListenAlongPlayer {
       this.loadTrack(session!.id, trackId, entryId, this.projectedMs())
     }
 
-    const playing = session!.transport.state === 'playing' && nodeOnline
+    // Keep play/pause decision during the offline grace window (tickOfflineGrace
+    // already returned if grace expired).
+    const allowPlay = !this.hostLooksOffline(state) || this.offlineSince != null
+    const playing = session!.transport.state === 'playing' && allowPlay
     if (playing) {
       if (this.audio.paused) {
-        void this.audio.play().catch(() => {
-          this.setStatus('locked')
-          this.unlocked = false
+        void this.audio.play().catch((err: unknown) => {
+          if (this.disposed) return
+          const name = err instanceof Error ? err.name : ''
+          // src swaps abort the previous play(); that must not clear unlock.
+          if (name === 'AbortError') return
+          if (name === 'NotAllowedError') {
+            this.setStatus('locked')
+            this.unlocked = false
+          }
         })
       }
     } else if (!this.audio.paused) {
@@ -204,13 +235,16 @@ export class ListenAlongPlayer {
 
   private loadTrack(sessionId: string, trackId: string, entryId: string, seatMs: number) {
     const url = streamUrl(sessionId, trackId)
-    if (this.prefetch && this.prefetch.dataset.trackId === trackId) {
-      this.audio.pause()
-      this.audio = this.prefetch
+    // Prefetch only warms the HTTP cache. Never replace this.audio — a swapped
+    // element loses the unlock gesture and resets volume to 1.
+    if (this.prefetch) {
+      this.prefetch.pause()
+      this.prefetch.removeAttribute('src')
+      this.prefetch.load()
       this.prefetch = null
-    } else {
-      this.audio.src = url
     }
+    this.audio.volume = this.localVolume
+    this.audio.src = url
     this.audio.dataset.trackId = trackId
     this.loadedTrackId = trackId
     this.loadedEntryId = entryId
@@ -231,6 +265,9 @@ export class ListenAlongPlayer {
 
   private correctDrift(force = false) {
     if (!this.unlocked || this.disposed) return
+    if (this.status === 'host_offline' || this.offlineSince != null) return
+    const ended = this.store?.getState().ended
+    if (ended) return
     if (document.hidden && !force) return
     if (!this.loadedTrackId || this.audio.readyState < 1) return
 

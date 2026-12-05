@@ -102,6 +102,45 @@ describe('paneVisible', () => {
   })
 })
 
+describe('applySession', () => {
+  it('derives nodeOnline from fresh playbackNode when flag omitted', () => {
+    const store = new SessionStore()
+    expect(store.getState().nodeOnline).toBe(false)
+    store.applySession(
+      baseSession({
+        playbackNode: { deviceId: 'd1', lastSeen: new Date().toISOString() },
+      }),
+    )
+    expect(store.getState().nodeOnline).toBe(true)
+  })
+
+  it('keeps explicit nodeOnline false even with fresh playbackNode', () => {
+    const store = new SessionStore()
+    store.applySession(
+      baseSession({
+        playbackNode: { deviceId: 'd1', lastSeen: new Date().toISOString() },
+      }),
+      false,
+    )
+    expect(store.getState().nodeOnline).toBe(false)
+  })
+
+  it('ignores applySession after ended until connect resets', () => {
+    const store = new SessionStore()
+    store.applySession(baseSession({ revision: 1 }), true)
+    const endedState = {
+      ...store.getState(),
+      ended: true,
+      endedReason: 'host_ended',
+      connected: false,
+    }
+    ;(store as unknown as { state: typeof endedState }).state = endedState
+    store.applySession(baseSession({ revision: 2 }), true)
+    expect(store.getState().ended).toBe(true)
+    expect(store.getState().session?.revision).toBe(1)
+  })
+})
+
 describe('applyProjection', () => {
   it('updates position without changing revision', () => {
     const store = new SessionStore()

@@ -145,14 +145,14 @@ export default function App() {
 
   const listenAlong = isListenAlong(state.session)
   useEffect(() => {
-    if (!listenAlong || !joined) {
+    if (!listenAlong || !joined || state.ended) {
       listenPlayerRef.current?.dispose()
       listenPlayerRef.current = null
       setListenStatus('locked')
       return
     }
     const player = new ListenAlongPlayer(setListenStatus)
-    player.setLocalVolume(localListenVolume)
+    player.setLocalVolume(listenMuted ? 0 : localListenVolume)
     listenPlayerRef.current = player
     const unbind = player.bind(store)
     return () => {
@@ -160,9 +160,9 @@ export default function App() {
       player.dispose()
       if (listenPlayerRef.current === player) listenPlayerRef.current = null
     }
-    // localListenVolume applied via separate effect
+    // localListenVolume / mute applied via separate effect
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listenAlong, joined, state.session?.id])
+  }, [listenAlong, joined, state.session?.id, state.ended])
 
   useEffect(() => {
     listenPlayerRef.current?.setLocalVolume(listenMuted ? 0 : localListenVolume)
@@ -1369,22 +1369,29 @@ const SearchPane = memo(function SearchPane({
       flattenSearchDepth()
       return
     }
+    let cancelled = false
     const t = window.setTimeout(async () => {
       setLoading(true)
       setErr('')
+      const query = q.trim()
       try {
-        const res = await searchLibrary(sessionId, q.trim())
+        const res = await searchLibrary(sessionId, query)
+        if (cancelled) return
         setResult(res)
         setView({ kind: 'results' })
         setArtistCache(null)
         flattenSearchDepth()
       } catch (e) {
+        if (cancelled) return
         setErr((e as Error).message)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }, 300)
-    return () => window.clearTimeout(t)
+    return () => {
+      cancelled = true
+      window.clearTimeout(t)
+    }
   }, [q, sessionId])
 
   const openAlbum = async (albumId: string, back: 'results' | 'artist') => {

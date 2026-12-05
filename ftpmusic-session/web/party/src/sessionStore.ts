@@ -56,6 +56,8 @@ export class SessionStore {
   private suggestionResolvedListeners = new Set<SuggestionResolvedListener>()
   private source: EventSource | null = null
   private version = 0
+  /** Bumped on connect/disconnect/ended so in-flight resync cannot revive a dead party. */
+  private epoch = 0
 
   subscribe(fn: SessionListener): () => void {
     this.listeners.add(fn)
@@ -107,10 +109,22 @@ export class SessionStore {
   }
 
   applySession(session: SessionDocument, nodeOnline?: boolean) {
+    // Never revive a party after ended/disconnect — in-flight getSession can
+    // resolve after the host tears the session down.
+    if (this.state.ended) return
+    // Explicit welcome/flag wins. Otherwise derive from playback-node lease so
+    // getSession/join snapshots are not stuck at the default nodeOnline:false
+    // (which falsely disables transport and starts listen-along offline grace).
+    let online = nodeOnline
+    if (online === undefined) {
+      online = session.playbackNode
+        ? Date.now() - new Date(session.playbackNode.lastSeen).getTime() <= 45_000
+        : this.state.nodeOnline
+    }
     this.set(
       {
         session,
-        nodeOnline: nodeOnline ?? this.state.nodeOnline,
+        nodeOnline: online,
         ended: false,
         error: undefined,
       },
@@ -161,16 +175,23 @@ export class SessionStore {
 
   async connect(sessionId: string, opts: { skipSnapshot?: boolean } = { skipSnapshot: true }) {
     this.disconnect()
+    this.epoch++
+    const connectEpoch = this.epoch
+    // New connection may follow a prior ended party on the same SPA instance.
+    this.set({ ended: false, endedReason: undefined, error: undefined }, { force: true })
     // Prefer SSE welcome as the first snapshot (protocolVersion 2). Optional GET is legacy only.
     if (opts.skipSnapshot === false) {
       try {
         const snap = await getSession(sessionId)
+        if (connectEpoch !== this.epoch || this.state.ended) return
         this.applySession(snap)
       } catch (e) {
+        if (connectEpoch !== this.epoch || this.state.ended) return
         this.set({ error: (e as Error).message })
       }
     }
 
+    if (connectEpoch !== this.epoch || this.state.ended) return
     const url = eventsUrl(sessionId, 'member')
     const es = new EventSource(url, { withCredentials: true })
     this.source = es
@@ -205,6 +226,7 @@ export class SessionStore {
 
     es.addEventListener('ended', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as { reason?: string }
+      this.epoch++
       this.set({ ended: true, endedReason: data.reason || 'ended', connected: false }, { force: true })
       this.disconnect()
     })
@@ -215,6 +237,7 @@ export class SessionStore {
   }
 
   disconnect() {
+    this.epoch++
     if (this.source) {
       this.source.close()
       this.source = null
@@ -222,6 +245,7 @@ export class SessionStore {
   }
 
   private async handleDelta(sessionId: string, raw: string) {
+    if (this.state.ended) return
     const data = JSON.parse(raw) as {
       revision: number
       session?: SessionDocument
@@ -247,10 +271,13 @@ export class SessionStore {
   }
 
   private async resyncSession(sessionId: string) {
+    const epoch = this.epoch
     try {
       const snap = await getSession(sessionId)
+      if (epoch !== this.epoch || this.state.ended) return
       this.applySession(snap)
     } catch (e) {
+      if (epoch !== this.epoch || this.state.ended) return
       this.set({ error: (e as Error).message })
     }
   }

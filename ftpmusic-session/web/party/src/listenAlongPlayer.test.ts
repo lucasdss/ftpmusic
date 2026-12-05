@@ -55,7 +55,7 @@ function installBrowser() {
   })
 }
 
-function listenSession(positionMs: number): SessionDocument {
+function listenSession(positionMs: number, lastSeen = new Date().toISOString()): SessionDocument {
   return {
     id: 's1',
     joinCode: 'code',
@@ -74,13 +74,13 @@ function listenSession(positionMs: number): SessionDocument {
       entryId: 'e1',
       trackId: 't1',
       positionMs,
-      updatedAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: lastSeen,
     },
-    playbackNode: { deviceId: 'phone', lastSeen: '2026-06-01T00:00:00.000Z' },
+    playbackNode: { deviceId: 'phone', lastSeen },
     pinRequired: false,
-    createdAt: '2026-06-01T00:00:00.000Z',
-    expiresAt: '2026-06-01T04:00:00.000Z',
-    lastActivityAt: '2026-06-01T00:00:00.000Z',
+    createdAt: lastSeen,
+    expiresAt: lastSeen,
+    lastActivityAt: lastSeen,
   }
 }
 
@@ -127,26 +127,133 @@ describe('ListenAlongPlayer', () => {
     expect(el.currentTime).toBe(10)
   })
 
-  it('host_offline_afterGrace', () => {
+  it('host_offline_afterGrace', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-06-01T00:00:00.000Z'))
+    const start = new Date('2026-06-01T00:00:00.000Z')
+    vi.setSystemTime(start)
     doc.hidden = false
     installBrowser()
     const statuses: ListenAlongStatus[] = []
     const store = new SessionStore()
-    store.applySession(listenSession(0), false)
+    const session = listenSession(0, start.toISOString())
+    session.transport.state = 'playing'
+    // Start online so unlock actually starts audio, then flip offline.
+    store.applySession(session, true)
     player = new ListenAlongPlayer((s) => statuses.push(s))
     const el = created[0]
     if (!el) throw new Error('audio element was not created')
     player.bind(store)
-    expect(statuses).not.toContain('host_offline')
+    await player.unlock()
+    expect(el.paused).toBe(false)
 
-    // Quiet host: no further projections — grace must fire on the 1s tick.
-    el.paused = false
+    store.applySession(session, false)
+    expect(statuses).not.toContain('host_offline')
+    expect(el.paused).toBe(false)
+
+    // Grace keeps audio playing; only the 1s tick past 4s pauses.
     vi.advanceTimersByTime(3999)
     expect(statuses).not.toContain('host_offline')
+    expect(el.paused).toBe(false)
 
     vi.advanceTimersByTime(1)
+    expect(statuses.at(-1)).toBe('host_offline')
+    expect(el.paused).toBe(true)
+  })
+
+  it('playAbortError_keepsUnlocked', async () => {
+    doc.hidden = false
+    installBrowser()
+    const store = new SessionStore()
+    const session = listenSession(0)
+    session.transport.state = 'playing'
+    store.applySession(session, true)
+    player = new ListenAlongPlayer(() => {})
+    const el = created[0]
+    if (!el) throw new Error('audio element was not created')
+    const rejectors: Array<(e: Error) => void> = []
+    el.play = () =>
+      new Promise<void>((_resolve, reject) => {
+        rejectors.push(reject)
+        el.paused = false
+      })
+    player.bind(store)
+    await player.unlock()
+    expect(player.isUnlocked).toBe(true)
+    const abort = new Error('aborted')
+    abort.name = 'AbortError'
+    for (const reject of rejectors) reject(abort)
+    await Promise.resolve()
+    expect(player.isUnlocked).toBe(true)
+  })
+
+  it('prefetchAdvance_keepsUnlockedElementAndVolume', async () => {
+    doc.hidden = false
+    installBrowser()
+    const store = new SessionStore()
+    const session = listenSession(0)
+    session.transport.state = 'playing'
+    session.queue = [
+      { entryId: 'e1', trackId: 't1', queuedBy: 'h', title: 'One' },
+      { entryId: 'e2', trackId: 't2', queuedBy: 'h', title: 'Two' },
+    ]
+    store.applySession(session, true)
+    player = new ListenAlongPlayer(() => {})
+    const el = created[0]
+    if (!el) throw new Error('audio element was not created')
+    player.bind(store)
+    await player.unlock()
+    player.setLocalVolume(0.25)
+    expect(el.volume).toBe(0.25)
+    expect(el.dataset.trackId).toBe('t1')
+
+    // Prefetch warms a second element; advance must not adopt it as this.audio.
+    expect(created.length).toBeGreaterThan(1)
+    store.applySession(
+      {
+        ...session,
+        transport: {
+          ...session.transport,
+          state: 'playing',
+          entryId: 'e2',
+          trackId: 't2',
+          positionMs: 0,
+        },
+      },
+      true,
+    )
+    expect(el.volume).toBe(0.25)
+    expect(el.dataset.trackId).toBe('t2')
+    expect(el.src).toContain('t2')
+    expect(player.isUnlocked).toBe(true)
+    expect(el.paused).toBe(false)
+  })
+
+  it('silentHost_staleLease_startsGrace', async () => {
+    vi.useFakeTimers()
+    const start = new Date('2026-06-01T00:00:00.000Z')
+    vi.setSystemTime(start)
+    doc.hidden = false
+    installBrowser()
+    const statuses: ListenAlongStatus[] = []
+    const store = new SessionStore()
+    const session = listenSession(0, start.toISOString())
+    session.transport.state = 'playing'
+    // nodeOnline true but lastSeen will go stale with no projections.
+    store.applySession(session, true)
+    player = new ListenAlongPlayer((s) => statuses.push(s))
+    const el = created[0]
+    if (!el) throw new Error('audio element was not created')
+    player.bind(store)
+    await player.unlock()
+    expect(el.paused).toBe(false)
+
+    // Interval fires on 1s boundaries: lease expires on the 46s tick (>45s).
+    vi.advanceTimersByTime(46_000)
+    expect(statuses).not.toContain('host_offline')
+    expect(el.paused).toBe(false)
+
+    // Grace armed at 46s; expires on the 50s tick.
+    vi.advanceTimersByTime(4_000)
     expect(statuses.at(-1)).toBe('host_offline')
     expect(el.paused).toBe(true)
   })

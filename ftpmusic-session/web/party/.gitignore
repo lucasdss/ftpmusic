@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Accidental `tsc` emit beside sources (tsconfig is noEmit; keep src TypeScript-only).
+src/**/*.js
+src/**/*.js.map
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
