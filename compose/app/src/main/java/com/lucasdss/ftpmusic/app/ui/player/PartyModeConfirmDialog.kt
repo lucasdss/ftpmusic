@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
@@ -62,14 +65,25 @@ import com.lucasdss.ftpmusic.app.ui.spacingXS
 
 /** Pure selection helpers for the Start Party mode picker (unit-testable). */
 object PartyModeConfirmSelection {
-    /** Readability overlay (party-create-readability-auto-spec): labels ≥15sp. */
-    const val LABEL_SP = 15
+    /** Readability overlay (party-create-readability-auto-spec): labels ≥22sp. */
+    const val LABEL_SP = 22
 
     /** Selected hint floor. */
-    const val HINT_SP = 13
+    const val HINT_SP = 20
 
-    /** Art height at picker-ui-spec upper bound (96–120). */
-    const val ART_DP = 120
+    /**
+     * Art slot aspect width:height (5:4 landscape). Width-driven so cards grow
+     * horizontally with a wider dialog instead of tall fixed-height towers.
+     */
+    const val ART_ASPECT_W = 5
+    const val ART_ASPECT_H = 4
+
+    /** Dialog width as percent of window (platform default is too narrow). */
+    const val DIALOG_WIDTH_FRACTION_PERCENT = 94
+
+    fun artAspectRatio(): Float = ART_ASPECT_W.toFloat() / ART_ASPECT_H.toFloat()
+
+    fun dialogWidthFraction(): Float = DIALOG_WIDTH_FRACTION_PERCENT / 100f
 
     fun defaultMode(): PartyListeningMode = PartyListeningMode.HostSpeaker
 
@@ -98,7 +112,10 @@ fun PartyModeConfirmDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        modifier = Modifier.testTag("party_mode_confirm_dialog"),
+        modifier = Modifier
+            .fillMaxWidth(PartyModeConfirmSelection.dialogWidthFraction())
+            .testTag("party_mode_confirm_dialog"),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 stringResource(R.string.player_party_confirm_title),
@@ -114,7 +131,7 @@ fun PartyModeConfirmDialog(
                 Text(
                     stringResource(R.string.player_party_confirm_body),
                     color = Foreground,
-                    fontSize = 15.sp,
+                    fontSize = 22.sp,
                 )
                 Spacer(Modifier.height(spacingM()))
                 PartyModePickerRow(
@@ -224,7 +241,7 @@ private fun PartyModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     val borderColor = if (selected) BrandTeal else Dimmed
     Column(
         modifier
@@ -232,7 +249,7 @@ private fun PartyModeCard(
             .clip(shape)
             .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(spacingXS())
+            .padding(spacingS())
             .testTag(
                 when (mode) {
                     PartyListeningMode.ListenAlong -> "party_mode_card_listen_along"
@@ -241,17 +258,16 @@ private fun PartyModeCard(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val artHeight = PartyModeConfirmSelection.ART_DP.dp
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(artHeight)
+                .aspectRatio(PartyModeConfirmSelection.artAspectRatio())
                 .graphicsLayer {
                     scaleX = if (selected) 1.03f else 1f
                     scaleY = if (selected) 1.03f else 1f
                     alpha = if (selected) 1f else 0.85f
                 }
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(Surface2),
             contentAlignment = Alignment.Center,
         ) {
@@ -260,9 +276,7 @@ private fun PartyModeCard(
                 contentDescription = stringResource(labelRes(mode)),
                 contentScale = ContentScale.Crop,
                 colorFilter = if (selected) null else GreyscaleFilter,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(artHeight),
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(Modifier.height(spacingXS()))

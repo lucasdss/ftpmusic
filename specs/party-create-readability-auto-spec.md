@@ -16,10 +16,11 @@ ADR-0174, Media Auto browse (existing)
 ### Phone — mode picker
 
 1. Keep **AlertDialog** + **side-by-side** select-then-Start (picker-ui-spec).
-2. **Readability overlay** (does not rewrite art 96–120dp bound):
-   - Mode labels ≥ **15.sp**, selected weight SemiBold, unselected Foreground/Muted with clear contrast.
-   - Art height **120.dp** (upper bound of existing picker-ui-spec).
-   - Selected hint ≥ **13.sp**.
+2. **Readability overlay** (large type + horizontal presence, not tall towers):
+   - Mode labels ≥ **22.sp**, selected weight SemiBold, unselected Foreground with clear contrast.
+   - Dialog width **~94%** of window (`DialogProperties(usePlatformDefaultWidth = false)`).
+   - Art slot **5:4 landscape** via `aspectRatio` (width-driven; grows with dialog, not fixed height).
+   - Selected hint ≥ **20.sp**.
 3. Default HostSpeaker; Start disabled while `partyStarting`; history link retained.
 
 ### Phone — invite QR
@@ -53,7 +54,7 @@ ADR-0174, Media Auto browse (existing)
 | Already starting | Start disabled (phone); Auto idle start no-ops or returns busy |
 | Already active | Phone reopens Invite; Auto shows join-code item |
 | Auto connect mid-party | Party folder shows active join-code children |
-| Small phone dialog | Scrollable text Column; art at 120.dp |
+| Small phone dialog | Scrollable text Column; wide dialog + 5:4 art |
 | Invite dismiss | keepScreenOn cleared |
 | Join code blank briefly | Active item subtitle “Starting…” until code present |
 

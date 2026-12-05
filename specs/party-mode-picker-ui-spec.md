@@ -41,4 +41,5 @@ sliding highlight, Start (green) / Cancel (light red), and branded art
   then Start or Cancel.
 - Start passes the selected `PartyListeningMode` into existing
   `confirmStartParty`.
-- Dialog fits small phones (bounded art ~96–120.dp; single selected hint).
+- Dialog fits small phones: ~94% window width (`usePlatformDefaultWidth = false`),
+  landscape art slot **5:4** (width-driven), single selected hint, scrollable body.

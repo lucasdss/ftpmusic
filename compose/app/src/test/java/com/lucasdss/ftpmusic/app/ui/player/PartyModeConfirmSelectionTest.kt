@@ -58,8 +58,12 @@ class PartyModeConfirmSelectionTest {
 
     @Test
     fun `readability overlay floors match spec`() {
-        assertEquals(15, PartyModeConfirmSelection.LABEL_SP)
-        assertEquals(13, PartyModeConfirmSelection.HINT_SP)
-        assertEquals(120, PartyModeConfirmSelection.ART_DP)
+        assertEquals(22, PartyModeConfirmSelection.LABEL_SP)
+        assertEquals(20, PartyModeConfirmSelection.HINT_SP)
+        assertEquals(5, PartyModeConfirmSelection.ART_ASPECT_W)
+        assertEquals(4, PartyModeConfirmSelection.ART_ASPECT_H)
+        assertEquals(94, PartyModeConfirmSelection.DIALOG_WIDTH_FRACTION_PERCENT)
+        assertEquals(1.25f, PartyModeConfirmSelection.artAspectRatio(), 0.001f)
+        assertEquals(0.94f, PartyModeConfirmSelection.dialogWidthFraction(), 0.001f)
     }
 }
