@@ -7,10 +7,11 @@ import org.junit.Test
 class SyncNavChromeTest {
 
     @Test
-    fun `bottom bar hidden on connect and syncing`() {
+    fun `bottom bar hidden on connect syncing and nowplaying`() {
         assertFalse(SyncNavChrome.showBottomBar("connect"))
         assertFalse(SyncNavChrome.showBottomBar("syncing?returnTo=home"))
         assertFalse(SyncNavChrome.showBottomBar("syncing"))
+        assertFalse(SyncNavChrome.showBottomBar("nowplaying"))
         assertTrue(SyncNavChrome.showBottomBar("home"))
         assertTrue(SyncNavChrome.showBottomBar("library"))
     }

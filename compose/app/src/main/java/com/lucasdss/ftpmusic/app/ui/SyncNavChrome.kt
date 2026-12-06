@@ -1,10 +1,11 @@
 package com.lucasdss.ftpmusic.app.ui
 
-/** Bottom bar / back policy for connect + first-login syncing routes. */
+/** Bottom bar / back policy for connect, syncing, and full Now Playing. */
 object SyncNavChrome {
     fun showBottomBar(route: String?): Boolean {
         if (route.isNullOrBlank()) return true
         if (route == "connect") return false
+        if (route == "nowplaying") return false
         if (route.startsWith("syncing")) return false
         return true
     }

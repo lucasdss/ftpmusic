@@ -313,7 +313,6 @@ fun PlayerBar(
                             partySuggestionCount = partySuggestionCount,
                             onOpenPartySuggestions = onOpenPartySuggestions,
                         )
-                        Spacer(Modifier.height(spacingXS()))
 
                         // ── Main body — fixed layout, no scrolling (design v4) ──
                         PlayerMainBody(
@@ -903,7 +902,7 @@ private fun PlayerFullHeader(
         }
         // Top bar with back, title, sleep timer, cast
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingM()),
+            Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingS()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -1071,16 +1070,17 @@ private fun ColumnScope.PlayerMainBody(
 ) {
     val transportView = LocalView.current
     with(state) {
-        Column(Modifier.weight(1f).padding(bottom = spacing3XL())) {
+        // Clear overlaid queue peek (~handle + up-next row) so transport never sits under it.
+        Column(Modifier.weight(1f).padding(bottom = nowPlayingQueuePeekClearance())) {
             // Playback errors: AppHeader IssueStatusIcon + sheet (ADR-0120).
             // Swipeable album art — left = next, right = prev.
-            // Flexible area: art shrinks to fit the screen (never scrolls).
+            // Flexible area: art expands to fill the available square (never scrolls).
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.TopCenter,
             ) {
-                val artSizeDp = minOf(maxWidth.value, maxHeight.value)
-                    .coerceIn(0f, 224f).dp
+                val sideInset = spacing2XL()
+                val artSizeDp = nowPlayingArtSize(maxWidth, maxHeight, sideInset)
                 // Neighboring track art for the swipe preview (nextTracks
                 // starts at index 0, so prev/current/next are all present).
                 val currentIdx = nextTracks.indexOfFirst { it.isCurrent }
@@ -1109,7 +1109,7 @@ private fun ColumnScope.PlayerMainBody(
                         onSkipPrev()
                     },
                     artSize = artSizeDp,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = spacingL()),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -1247,7 +1247,7 @@ private fun ColumnScope.PlayerMainBody(
             Spacer(Modifier.height(spacingM()))
             // Transport controls
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = spacing2XL()),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1275,7 +1275,7 @@ private fun ColumnScope.PlayerMainBody(
                     )
                 }
                 Box(
-                    Modifier.size(miniPlayerHeight())
+                    Modifier.size(playButtonSize())
                         .clip(RoundedCornerShape(cornerL()))
                         .background(
                             Brush.linearGradient(
@@ -3016,6 +3016,20 @@ internal fun swipeDecision(offsetPx: Float, thresholdPx: Float): SwipeDecision =
 }
 
 /**
+ * Square art size for the Now Playing hero: fill the flexible slot up to
+ * [maxWidth] − 2×[sideInset], limited by [maxHeight]. Never exceeds either axis.
+ */
+@VisibleForTesting
+internal fun nowPlayingArtSize(maxWidth: Dp, maxHeight: Dp, sideInset: Dp): Dp {
+    val widthBudget = (maxWidth - sideInset * 2).coerceAtLeast(0.dp)
+    return minOf(widthBudget, maxHeight).coerceAtLeast(0.dp)
+}
+
+/** Bottom pad so title/seek/transport clear the overlaid queue peek strip. */
+@Composable
+private fun nowPlayingQueuePeekClearance(): Dp = adp(92f)
+
+/**
  * Design v4 swipeable album art: left swipe = next track, right swipe = prev.
  * The art follows the finger at 25% translate + a slight rotation, with spring
  * overshoot back to center on release under the threshold (55dp). Next/prev
@@ -3031,7 +3045,11 @@ private fun SwipeableAlbumArt(
     onNext: () -> Unit,
     onPrev: () -> Unit,
     modifier: Modifier = Modifier,
-    artSize: Dp = (LocalConfiguration.current.screenWidthDp * 0.6f).coerceAtMost(224f).dp,
+    artSize: Dp = nowPlayingArtSize(
+        maxWidth = LocalConfiguration.current.screenWidthDp.dp,
+        maxHeight = LocalConfiguration.current.screenWidthDp.dp,
+        sideInset = spacing2XL(),
+    ),
     nextCoverArtUrl: String? = null,
     prevCoverArtUrl: String? = null,
 ) {
