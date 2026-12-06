@@ -207,14 +207,33 @@ object PartyApplyPolicy {
      * Pure seeks move the player whenever the positions differ. Every other
      * apply keeps [HEARTBEAT_SEEK_GAP_MS] so a playhead about one heartbeat
      * behind does not rewind the speaker on pause or volume.
+     *
+     * [allowCommandSeek] is false for session→phone sync (SSE welcome /
+     * snapshot). Shared Speaker phone is SoT; only host-CAS pure seeks and
+     * compact SSE transport deltas (guest SPA scrub) pass true.
      */
     fun shouldSeekPlayer(
         pureSeek: Boolean,
         playerPositionMs: Long,
         sessionPositionMs: Long,
+        allowCommandSeek: Boolean = true,
     ): Boolean {
+        if (!allowCommandSeek) return false
         if (sessionPositionMs < 0) return false
         val delta = kotlin.math.abs(playerPositionMs - sessionPositionMs)
         return if (pureSeek) delta > 0 else delta > HEARTBEAT_SEEK_GAP_MS
+    }
+
+    /**
+     * Compact SSE transport delta: revision advanced and position-only change.
+     * Welcome / GET-snapshot must not use this (stale playhead after SSE gap).
+     */
+    fun allowSseCompactDeltaCommandSeek(
+        prev: PartySessionDocument?,
+        session: PartySessionDocument,
+    ): Boolean {
+        if (prev == null) return false
+        if (session.revision <= prev.revision) return false
+        return isPurePositionSeek(prev.transport, session.transport)
     }
 }

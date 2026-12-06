@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.party
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -193,6 +194,58 @@ class PartyJsonTest {
         // Same-rev SSE echo must not apply; caller treats null as ignore-or-resync.
         val data = """{"revision":4,"changes":[{"type":"transport","data":{"state":"playing"}}]}"""
         assertEquals(null, PartyJson.applyCompactDelta(prev, data))
+    }
+
+    @Test
+    fun applyCompactDelta_seekOmitsZeroPosition_parsesZeroAndIsPure() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = listOf(PartyQueueEntry(entryId = "e1", trackId = "t1")),
+            transport = PartyTransport(
+                state = "playing",
+                entryId = "e1",
+                trackId = "t1",
+                positionMs = 45_000L,
+                volume = 0.8f,
+            ),
+        )
+        // Go omitempty drops positionMs=0; optLong reads missing as 0.
+        val data = """
+            {"revision":4,"changes":[
+              {"type":"transport","data":{"state":"playing","entryId":"e1","trackId":"t1","volume":0.8}}
+            ]}
+        """.trimIndent()
+        val next = PartyJson.applyCompactDelta(prev, data)!!
+        assertEquals(0L, next.transport.positionMs)
+        assertTrue(PartyApplyPolicy.allowSseCompactDeltaCommandSeek(prev, next))
+    }
+
+    @Test
+    fun applyCompactDelta_seekOmitsVolume_notPureWhenPrevVolumeSet() {
+        val prev = PartySessionDocument(
+            id = "s",
+            joinCode = "c",
+            revision = 3,
+            queue = listOf(PartyQueueEntry(entryId = "e1", trackId = "t1")),
+            transport = PartyTransport(
+                state = "playing",
+                entryId = "e1",
+                trackId = "t1",
+                positionMs = 45_000L,
+                volume = 0.8f,
+            ),
+        )
+        val data = """
+            {"revision":4,"changes":[
+              {"type":"transport","data":{"state":"playing","entryId":"e1","trackId":"t1","positionMs":12000}}
+            ]}
+        """.trimIndent()
+        val next = PartyJson.applyCompactDelta(prev, data)!!
+        assertEquals(null, next.transport.volume)
+        assertFalse(PartyApplyPolicy.isPurePositionSeek(prev.transport, next.transport))
+        assertFalse(PartyApplyPolicy.allowSseCompactDeltaCommandSeek(prev, next))
     }
 
     @Test

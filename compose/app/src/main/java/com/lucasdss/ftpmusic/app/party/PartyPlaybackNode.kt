@@ -137,9 +137,16 @@ class PartyPlaybackNode @Inject constructor(
                     intentPositionMs = seated.positionMs,
                 )
                 if (needTransport) {
+                    val pureSeek = PartyApplyPolicy.isPurePositionSeek(
+                        prev?.transport,
+                        session.transport,
+                    )
+                    // Host scrub only — pause/play/volume must not yank playhead.
                     applyTransport(
-                        seated,
-                        PartyApplyPolicy.isPurePositionSeek(prev?.transport, session.transport),
+                        intent = seated,
+                        pureSeek = pureSeek,
+                        allowCommandSeek = pureSeek,
+                        armSettleOnEntryChange = entryChanged,
                     )
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
@@ -217,7 +224,8 @@ class PartyPlaybackNode @Inject constructor(
         when (name) {
             "welcome" -> {
                 val session = PartyJson.sessionFromWelcomeOrDelta(data) ?: return
-                applySession(session)
+                // Never sync-seek from welcome (incl. SSE reconnect / higher rev).
+                applySession(session, allowCommandSeek = false)
                 resyncSuggestions()
             }
 
@@ -232,7 +240,11 @@ class PartyPlaybackNode @Inject constructor(
                 if (local != null && deltaRev >= 0L && deltaRev <= local.revision) return
                 val applied = PartyJson.applyCompactDelta(lastSession, data)
                 if (applied != null) {
-                    applySession(applied)
+                    val allowSeek = PartyApplyPolicy.allowSseCompactDeltaCommandSeek(
+                        prev = lastSession,
+                        session = applied,
+                    )
+                    applySession(applied, allowCommandSeek = allowSeek)
                     return
                 }
                 com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
@@ -247,7 +259,8 @@ class PartyPlaybackNode @Inject constructor(
                     )
                     return
                 }
-                applySession(snap)
+                // Full snapshot is not a guest scrub command — never sync-seek.
+                applySession(snap, allowCommandSeek = false)
             }
 
             "projection" -> {
@@ -294,7 +307,10 @@ class PartyPlaybackNode @Inject constructor(
         }
     }
 
-    private suspend fun applySession(session: PartySessionDocument) = applyMutex.withLock {
+    private suspend fun applySession(
+        session: PartySessionDocument,
+        allowCommandSeek: Boolean,
+    ) = applyMutex.withLock {
         val prev = lastSession
         val intent = PartyQueueApplier.toIntent(session)
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
@@ -358,9 +374,15 @@ class PartyPlaybackNode @Inject constructor(
                     intentPositionMs = seated.positionMs,
                 )
                 if (needTransport) {
+                    val pureSeek = PartyApplyPolicy.isPurePositionSeek(
+                        prev?.transport,
+                        session.transport,
+                    )
                     applyTransport(
-                        seated,
-                        PartyApplyPolicy.isPurePositionSeek(prev?.transport, session.transport),
+                        intent = seated,
+                        pureSeek = pureSeek,
+                        allowCommandSeek = allowCommandSeek,
+                        armSettleOnEntryChange = entryChanged,
                     )
                     if (!queueChanged || skipQueueRebuild) {
                         playbackManager.noteLocalQueueMutation(500L)
@@ -430,14 +452,25 @@ class PartyPlaybackNode @Inject constructor(
         playbackManager.noteLocalQueueMutation(3_000L)
     }
 
-    private fun applyTransport(intent: PartyPlaybackIntent, pureSeek: Boolean) {
-        settleUntilElapsedMs = SystemClock.elapsedRealtime() + PartyApplyPolicy.HEARTBEAT_SETTLE_WINDOW_MS
-        playbackManager.applyPartyTransport(
+    private fun applyTransport(
+        intent: PartyPlaybackIntent,
+        pureSeek: Boolean,
+        allowCommandSeek: Boolean,
+        armSettleOnEntryChange: Boolean,
+    ) {
+        val landed = playbackManager.applyPartyTransport(
             index = intent.startIndex,
             playing = intent.playing,
             positionMs = intent.positionMs,
             pureSeek = pureSeek,
+            allowCommandSeek = allowCommandSeek,
         )
+        // Settle only after a real command seek / JumpTo or entry change —
+        // not on position-only sync drift that we refused to seek.
+        if (landed || armSettleOnEntryChange) {
+            settleUntilElapsedMs =
+                SystemClock.elapsedRealtime() + PartyApplyPolicy.HEARTBEAT_SETTLE_WINDOW_MS
+        }
     }
 
     private suspend fun runHeartbeatLoop(sessionId: String, memberToken: String) {

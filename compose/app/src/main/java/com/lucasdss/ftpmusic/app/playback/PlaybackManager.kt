@@ -1440,15 +1440,20 @@ class PlaybackManager @Inject constructor(
 
     /**
      * Web Jam transport projection: jump to index + play/pause/seek without Dual rebuild.
+     *
+     * @param allowCommandSeek false for SSE welcome/snapshot sync — Shared Speaker
+     * phone is SoT and must not seekTo(session.positionMs) to catch up.
+     * @return true when an index JumpTo or same-entry seek landed (arm settle).
      */
     fun applyPartyTransport(
         index: Int,
         playing: Boolean,
         positionMs: Long,
         pureSeek: Boolean = false,
-    ) {
+        allowCommandSeek: Boolean = true,
+    ): Boolean {
         val merged = dualQueue.getMerged()
-        if (merged.isEmpty()) return
+        if (merged.isEmpty()) return false
         val si = index.coerceIn(0, merged.lastIndex)
         // Canonical −1 while casting means the CastPlayer mediaId is unmapped.
         // Jumping on every −1 thrashes play() (party+Cast silence). If the
@@ -1463,6 +1468,7 @@ class PlaybackManager @Inject constructor(
             // the pre-jump item's clock to the destination (2s deadband poison).
             playQueueItem(si, playWhenReady = playing, startPositionMs = positionMs)
         }
+        var sought = false
         val player = PlayerHolder.player
         if (player != null) {
             if (playing) {
@@ -1470,16 +1476,34 @@ class PlaybackManager @Inject constructor(
             } else {
                 player.pause()
             }
-            // Pure position seeks always land. Pause, skip, and volume keep the
-            // 2s deadband so a heartbeat about 1s behind does not rewind.
+            // Command seeks only (host CAS scrub / compact SSE guest scrub).
             // After JumpTo the destination seat already carries positionMs.
+            val from = player.currentPosition
             if (!jumped &&
-                PartyApplyPolicy.shouldSeekPlayer(pureSeek, player.currentPosition, positionMs)
+                PartyApplyPolicy.shouldSeekPlayer(
+                    pureSeek = pureSeek,
+                    playerPositionMs = from,
+                    sessionPositionMs = positionMs,
+                    allowCommandSeek = allowCommandSeek,
+                )
             ) {
                 PlayerHolder.lastTransportAction = "PARTY_TRANSPORT"
                 player.seekTo(positionMs)
+                sought = true
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-party",
+                    "seek applyCommand from=$from to=$positionMs pure=$pureSeek",
+                )
+            } else if (!jumped && !allowCommandSeek &&
+                kotlin.math.abs(from - positionMs) > 0 && positionMs >= 0
+            ) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-party",
+                    "seek skipSync from=$from to=$positionMs pure=$pureSeek",
+                )
             }
         }
+        return jumped || sought
     }
 
     /**

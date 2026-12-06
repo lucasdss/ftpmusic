@@ -29,6 +29,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -205,8 +206,328 @@ class PartyPlaybackApplyTest {
         every { mockPlayer.currentPosition } returns 45_000L
         every { mockPlayer.isPlaying } returns true
         every { mockPlayer.mediaItemCount } returns 2
-        m.applyPartyTransport(index = 0, playing = true, positionMs = 0L)
+        // Host CAS scrub / guest command: pureSeek + allowCommandSeek.
+        m.applyPartyTransport(
+            index = 0,
+            playing = true,
+            positionMs = 0L,
+            pureSeek = true,
+            allowCommandSeek = true,
+        )
         verify { mockPlayer.seekTo(0L) }
+    }
+
+    @Test
+    fun applyPartyTransport_welcomeSync_staleZero_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        // SSE welcome / snapshot: never sync-seek even with multi-minute gap.
+        assertFalse(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 0L,
+                pureSeek = true,
+                allowCommandSeek = false,
+            ),
+        )
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_compactDeltaCommand_pureSeek_seeks() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        assertTrue(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 12_000L,
+                pureSeek = true,
+                allowCommandSeek = true,
+            ),
+        )
+        verify { mockPlayer.seekTo(12_000L) }
+    }
+
+    @Test
+    fun applyPartyTransport_pauseWithStalePosition_commandFalse_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        m.applyPartyTransport(
+            index = 0,
+            playing = false,
+            positionMs = 0L,
+            pureSeek = false,
+            allowCommandSeek = false,
+        )
+        verify { mockPlayer.pause() }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_hostCasScrub_pureSeek_seeks() {
+        // Production host CAS: allowCommandSeek = isPurePositionSeek = true.
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        assertTrue(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 8_000L,
+                pureSeek = true,
+                allowCommandSeek = true,
+            ),
+        )
+        verify { mockPlayer.seekTo(8_000L) }
+    }
+
+    @Test
+    fun applyPartyTransport_indexJump_stillSeatsWhenSyncSeekForbidden() {
+        // Welcome/snapshot may change entry; JumpTo must still seat even though
+        // same-entry sync seek is forbidden. playQueueItem only seekTo when
+        // startPositionMs > 0.
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        assertTrue(
+            m.applyPartyTransport(
+                index = 1,
+                playing = true,
+                positionMs = 5_000L,
+                pureSeek = false,
+                allowCommandSeek = false,
+            ),
+        )
+        // JumpTo path seats the new index; not blocked by allowCommandSeek=false.
+        verify { mockPlayer.seekTo(5_000L) }
+    }
+
+    @Test
+    fun applyPartyTransport_playResume_largeGap_commandFalse_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns false
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns false
+        assertFalse(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 0L,
+                pureSeek = false,
+                allowCommandSeek = false,
+            ),
+        )
+        verify { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_negativePosition_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentPosition } returns 10_000L
+        every { mockPlayer.isPlaying } returns true
+        assertFalse(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = -1L,
+                pureSeek = true,
+                allowCommandSeek = true,
+            ),
+        )
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_indexJump_positionZero_seeksDefaultIndex() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns true
+        assertTrue(
+            m.applyPartyTransport(
+                index = 1,
+                playing = true,
+                positionMs = 0L,
+                pureSeek = false,
+                allowCommandSeek = false,
+            ),
+        )
+        verify { mockPlayer.seekToDefaultPosition(1) }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun applyPartyTransport_sameIndexEntryChange_commandFalse_doesNotSeek() {
+        // Same-index playEntry/previous hole: not pureSeek, JumpTo does not run,
+        // restart-from-0 is lost. Pin accepted behavior until production changes.
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns false
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 45_000L
+        every { mockPlayer.isPlaying } returns false
+        assertFalse(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 0L,
+                pureSeek = false,
+                allowCommandSeek = false,
+            ),
+        )
+        verify { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify(exactly = 0) { mockPlayer.seekToDefaultPosition(any()) }
+    }
+
+    @Test
+    fun applyPartyTransport_castUnmapped_commandFalse_doesNotSeekOrJump() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        PlayerHolder.isCasting = true
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.isPlaying } returns false
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.isPlaying } returns false
+        every { mockPlayer.currentPosition } returns 0L
+        every { mockPlayer.currentMediaItem } returns null
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.mediaItemCount } returns 2
+
+        assertFalse(
+            m.applyPartyTransport(
+                index = 1,
+                playing = true,
+                positionMs = 5_000L,
+                pureSeek = false,
+                allowCommandSeek = false,
+            ),
+        )
+        assertTrue(actions.none { it is CastQueueAction.JumpTo })
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify { mockPlayer.play() }
+    }
+
+    @Test
+    fun applyPartyTransport_identicalPosition_commandTrue_doesNotSeek() {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns 12_000L
+        every { mockPlayer.isPlaying } returns true
+        every { mockPlayer.mediaItemCount } returns 2
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        every { mockPlayer.currentPosition } returns 12_000L
+        every { mockPlayer.isPlaying } returns true
+        assertFalse(
+            m.applyPartyTransport(
+                index = 0,
+                playing = true,
+                positionMs = 12_000L,
+                pureSeek = true,
+                allowCommandSeek = true,
+            ),
+        )
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
     }
 
     @Test
