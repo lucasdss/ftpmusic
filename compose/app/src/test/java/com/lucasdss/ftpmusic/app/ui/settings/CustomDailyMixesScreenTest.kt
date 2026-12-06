@@ -199,6 +199,35 @@ class CustomDailyMixesScreenTest {
     }
 
     @Test
+    fun `list shows drag handles for Home order`() {
+        stubDefaults()
+        coEvery { repository.getAll() } returns listOf(
+            mix(1L, "Rock Mix"),
+            mix(2L, "Jazz Mix", MixFilters(genres = listOf("Jazz"))),
+        )
+
+        render()
+
+        composeRule.onNodeWithText("Drag to set Home shelf order").assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_mix_drag_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_mix_drag_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("mix_cover_art").assertDoesNotExist()
+    }
+
+    @Test
+    fun `editor shows expanded cover hero`() {
+        stubDefaults()
+        coEvery { repository.getAll() } returns emptyList()
+
+        render()
+        composeRule.onNodeWithTag("custom_mixes_add").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mix_cover_art").assertIsDisplayed()
+        composeRule.onNodeWithTag("mix_cover_section").assertIsDisplayed()
+    }
+
+    @Test
     fun `missing source genres surface as a row warning`() {
         stubDefaults()
         coEvery { repository.getAll() } returns listOf(mix(1L, "Rock Mix"))

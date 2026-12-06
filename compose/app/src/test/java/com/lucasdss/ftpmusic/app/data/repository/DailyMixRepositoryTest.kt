@@ -240,6 +240,7 @@ class DailyMixRepositoryTest {
     @Test
     fun `addMix keeps every genre without a cap and stores artist ids`() = runTest {
         val inserted = slot<CustomMixEntity>()
+        coEvery { customMixDao.maxSortOrder() } returns 4
         coEvery { customMixDao.insertIfUnderCap(capture(inserted), any()) } returns 9L
         val genres = (1..12).map { "G$it" }
 
@@ -256,6 +257,13 @@ class DailyMixRepositoryTest {
         assertTrue(inserted.captured.includeFavoriteArtists)
         assertEquals(DailyMixRepository.KIND_MIXED, inserted.captured.sourceKind)
         assertTrue(inserted.captured.autoCache)
+        assertEquals(5, inserted.captured.sortOrder)
+    }
+
+    @Test
+    fun `reorderMixes writes ordered ids`() = runTest {
+        repository.reorderMixes(listOf(3L, 1L, 2L))
+        coVerify { customMixDao.reorderByIds(listOf(3L, 1L, 2L)) }
     }
 
     @Test

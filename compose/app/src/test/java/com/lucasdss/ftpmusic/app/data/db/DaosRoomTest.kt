@@ -374,6 +374,19 @@ class DaosRoomTest {
     }
 
     @Test
+    fun `reorderByIds sets Home shelf order`() = runBlocking {
+        val dao = db.customMixDao()
+        val a = dao.insert(CustomMixEntity(name = "A", sourceKind = "genres", genresJson = "A", sortOrder = 0))
+        val b = dao.insert(CustomMixEntity(name = "B", sourceKind = "genres", genresJson = "B", sortOrder = 1))
+        val c = dao.insert(CustomMixEntity(name = "C", sourceKind = "genres", genresJson = "C", sortOrder = 2))
+
+        dao.reorderByIds(listOf(c, a, b))
+
+        assertEquals(listOf(c, a, b), dao.getAll().map { it.id })
+        assertEquals(listOf(0, 1, 2), dao.getAll().map { it.sortOrder })
+    }
+
+    @Test
     fun `deleting a mix cascades daily rows and cache ownership`() = runBlocking {
         val mixDao = db.customMixDao()
         val mixId = mixDao.insert(CustomMixEntity(name = "Rock Mix", sourceKind = "genres", genresJson = "Rock"))

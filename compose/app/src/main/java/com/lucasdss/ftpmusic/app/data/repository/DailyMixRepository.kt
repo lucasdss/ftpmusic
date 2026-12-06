@@ -58,6 +58,8 @@ data class CustomMix(
     /** Local fixed cover: [CollectionCoverKind.NAVIDROME] | [CollectionCoverKind.LOCAL]. */
     val fixedCoverKind: String? = null,
     val fixedCoverValue: String? = null,
+    /** Home shelf + Settings list order (ascending). */
+    val sortOrder: Int = 0,
 )
 
 /**
@@ -210,13 +212,14 @@ class DailyMixRepository @Inject constructor(
         if (top.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         customMixDao.seedOnce(
-            top.map { genre ->
+            top.mapIndexed { index, genre ->
                 CustomMixEntity(
                     name = "${genre.name} Mix".take(NAME_MAX),
                     sourceKind = KIND_GENRES,
                     genresJson = genre.name,
                     isDefault = true,
                     createdAt = now,
+                    sortOrder = index,
                 )
             },
             MAX_MIXES,
@@ -231,15 +234,23 @@ class DailyMixRepository @Inject constructor(
         allowCrossMixFill: Boolean = false,
     ): Long? = withContext(ioDispatcher) {
         val normalized = normalize(name, filters) ?: return@withContext null
+        val nextOrder = customMixDao.maxSortOrder() + 1
         val id = customMixDao.insertIfUnderCap(
             normalized.toEntity(
                 autoCache = autoCache,
                 allowCrossMixFill = allowCrossMixFill,
                 isDefault = false,
+                sortOrder = nextOrder,
             ),
             MAX_MIXES,
         )
         if (id == -1L) null else id
+    }
+
+    /** Persist Home/Settings list order from a full ordered id list. */
+    suspend fun reorderMixes(orderedIds: List<Long>) = withContext(ioDispatcher) {
+        if (orderedIds.isEmpty()) return@withContext
+        customMixDao.reorderByIds(orderedIds)
     }
 
     /**
@@ -271,8 +282,11 @@ class DailyMixRepository @Inject constructor(
                 isDefault = false,
                 id = old.id,
                 createdAt = old.createdAt,
+                sortOrder = old.sortOrder,
                 fixedCoverKind = old.fixedCoverKind,
                 fixedCoverValue = old.fixedCoverValue,
+                activeDailyMixId = old.activeDailyMixId,
+                pendingDailyMixId = old.pendingDailyMixId,
             ),
         )
         when {
@@ -937,6 +951,7 @@ private fun CustomMixEntity.toDomain(): CustomMix = CustomMix(
     allowCrossMixFill = allowCrossMixFill,
     fixedCoverKind = fixedCoverKind,
     fixedCoverValue = fixedCoverValue,
+    sortOrder = sortOrder,
 )
 
 private fun CustomMixEntity.toEntity(
@@ -945,8 +960,11 @@ private fun CustomMixEntity.toEntity(
     isDefault: Boolean,
     id: Long = this.id,
     createdAt: Long = this.createdAt,
+    sortOrder: Int = this.sortOrder,
     fixedCoverKind: String? = this.fixedCoverKind,
     fixedCoverValue: String? = this.fixedCoverValue,
+    activeDailyMixId: Int? = this.activeDailyMixId,
+    pendingDailyMixId: Int? = this.pendingDailyMixId,
 ): CustomMixEntity = CustomMixEntity(
     id = id,
     name = name,
@@ -959,6 +977,7 @@ private fun CustomMixEntity.toEntity(
     allowCrossMixFill = allowCrossMixFill,
     isDefault = isDefault,
     createdAt = createdAt,
+    sortOrder = sortOrder,
     fixedCoverKind = fixedCoverKind,
     fixedCoverValue = fixedCoverValue,
     activeDailyMixId = activeDailyMixId,

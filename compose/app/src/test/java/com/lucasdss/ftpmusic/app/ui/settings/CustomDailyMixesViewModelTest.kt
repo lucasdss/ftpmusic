@@ -165,6 +165,8 @@ class CustomDailyMixesViewModelTest {
 
         coVerify { coverStore.rekey("mix", "mix_new_999.jpg", "42") }
         coVerify { repository.setFixedCover(42L, CollectionCoverKind.LOCAL, "mix_42.jpg") }
+        assertEquals(42L, model.state.value.editor?.mixId)
+        assertEquals("mix_42.jpg", model.state.value.editor?.fixedCoverValue)
     }
 
     @Test
@@ -332,7 +334,8 @@ class CustomDailyMixesViewModelTest {
                 false,
             )
         }
-        assertNull(model.state.value.editor)
+        assertEquals(1L, model.state.value.editor?.mixId)
+        assertFalse(model.state.value.editor!!.isNew)
         assertEquals("\"My Mix\" added", model.toast.value)
     }
 
@@ -397,7 +400,27 @@ class CustomDailyMixesViewModelTest {
     }
 
     @Test
-    fun `save called twice adds only one mix`() = runTest(testDispatcher) {
+    fun `applyLocalReorder updates list and persists after debounce`() = runTest(testDispatcher) {
+        coEvery { repository.getAll() } returns listOf(
+            mix(id = 1L, name = "A"),
+            mix(id = 2L, name = "B"),
+            mix(id = 3L, name = "C"),
+        )
+        val model = vm()
+        advanceUntilIdle()
+
+        model.applyLocalReorder(0, 2)
+        assertEquals(listOf(2L, 3L, 1L), model.state.value.mixes.map { it.id })
+        assertEquals(listOf(0, 1, 2), model.state.value.mixes.map { it.sortOrder })
+
+        advanceTimeBy(350)
+        advanceUntilIdle()
+
+        coVerify { repository.reorderMixes(listOf(2L, 3L, 1L)) }
+    }
+
+    @Test
+    fun `save called twice adds once then updates`() = runTest(testDispatcher) {
         val model = vm()
         advanceUntilIdle()
         model.openNew()
@@ -410,6 +433,9 @@ class CustomDailyMixesViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { repository.addMix(any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            repository.updateMix(1L, "My Mix", MixFilters(genres = listOf("Rock")), false, false)
+        }
     }
 
     @Test
@@ -432,6 +458,8 @@ class CustomDailyMixesViewModelTest {
                 false,
             )
         }
+        assertEquals(9L, model.state.value.editor?.mixId)
+        assertEquals("New", model.state.value.editor?.name)
         assertEquals("\"New\" saved", model.toast.value)
     }
 

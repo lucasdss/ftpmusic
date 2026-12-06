@@ -105,9 +105,30 @@ class CustomDailyMixesViewModel @Inject constructor(
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
     private var artistSearchJob: Job? = null
+    private var reorderCommitJob: Job? = null
+    private var orderVersion: Long = 0L
 
     init {
         load()
+    }
+
+    /** Optimistic list reorder during drag; persists after 350ms idle. */
+    fun applyLocalReorder(fromIndex: Int, toIndex: Int) {
+        val mixes = _state.value.mixes
+        if (fromIndex < 0 || fromIndex >= mixes.size || toIndex < 0 || toIndex >= mixes.size) return
+        if (fromIndex == toIndex) return
+        val mutable = mixes.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        val ordered = mutable.mapIndexed { index, mix -> mix.copy(sortOrder = index) }
+        _state.value = _state.value.copy(mixes = ordered)
+        val version = ++orderVersion
+        reorderCommitJob?.cancel()
+        reorderCommitJob = viewModelScope.launch {
+            delay(350)
+            if (version != orderVersion) return@launch
+            repository.reorderMixes(_state.value.mixes.map { it.id })
+        }
     }
 
     fun load() {
@@ -474,22 +495,34 @@ class CustomDailyMixesViewModel @Inject constructor(
                     _toast.value = "\"$name\" saved"
                     mixId
                 }
-                when {
-                    editor.clearFixedCover -> repository.clearFixedCover(savedId)
-
+                val resolvedCoverValue = when {
+                    editor.clearFixedCover -> null
                     editor.fixedCoverKind != null && editor.fixedCoverValue != null -> {
-                        val value = resolveFixedCoverValueForSave(
+                        resolveFixedCoverValueForSave(
                             mixIdWasNull = mixId == null,
                             savedId = savedId,
                             kind = editor.fixedCoverKind,
                             value = editor.fixedCoverValue,
                         )
-                        if (value != null) {
-                            repository.setFixedCover(savedId, editor.fixedCoverKind, value)
-                        }
+                    }
+                    else -> editor.fixedCoverValue
+                }
+                when {
+                    editor.clearFixedCover -> repository.clearFixedCover(savedId)
+                    editor.fixedCoverKind != null && resolvedCoverValue != null -> {
+                        repository.setFixedCover(savedId, editor.fixedCoverKind, resolvedCoverValue)
                     }
                 }
-                _state.value = _state.value.copy(editor = null)
+                // Stay on the editor after commit; new mixes become edits (mixId bound).
+                _state.value = _state.value.copy(
+                    editor = editor.copy(
+                        mixId = savedId,
+                        name = name,
+                        clearFixedCover = false,
+                        fixedCoverKind = if (editor.clearFixedCover) null else editor.fixedCoverKind,
+                        fixedCoverValue = if (editor.clearFixedCover) null else resolvedCoverValue,
+                    ),
+                )
                 load()
             } finally {
                 _state.value = _state.value.copy(isSaving = false)

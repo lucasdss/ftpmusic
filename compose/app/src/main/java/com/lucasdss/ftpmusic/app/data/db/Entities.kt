@@ -522,6 +522,8 @@ data class CustomMixEntity(
     @ColumnInfo(name = "allow_cross_mix_fill", defaultValue = "0") val allowCrossMixFill: Boolean = false,
     @ColumnInfo(name = "is_default") val isDefault: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    /** Home shelf + Settings list order (ascending). Backfilled from id on migrate. */
+    @ColumnInfo(name = "sort_order", defaultValue = "0") val sortOrder: Int = 0,
     /** Local fixed cover: "navidrome" | "local" (ADR 0115). Survives regeneration. */
     @ColumnInfo(name = "fixed_cover_kind") val fixedCoverKind: String? = null,
     @ColumnInfo(name = "fixed_cover_value") val fixedCoverValue: String? = null,

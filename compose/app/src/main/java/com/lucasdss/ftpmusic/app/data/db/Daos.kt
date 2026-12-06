@@ -2217,10 +2217,10 @@ interface GenreMixDao {
 
 @Dao
 interface CustomMixDao {
-    @Query("SELECT * FROM custom_mixes ORDER BY id ASC")
+    @Query("SELECT * FROM custom_mixes ORDER BY sort_order ASC, id ASC")
     suspend fun getAll(): List<CustomMixEntity>
 
-    @Query("SELECT * FROM custom_mixes ORDER BY id ASC")
+    @Query("SELECT * FROM custom_mixes ORDER BY sort_order ASC, id ASC")
     fun getAllFlow(): Flow<List<CustomMixEntity>>
 
     @Query("SELECT * FROM custom_mixes WHERE id = :id")
@@ -2228,6 +2228,9 @@ interface CustomMixDao {
 
     @Query("SELECT COUNT(*) FROM custom_mixes")
     suspend fun count(): Int
+
+    @Query("SELECT COALESCE(MAX(sort_order), -1) FROM custom_mixes")
+    suspend fun maxSortOrder(): Int
 
     @Insert
     suspend fun insert(mix: CustomMixEntity): Long
@@ -2237,6 +2240,9 @@ interface CustomMixDao {
 
     @Update
     suspend fun update(mix: CustomMixEntity)
+
+    @Query("UPDATE custom_mixes SET sort_order = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: Long, sortOrder: Int)
 
     @Query(
         """
@@ -2283,6 +2289,12 @@ interface CustomMixDao {
     @Transaction
     suspend fun insertIfUnderCap(mix: CustomMixEntity, maxMixes: Int): Long =
         if (count() >= maxMixes) -1L else insert(mix)
+
+    /** Rewrite Home/Settings order from a full id list (index = sort_order). */
+    @Transaction
+    suspend fun reorderByIds(orderedIds: List<Long>) {
+        orderedIds.forEachIndexed { index, id -> updateSortOrder(id, index) }
+    }
 
     @Query("SELECT * FROM custom_mix_state WHERE id = 1")
     suspend fun getState(): CustomMixStateEntity?

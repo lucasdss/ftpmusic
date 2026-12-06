@@ -1,6 +1,5 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -43,6 +45,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -57,7 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,23 +73,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.data.repository.CustomMix
 import com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
 import com.lucasdss.ftpmusic.app.data.repository.MixFilters
+import com.lucasdss.ftpmusic.app.di.ServerConfigState
+import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandBg
 import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.TextRole
+import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
+import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
+import com.lucasdss.ftpmusic.app.ui.asp
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverEditHost
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverSubject
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
+import com.lucasdss.ftpmusic.app.ui.components.SectionCard
+import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
+import com.lucasdss.ftpmusic.app.ui.components.SectionToggleRow
+import com.lucasdss.ftpmusic.app.ui.components.SettingsPageScaffold
+import com.lucasdss.ftpmusic.app.ui.components.rememberResolvedCollectionCover
+import com.lucasdss.ftpmusic.app.ui.components.settingsTextFieldColors
+import com.lucasdss.ftpmusic.app.ui.knobSize
 import com.lucasdss.ftpmusic.app.ui.textBodyM
 import com.lucasdss.ftpmusic.app.ui.textHeadingL
 import com.lucasdss.ftpmusic.app.ui.textHeadingS
 import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textLabelS
 import com.lucasdss.ftpmusic.app.ui.textMicro
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val TEAL = BrandTeal
 private val ORANGE = Color(0xFFFFA726)
@@ -101,21 +121,26 @@ private val DIM = NavUnselected
 fun CustomDailyMixesScreen(onBack: () -> Unit = {}, viewModel: CustomDailyMixesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toast) {
-        toast?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.clearToast()
-        }
+        val message = toast ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearToast()
     }
 
-    Box(Modifier.fillMaxSize().background(BrandBg)) {
-        val editor = state.editor
-        if (editor != null) {
-            MixEditor(editor = editor, state = state, viewModel = viewModel)
-        } else {
-            MixList(state = state, onBack = onBack, viewModel = viewModel)
+    Scaffold(
+        modifier = Modifier.fillMaxSize().background(Background),
+        containerColor = Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            val editor = state.editor
+            if (editor != null) {
+                MixEditor(editor = editor, state = state, viewModel = viewModel)
+            } else {
+                MixList(state = state, onBack = onBack, viewModel = viewModel)
+            }
         }
     }
 }
@@ -124,27 +149,17 @@ fun CustomDailyMixesScreen(onBack: () -> Unit = {}, viewModel: CustomDailyMixesV
 
 @Composable
 private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewModel: CustomDailyMixesViewModel) {
-    Column(Modifier.fillMaxSize()) {
+    SettingsPageScaffold(title = "Custom Daily Mixes", onBack = onBack) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DetailBackButton(onBack = onBack, inset = false)
-            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                FittingText(
-                    text = "Custom Daily Mixes",
-                    color = Color.White,
-                    fontSize = textHeadingS(),
-                    minFontSize = textMicro(),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    "${state.mixes.size} / ${DailyMixRepository.MAX_MIXES} configured",
-                    color = DIM,
-                    fontSize = textLabelS(),
-                )
-            }
+            Text(
+                "${state.mixes.size} / ${DailyMixRepository.MAX_MIXES} configured",
+                color = DIM,
+                fontSize = textLabelS(),
+                modifier = Modifier.weight(1f),
+            )
             Button(
                 onClick = { viewModel.openNew() },
                 enabled = !state.atCapacity,
@@ -164,9 +179,16 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
             }
         }
 
+        Text(
+            "Drag to set Home shelf order",
+            color = DIM,
+            fontSize = textLabelS(),
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+
         if (state.atCapacity) {
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                Modifier.fillMaxWidth().padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(ORANGE.copy(alpha = 0.1f))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -194,28 +216,43 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
                     fontSize = textLabelM(),
                 )
             }
-            return
+            return@SettingsPageScaffold
         }
 
-        val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+        val listState = rememberLazyListState()
+        val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+            val fromId = from.key as? Long ?: return@rememberReorderableLazyListState
+            val toId = to.key as? Long ?: return@rememberReorderableLazyListState
+            val fromIdx = state.mixes.indexOfFirst { it.id == fromId }
+            val toIdx = state.mixes.indexOfFirst { it.id == toId }
+            if (fromIdx >= 0 && toIdx >= 0) viewModel.applyLocalReorder(fromIdx, toIdx)
+        }
         LazyColumn(
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = 8.dp,
-                end = 16.dp,
-                bottom = 8.dp + miniBottomPad,
-            ),
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(state.mixes, key = { _, mix -> mix.id }) { index, mix ->
-                MixRow(
-                    index = index + 1,
-                    mix = mix,
-                    missing = state.missingGenres[mix.id].orEmpty(),
-                    onEdit = { viewModel.openEditor(mix) },
-                    onDelete = { viewModel.delete(mix) },
-                )
+            items(state.mixes, key = { it.id }) { mix ->
+                ReorderableItem(reorderableState, key = mix.id) {
+                    MixRow(
+                        mix = mix,
+                        missing = state.missingGenres[mix.id].orEmpty(),
+                        onEdit = { viewModel.openEditor(mix) },
+                        onDelete = { viewModel.delete(mix) },
+                        dragHandle = {
+                            Icon(
+                                Icons.Default.DragHandle,
+                                contentDescription = "Reorder",
+                                tint = Color(0xFF666666),
+                                modifier = Modifier
+                                    .size(knobSize() * 2)
+                                    .draggableHandle()
+                                    .semantics { testTag = "custom_mix_drag_${mix.id}" },
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -223,7 +260,13 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MixRow(index: Int, mix: CustomMix, missing: List<String>, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun MixRow(
+    mix: CustomMix,
+    missing: List<String>,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    dragHandle: @Composable () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -232,13 +275,8 @@ private fun MixRow(index: Int, mix: CustomMix, missing: List<String>, onEdit: ()
             .semantics { testTag = "custom_mix_row_${mix.id}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "$index",
-            color = Color(0xFF444444),
-            fontSize = textLabelM(),
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(20.dp),
-        )
+        dragHandle()
+        Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             FittingText(
                 text = mix.name,
@@ -336,39 +374,60 @@ private fun sourceLabel(filters: MixFilters): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, viewModel: CustomDailyMixesViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        // Top bar
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DetailBackButton(onBack = viewModel::closeEditor, inset = false)
-            FittingText(
-                text = if (editor.isNew) "New Mix" else "Edit Mix",
-                color = Color.White,
-                fontSize = textHeadingS(),
-                minFontSize = textMicro(),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-            )
-            if (!editor.isNew) {
-                IconButton(
-                    onClick = viewModel::requestDelete,
-                    modifier = Modifier.semantics { testTag = "mix_editor_trash" },
-                ) {
-                    Icon(Icons.Default.Delete, "Delete mix", tint = RED, modifier = Modifier.size(18.dp))
+    val mixName = editor.name.ifBlank { "Mix" }
+    val dominantGenre = editor.genres.firstOrNull { it.isNotBlank() }
+    val coverKind = if (editor.clearFixedCover) null else editor.fixedCoverKind
+    val coverValue = if (editor.clearFixedCover) null else editor.fixedCoverValue
+    val resolvedCover = rememberResolvedCollectionCover(
+        name = mixName,
+        fixedCoverKind = coverKind,
+        fixedCoverValue = coverValue,
+        derivedCoverArtIds = emptyList(),
+        subject = CollectionCoverSubject.MIX,
+        dominantGenre = dominantGenre,
+        scope = "mix|editor|${editor.mixId ?: "new"}",
+    )
+    val serverScope = ServerConfigState.value.url.ifBlank { "default" }
+    val coverScheme = rememberCoverScheme(cover = resolvedCover, serverScope = serverScope)
+
+    ArtBackdrop(scheme = coverScheme) {
+        Column(Modifier.fillMaxSize()) {
+            // Top bar — leaf insets (20.dp) like SettingsPageScaffold
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DetailBackButton(onBack = viewModel::closeEditor, inset = false)
+                FittingText(
+                    text = if (editor.isNew) "New Mix" else "Edit Mix",
+                    color = Color.White,
+                    fontSize = textHeadingL(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                )
+                if (!editor.isNew) {
+                    IconButton(
+                        onClick = viewModel::requestDelete,
+                        modifier = Modifier.semantics { testTag = "mix_editor_trash" },
+                    ) {
+                        Icon(Icons.Default.Delete, "Delete mix", tint = RED, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
-        }
 
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = LocalMiniPlayerBottomContentPadding.current),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                MixCoverEditorSection(editor = editor, viewModel = viewModel)
+
+                Column(
+                    Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
             if (editor.pendingDelete) {
                 Row(
                     Modifier.fillMaxWidth()
@@ -415,13 +474,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                     onValueChange = viewModel::setName,
                     singleLine = true,
                     placeholder = { Text("Give it a name…", color = DIM) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = TEAL.copy(alpha = 0.5f),
-                        unfocusedBorderColor = Color(0x14FFFFFF),
-                        cursorColor = TEAL,
-                    ),
+                    colors = settingsTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_editor_name" },
                 )
@@ -432,8 +485,6 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
             }
-
-            MixCoverEditorSection(editor = editor, viewModel = viewModel)
 
             // Suggestions
             Column {
@@ -498,104 +549,61 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 else -> ArtistsSection(editor, state, viewModel)
             }
 
-            // Auto-cache
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ROW_BG)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    FittingText(
-                        text = "Auto-Cache Mix",
-                        color = Color.White,
-                        fontSize = textBodyM(),
-                        minFontSize = textMicro(),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FittingText(
-                        text = if (editor.autoCache) {
-                            "New tracks will be cached when this mix regenerates"
-                        } else {
-                            "Off — tracks cached only when added to queue"
-                        },
-                        color = Color(0xFF666666),
-                        fontSize = textLabelS(),
-                        minFontSize = textMicro(),
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Switch(
+            SectionCard {
+                SectionToggleRow(
+                    label = "Auto-Cache Mix",
+                    subtitle = if (editor.autoCache) {
+                        "New tracks will be cached when this mix regenerates"
+                    } else {
+                        "Off — tracks cached only when added to queue"
+                    },
                     checked = editor.autoCache,
-                    onCheckedChange = viewModel::setAutoCache,
-                    colors = SwitchDefaults.colors(checkedTrackColor = TEAL),
-                    modifier = Modifier.semantics { testTag = "mix_editor_autocache" },
+                    onToggle = viewModel::setAutoCache,
+                    testTagId = "mix_editor_autocache",
                 )
-            }
-
-            // Cross-mix fill (default off = shrink)
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ROW_BG)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    FittingText(
-                        text = "Fill from other mixes",
-                        color = Color.White,
-                        fontSize = textBodyM(),
-                        minFontSize = textMicro(),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FittingText(
-                        text = if (editor.allowCrossMixFill) {
-                            "Fill remaining slots from your other mix pools"
-                        } else {
-                            "When this mix is short, keep it smaller — no tracks from other mixes"
-                        },
-                        color = Color(0xFF666666),
-                        fontSize = textLabelS(),
-                        minFontSize = textMicro(),
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Switch(
+                SectionDivider()
+                SectionToggleRow(
+                    label = "Fill from other mixes",
+                    subtitle = if (editor.allowCrossMixFill) {
+                        "Fill remaining slots from your other mix pools"
+                    } else {
+                        "When this mix is short, keep it smaller — no tracks from other mixes"
+                    },
                     checked = editor.allowCrossMixFill,
-                    onCheckedChange = viewModel::setAllowCrossMixFill,
-                    colors = SwitchDefaults.colors(checkedTrackColor = TEAL),
-                    modifier = Modifier.semantics { testTag = "mix_editor_cross_mix_fill" },
+                    onToggle = viewModel::setAllowCrossMixFill,
+                    testTagId = "mix_editor_cross_mix_fill",
                 )
             }
 
             Spacer(Modifier.height(8.dp))
-        }
+                } // form column
+            } // scroll
 
-        Button(
-            onClick = viewModel::save,
-            enabled = viewModel.canSave(editor) && !state.isSaving,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = TEAL,
-                contentColor = BrandBg,
-                disabledContainerColor = Color(0x14FFFFFF),
-                disabledContentColor = Color(0xFF444444),
-            ),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { testTag = "mix_editor_save" },
-        ) {
-            Text(
-                if (editor.isNew) "Add Mix" else "Save Changes",
-                fontSize = textHeadingS(),
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
+            // Sticky footer sits in the overlay mini band (ADR-0187) — pad like Library FABs.
+            val miniBottomPad = LocalMiniPlayerBottomContentPadding.current
+            Button(
+                onClick = viewModel::save,
+                enabled = viewModel.canSave(editor) && !state.isSaving,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = TEAL,
+                    contentColor = BrandBg,
+                    disabledContainerColor = Color(0x14FFFFFF),
+                    disabledContentColor = Color(0xFF444444),
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 16.dp + miniBottomPad)
+                    .semantics { testTag = "mix_editor_save" },
+            ) {
+                Text(
+                    if (editor.isNew) "Add Mix" else "Save Changes",
+                    fontSize = textHeadingS(),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        } // root column
+    } // ArtBackdrop
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -883,9 +891,12 @@ private fun SuggestionChip(text: String, selected: Boolean, onClick: () -> Unit)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MixCoverEditorSection(editor: MixEditorState, viewModel: CustomDailyMixesViewModel) {
+    val heroDecode = LocalConfiguration.current.screenWidthDp.dp
+    val coverKind = if (editor.clearFixedCover) null else editor.fixedCoverKind
+    val coverValue = if (editor.clearFixedCover) null else editor.fixedCoverValue
     CollectionCoverEditHost(
         title = editor.name.ifBlank { "Mix" },
-        hasFixedCover = editor.fixedCoverKind != null && !editor.clearFixedCover,
+        hasFixedCover = coverKind != null,
         subject = CollectionCoverSubject.MIX,
         collectionName = editor.name.ifBlank { "Mix" },
         dominantGenre = editor.genres.firstOrNull { it.isNotBlank() },
@@ -899,26 +910,35 @@ private fun MixCoverEditorSection(editor: MixEditorState, viewModel: CustomDaily
         onExportFailed = viewModel::notifyCoverCropExportFailed,
     ) {
         Column(Modifier.semantics { testTag = "mix_cover_section" }) {
-            Text("COVER IMAGE", color = MUTED, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+            Text(
+                "COVER IMAGE",
+                color = MUTED,
+                fontSize = textLabelS(),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Fixed cover stays across regenerations. Local only. Long-press art to edit.",
+                "Fixed cover stays across regenerations. Local only. Tap art to edit.",
                 color = DIM,
                 fontSize = textLabelS(),
+                modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(10.dp))
             CollectionCoverArt(
                 name = editor.name.ifBlank { "Mix" },
-                fixedCoverKind = editor.fixedCoverKind,
-                fixedCoverValue = editor.fixedCoverValue,
+                fixedCoverKind = coverKind,
+                fixedCoverValue = coverValue,
                 derivedCoverArtIds = emptyList(),
-                decodeSize = 72.dp,
+                decodeSize = heroDecode,
+                lettermarkLarge = true,
+                lettermarkFontSize = asp(64f, TextRole.Heading),
                 subject = CollectionCoverSubject.MIX,
                 dominantGenre = editor.genres.firstOrNull { it.isNotBlank() },
-                contentDescription = "Mix cover. Long-press to edit.",
+                contentDescription = "Mix cover. Tap to edit.",
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
                     .combinedClickable(
                         onClick = { openSheet() },
                         onLongClick = { openSheet() },

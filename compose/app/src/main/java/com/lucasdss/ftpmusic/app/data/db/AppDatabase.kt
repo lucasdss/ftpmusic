@@ -42,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtPaletteCacheEntity::class,
         // search_fts is FTS5 managed outside Room entities (ADR 0084) — see FTS5_CALLBACK
     ],
-    version = 73,
+    version = 74,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1436,6 +1436,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
         val ALL_MIGRATIONS_73 = ALL_MIGRATIONS_72 + MIGRATION_72_73
+
+        /**
+         * Custom Daily Mix Home shelf order: sort_order backfilled from id so
+         * existing installs keep the previous ORDER BY id ASC order.
+         */
+        val MIGRATION_73_74 = object : Migration(73, 74) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE custom_mixes ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+                )
+                database.execSQL("UPDATE custom_mixes SET sort_order = id")
+            }
+        }
+        val ALL_MIGRATIONS_74 = ALL_MIGRATIONS_73 + MIGRATION_73_74
 
         /**
          * Fresh installs + repair: create FTS5 (not a Room entity).
