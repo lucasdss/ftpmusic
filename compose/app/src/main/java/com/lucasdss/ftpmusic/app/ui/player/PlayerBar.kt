@@ -21,24 +21,25 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -122,7 +124,10 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  *
  * Cast picker lives in [CastButton] (header) + [CastDevicePickerDialog] (NavHost).
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+)
 @Composable
 fun PlayerBar(
     state: PlayerBarState,
@@ -289,32 +294,15 @@ fun PlayerBar(
                     onDismiss = onBack,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding(),
-                    ) {
-                        PlayerFullHeader(
+                    Column(Modifier.fillMaxSize()) {
+                        // Cast / sleep strips only — Scaffold already applied status inset once.
+                        // Party banners removed; party lives in the on-art overlay header.
+                        PlayerStatusStrips(
                             state = state,
-                            onBack = onBack,
-                            onArtistClick = onArtistClick,
-                            onAlbumClick = onAlbumClick,
                             onSleepTimer = onSleepTimer,
-                            partyAvailable = partyAvailable,
-                            partyActive = partyActive,
-                            partyStarting = partyStarting,
-                            partyJoinCode = partyJoinCode,
-                            partyListeningMode = partyListeningMode,
-                            onStartParty = onStartParty,
-                            onCopyPartyLink = onCopyPartyLink,
-                            onSharePartyLink = onSharePartyLink,
-                            onEndParty = onEndParty,
-                            onOpenPartyInvite = onOpenPartyInvite,
-                            partySuggestionCount = partySuggestionCount,
-                            onOpenPartySuggestions = onOpenPartySuggestions,
                         )
 
-                        // ── Main body — fixed layout, no scrolling (design v4) ──
+                        // ── Main body — Mix-like art with overlay chrome (no scroll) ──
                         PlayerMainBody(
                             state = state,
                             position = position,
@@ -335,6 +323,18 @@ fun PlayerBar(
                             onRate = onRate,
                             onShowLyrics = { openLyrics() },
                             onDismissPlaybackError = onDismissPlaybackError,
+                            onBack = onBack,
+                            onArtistClick = onArtistClick,
+                            onAlbumClick = onAlbumClick,
+                            onSleepTimer = onSleepTimer,
+                            partyAvailable = partyAvailable,
+                            partyActive = partyActive,
+                            partyStarting = partyStarting,
+                            partyListeningMode = partyListeningMode,
+                            onStartParty = onStartParty,
+                            onOpenPartyInvite = onOpenPartyInvite,
+                            partySuggestionCount = partySuggestionCount,
+                            onOpenPartySuggestions = onOpenPartySuggestions,
                         )
                     }
 
@@ -677,154 +677,17 @@ private fun PlayerMiniBar(
     }
 }
 
-/** Full-mode header: cast/party banners + back/title/artist/album top bar + sleep timer. */
+/**
+ * Full-mode status strips only (cast + sleep countdown). Party banners were
+ * removed — party chrome lives in [PlayerNpOverlayHeader] on the art.
+ * Scaffold already applies the status-bar inset once for this route.
+ */
 @Composable
-private fun PlayerFullHeader(
+private fun PlayerStatusStrips(
     state: PlayerBarState,
-    onBack: () -> Unit,
-    onArtistClick: () -> Unit,
-    onAlbumClick: () -> Unit,
     onSleepTimer: () -> Unit = {},
-    partyAvailable: Boolean = false,
-    partyActive: Boolean = false,
-    partyStarting: Boolean = false,
-    partyJoinCode: String? = null,
-    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
-    onStartParty: () -> Unit = {},
-    onCopyPartyLink: () -> Unit = {},
-    onSharePartyLink: () -> Unit = {},
-    onEndParty: () -> Unit = {},
-    onOpenPartyInvite: () -> Unit = {},
-    partySuggestionCount: Int = 0,
-    onOpenPartySuggestions: () -> Unit = {},
 ) {
     with(state) {
-        if (partyStarting) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(BrandPurple.copy(alpha = 0.10f))
-                    .padding(horizontal = spacingXL(), vertical = spacingS())
-                    .testTag("party_starting_banner"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(adp(14f)),
-                    strokeWidth = 2.dp,
-                    color = BrandPurple,
-                )
-                Spacer(Modifier.width(spacingS()))
-                FittingText(
-                    text = stringResource(R.string.player_party_starting),
-                    color = BrandPurple,
-                    fontSize = textLabelS(),
-                    minFontSize = textMicro(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        if (partyActive) {
-            val partyAccent = PartyModeChrome.accent(partyListeningMode)
-            val partyIcon = PartyModeChrome.icon(partyListeningMode)
-            val modeCd = stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(partyAccent.copy(alpha = 0.14f))
-                    .padding(horizontal = spacingXL(), vertical = spacingS())
-                    .testTag("party_live_banner"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .clickable(
-                            onClick = onOpenPartyInvite,
-                            onClickLabel = stringResource(R.string.player_party_open_invite_cd),
-                        )
-                        .testTag("party_live_banner_invite"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        partyIcon,
-                        modeCd,
-                        tint = partyAccent,
-                        modifier = Modifier
-                            .size(adp(12f))
-                            .testTag("party_live_mode_icon"),
-                    )
-                    Spacer(Modifier.width(spacingS()))
-                    FittingText(
-                        text = partyLiveBannerLabel(partyListeningMode, partyJoinCode),
-                        color = partyAccent,
-                        fontSize = textLabelS(),
-                        minFontSize = textMicro(),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                BadgedBox(
-                    badge = {
-                        if (partySuggestionCount > 0) {
-                            Badge(
-                                containerColor = partyAccent,
-                                contentColor = Color.White,
-                            ) {
-                                Text(
-                                    if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
-                                    fontSize = 10.sp,
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .clickable { onOpenPartySuggestions() }
-                        .padding(end = spacingXS())
-                        .testTag("party_banner_suggestions"),
-                ) {
-                    Icon(
-                        Icons.Default.Notifications,
-                        stringResource(
-                            R.string.player_party_suggestion_badge_cd,
-                            partySuggestionCount,
-                        ),
-                        tint = partyAccent,
-                        modifier = Modifier
-                            .size(adp(28f))
-                            .padding(adp(4f)),
-                    )
-                }
-                Icon(
-                    Icons.Default.ContentCopy,
-                    stringResource(R.string.player_party_copy_link),
-                    tint = partyAccent,
-                    modifier = Modifier
-                        .size(adp(28f))
-                        .clickable { onCopyPartyLink() }
-                        .padding(adp(4f))
-                        .testTag("party_banner_copy"),
-                )
-                Icon(
-                    Icons.Default.Share,
-                    stringResource(R.string.player_party_share_link),
-                    tint = partyAccent,
-                    modifier = Modifier
-                        .size(adp(28f))
-                        .clickable { onSharePartyLink() }
-                        .padding(adp(4f))
-                        .testTag("party_banner_share"),
-                )
-                Text(
-                    stringResource(R.string.player_party_end),
-                    color = DestructiveRed,
-                    fontSize = textLabelS(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clickable { onEndParty() }
-                        .padding(start = spacingS())
-                        .testTag("party_banner_end"),
-                )
-            }
-        }
         if (isCasting) {
             Row(
                 Modifier.fillMaxWidth()
@@ -873,7 +736,6 @@ private fun PlayerFullHeader(
             }
         }
         val playerChrome = LocalPlayerChromePrefs.current
-        // Sleep timer countdown strip (teal, mirrors the cast banner).
         if (playerChrome.showSleepTimer && sleepTimerEndMs > 0L) {
             val remainingSec by produceSleepCountdown(sleepTimerEndMs)
             if (remainingSec > 0L) {
@@ -900,101 +762,114 @@ private fun PlayerFullHeader(
                 }
             }
         }
-        // Top bar with back, title, sleep timer, cast
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingS()),
-            verticalAlignment = Alignment.CenterVertically,
+    }
+}
+
+/** On-art NP chrome: Minimize · Now Playing · party / sleep / Cast. Source lives under queue peek. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayerNpOverlayHeader(
+    sleepTimerEndMs: Long,
+    onBack: () -> Unit,
+    onSleepTimer: () -> Unit,
+    partyAvailable: Boolean,
+    partyActive: Boolean,
+    partyStarting: Boolean,
+    partyListeningMode: PartyListeningMode,
+    onStartParty: () -> Unit,
+    onOpenPartyInvite: () -> Unit,
+    partySuggestionCount: Int,
+    onOpenPartySuggestions: () -> Unit,
+) {
+    val playerChrome = LocalPlayerChromePrefs.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacingL(), vertical = spacingS())
+            .testTag("now_playing_overlay_header"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(adp(48f))
+                .clip(RoundedCornerShape(cornerL()))
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center,
         ) {
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                stringResource(R.string.player_minimize),
+                tint = Color.White,
+                modifier = Modifier.size(adp(22f)),
+            )
+        }
+        Text(
+            text = stringResource(R.string.player_now_playing),
+            color = Color.White,
+            fontSize = textBodyM(),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = spacingS())
+                .testTag("now_playing_playing_from"),
+            textAlign = TextAlign.Center,
+        )
+        if (playerChrome.showSleepTimer) {
             Box(
                 Modifier.size(adp(48f))
-                    .clip(RoundedCornerShape(cornerL()))
-                    .background(Color.White.copy(alpha = 0.1f))
-                    .clickable { onBack() },
+                    .clip(CircleShape)
+                    .clickable { onSleepTimer() }
+                    .testTag("sleep_timer_entry"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Default.KeyboardArrowDown,
-                    stringResource(R.string.player_minimize),
-                    tint = Color.White,
-                    modifier = Modifier.size(adp(22f)),
+                    Icons.Default.Timer,
+                    stringResource(R.string.player_sleep_timer),
+                    tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(iconSmall()),
                 )
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    stringResource(R.string.player_now_playing),
-                    color = Color.White,
-                    fontSize = textBodyM(),
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(adp(6f))) {
-                    if (artist != null) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = BrandTeal.copy(alpha = 0.15f),
-                            modifier = Modifier.padding(top = spacingXS()).clickable { onArtistClick() },
+        }
+        if (partyAvailable || partyActive || partyStarting) {
+            val partyAccent = if (partyActive) {
+                PartyModeChrome.accent(partyListeningMode)
+            } else {
+                Color.White.copy(alpha = 0.85f)
+            }
+            BadgedBox(
+                badge = {
+                    if (partyActive && partySuggestionCount > 0) {
+                        Badge(
+                            containerColor = partyAccent,
+                            contentColor = Color.White,
+                            modifier = Modifier.testTag("party_np_suggestion_badge"),
                         ) {
                             Text(
-                                artist ?: "",
-                                color = BrandTeal,
-                                fontSize = textMicro(),
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(
-                                    horizontal = spacingS(),
-                                    vertical = adp(2f),
-                                ).widthIn(max = adp(110f)),
+                                if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
+                                fontSize = 10.sp,
                             )
                         }
                     }
-                    if (album != null) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.08f),
-                            modifier = Modifier.padding(top = spacingXS()).clickable { onAlbumClick() },
-                        ) {
-                            Text(
-                                album ?: "",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = textMicro(),
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(
-                                    horizontal = spacingS(),
-                                    vertical = adp(2f),
-                                ).widthIn(max = adp(110f)),
-                            )
-                        }
-                    }
-                }
-            }
-            if (playerChrome.showSleepTimer) {
+                },
+            ) {
                 Box(
                     Modifier.size(adp(48f))
                         .clip(CircleShape)
-                        .clickable { onSleepTimer() }
-                        .testTag("sleep_timer_entry"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Timer,
-                        stringResource(R.string.player_sleep_timer),
-                        tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(iconSmall()),
-                    )
-                }
-            }
-            if (partyAvailable || partyActive || partyStarting) {
-                Box(
-                    Modifier.size(adp(48f))
-                        .clip(CircleShape)
-                        .clickable(enabled = !partyStarting) {
-                            when {
-                                partyActive -> onOpenPartyInvite()
-                                else -> onStartParty()
-                            }
-                        }
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .combinedClickable(
+                            enabled = !partyStarting,
+                            onClick = {
+                                when {
+                                    partyActive -> onOpenPartyInvite()
+                                    else -> onStartParty()
+                                }
+                            },
+                            onLongClick = {
+                                if (partyActive) onOpenPartySuggestions()
+                            },
+                        )
                         .testTag(if (partyActive) "party_np_invite" else "party_np_start"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1016,18 +891,14 @@ private fun PlayerFullHeader(
                             } else {
                                 stringResource(R.string.player_party_start)
                             },
-                            tint = if (partyActive) {
-                                PartyModeChrome.accent(partyListeningMode)
-                            } else {
-                                Color.White.copy(alpha = 0.85f)
-                            },
+                            tint = partyAccent,
                             modifier = Modifier.size(iconSmall()),
                         )
                     }
                 }
             }
-            CastButton()
         }
+        CastButton()
     }
 }
 
@@ -1045,7 +916,7 @@ private fun produceSleepCountdown(endMs: Long): State<Long> {
     return remaining
 }
 
-/** Full-mode main body: album art, track info, seek bar, transport, cast volume.
+/** Full-mode main body: Mix-like art pager, on-art chrome/meta, seek, transport.
  *  ColumnScope extension — its root Column uses `weight(1f)` inside the parent
  *  full-mode Column. */
 @Composable
@@ -1067,164 +938,244 @@ private fun ColumnScope.PlayerMainBody(
     onRate: (Int) -> Unit,
     onShowLyrics: () -> Unit,
     onDismissPlaybackError: () -> Unit = {},
+    onBack: () -> Unit = {},
+    onArtistClick: () -> Unit = {},
+    onAlbumClick: () -> Unit = {},
+    onSleepTimer: () -> Unit = {},
+    partyAvailable: Boolean = false,
+    partyActive: Boolean = false,
+    partyStarting: Boolean = false,
+    partyListeningMode: PartyListeningMode = PartyListeningMode.HostSpeaker,
+    onStartParty: () -> Unit = {},
+    onOpenPartyInvite: () -> Unit = {},
+    partySuggestionCount: Int = 0,
+    onOpenPartySuggestions: () -> Unit = {},
 ) {
     val transportView = LocalView.current
     with(state) {
-        // Clear overlaid queue peek (~handle + up-next row) so transport never sits under it.
-        Column(Modifier.weight(1f).padding(bottom = nowPlayingQueuePeekClearance())) {
-            // Playback errors: AppHeader IssueStatusIcon + sheet (ADR-0120).
-            // Swipeable album art — left = next, right = prev.
-            // Flexible area: art expands to fill the available square (never scrolls).
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                val sideInset = spacing2XL()
-                val artSizeDp = nowPlayingArtSize(maxWidth, maxHeight, sideInset)
-                // Neighboring track art for the swipe preview (nextTracks
-                // starts at index 0, so prev/current/next are all present).
-                val currentIdx = nextTracks.indexOfFirst { it.isCurrent }
-                val nextArt = nextTracks.getOrNull(currentIdx + 1)?.coverArtUrl
-                val prevArt = nextTracks.getOrNull(currentIdx - 1)?.coverArtUrl
-                SwipeableAlbumArt(
-                    coverArtUrl = coverArtUrl,
-                    nextCoverArtUrl = nextArt,
-                    prevCoverArtUrl = prevArt,
-                    isCasting = isCasting,
-                    canSwipe = queueSize > 1,
-                    onNext = {
-                        PlayerHaptics.fire(
-                            transportView,
-                            playerHapticsEnabled,
-                            PlayerHapticsPolicy.playPauseKind(),
-                        )
-                        onSkipNext()
-                    },
-                    onPrev = {
-                        PlayerHaptics.fire(
-                            transportView,
-                            playerHapticsEnabled,
-                            PlayerHapticsPolicy.playPauseKind(),
-                        )
-                        onSkipPrev()
-                    },
-                    artSize = artSizeDp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            // Track info row — title / artist+actions / rating
-            Row(Modifier.fillMaxWidth().padding(horizontal = spacingL()), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    FittingText(
-                        text = title ?: "",
-                        color = Color.White,
-                        fontSize = textHeadingL(),
-                        minFontSize = textMicro(),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth(),
+        // Art flush under strips; weighted transparent wash fills under art so
+        // ArtBackdrop shows through (peek clearance keeps transport clear).
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(bottom = nowPlayingQueuePeekClearance()),
+        ) {
+            val controlsReserve = adp(168f)
+            val artBudgetHeight = (maxHeight - controlsReserve).coerceAtLeast(0.dp)
+            val artSizeDp = nowPlayingArtSize(maxWidth, artBudgetHeight, 0.dp)
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .size(artSizeDp)
+                        .align(Alignment.CenterHorizontally)
+                        .testTag("now_playing_art_hero"),
+                ) {
+                    SwipeableAlbumArt(
+                        coverArtUrl = coverArtUrl,
+                        tracks = nextTracks,
+                        isCasting = isCasting,
+                        canSwipe = queueSize > 1,
+                        onNext = {
+                            PlayerHaptics.fire(
+                                transportView,
+                                playerHapticsEnabled,
+                                PlayerHapticsPolicy.playPauseKind(),
+                            )
+                            onSkipNext()
+                        },
+                        onPrev = {
+                            PlayerHaptics.fire(
+                                transportView,
+                                playerHapticsEnabled,
+                                PlayerHapticsPolicy.playPauseKind(),
+                            )
+                            onSkipPrev()
+                        },
+                        artSize = artSizeDp,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    val playerChrome = LocalPlayerChromePrefs.current
-                    Row(Modifier.padding(top = spacingXS()), verticalAlignment = Alignment.CenterVertically) {
+                    // Top readability scrim for overlay chrome.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(adp(88f))
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                                ),
+                            ),
+                    )
+                    PlayerNpOverlayHeader(
+                        sleepTimerEndMs = sleepTimerEndMs,
+                        onBack = onBack,
+                        onSleepTimer = onSleepTimer,
+                        partyAvailable = partyAvailable,
+                        partyActive = partyActive,
+                        partyStarting = partyStarting,
+                        partyListeningMode = partyListeningMode,
+                        onStartParty = onStartParty,
+                        onOpenPartyInvite = onOpenPartyInvite,
+                        partySuggestionCount = partySuggestionCount,
+                        onOpenPartySuggestions = onOpenPartySuggestions,
+                    )
+                    // Bottom scrim → coverScheme.bgMid so reactions meet ArtBackdrop.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Transparent,
+                                        0.55f to Color.Transparent,
+                                        1.0f to colors.coverScheme.bgMid,
+                                    ),
+                                ),
+                            ),
+                    )
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = spacingXL(), vertical = spacingL()),
+                    ) {
                         FittingText(
-                            text = artist ?: "",
-                            color = NavUnselected,
-                            fontSize = textBodyM(),
+                            text = title ?: "",
+                            color = Color.White,
+                            fontSize = textHeadingL(),
                             minFontSize = textMicro(),
-                            modifier = Modifier.weight(1f),
-                            fillMaxWidth = false,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        if (playerChrome.showLyricsChip) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = BrandTeal.copy(alpha = 0.1f),
-                                border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.25f)),
-                                modifier = Modifier.padding(start = spacingXS()).clickable { onShowLyrics() },
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = spacingS(), vertical = adp(2f)),
-                                    verticalAlignment = Alignment.CenterVertically,
+                        if (!artist.isNullOrBlank()) {
+                            FittingText(
+                                text = artist ?: "",
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = textBodyM(),
+                                minFontSize = textMicro(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = spacingXS())
+                                    .clickable(onClick = onArtistClick)
+                                    .testTag("now_playing_artist"),
+                            )
+                        }
+                        // Actions on-art so they stay visible with a Mix-sized hero.
+                        val playerChrome = LocalPlayerChromePrefs.current
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = spacingS()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (playerChrome.showLyricsChip) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = BrandTeal.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.35f)),
+                                    modifier = Modifier.clickable { onShowLyrics() },
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Mic,
-                                        null,
-                                        tint = BrandTeal,
-                                        modifier = Modifier.size(adp(10f)),
-                                    )
-                                    Spacer(Modifier.width(adp(3f)))
-                                    Text(
-                                        stringResource(R.string.player_lyrics_chip),
-                                        color = BrandTeal,
-                                        fontSize = textMicro(),
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Row(
+                                        Modifier.padding(horizontal = spacingS(), vertical = adp(2f)),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Mic,
+                                            null,
+                                            tint = BrandTeal,
+                                            modifier = Modifier.size(adp(10f)),
+                                        )
+                                        Spacer(Modifier.width(adp(3f)))
+                                        Text(
+                                            stringResource(R.string.player_lyrics_chip),
+                                            color = BrandTeal,
+                                            fontSize = textMicro(),
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(Modifier.weight(1f))
+                            if (playerChrome.showReactionsAndRating) {
+                                ReactionCircle(
+                                    active = isStarred,
+                                    activeColor = BrandTeal,
+                                    icon = { tint ->
+                                        Icon(
+                                            Icons.Filled.ThumbUp,
+                                            if (isStarred) "Unlike" else "Like",
+                                            tint = tint,
+                                            modifier = Modifier.size(reactionGlyphSize()),
+                                        )
+                                    },
+                                    onClick = onToggleLike,
+                                    modifier = Modifier.testTag("now_playing_like"),
+                                )
+                                ReactionCircle(
+                                    active = isDisliked,
+                                    activeColor = Color(0xFFE84040),
+                                    icon = { tint ->
+                                        Icon(
+                                            Icons.Filled.ThumbDown,
+                                            if (isDisliked) "Remove dislike" else "Dislike",
+                                            tint = tint,
+                                            modifier = Modifier.size(reactionGlyphSize()),
+                                        )
+                                    },
+                                    onClick = onToggleDislike,
+                                    modifier = Modifier
+                                        .padding(start = spacingXS())
+                                        .testTag("now_playing_dislike"),
+                                )
+                            }
+                            Icon(
+                                Icons.Default.PlaylistAdd,
+                                contentDescription = "Save to playlist",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .padding(start = spacingXS())
+                                    .size(adp(36f))
+                                    .clickable(onClick = onSaveTrackToPlaylist)
+                                    .padding(adp(6f))
+                                    .testTag("player_save_to_playlist"),
+                            )
+                            Icon(
+                                Icons.Default.Share,
+                                contentDescription = stringResource(R.string.player_share_track),
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .padding(start = spacingXS())
+                                    .size(adp(36f))
+                                    .clickable(onClick = onShareTrack)
+                                    .padding(adp(6f))
+                                    .testTag("player_share_track"),
+                            )
                         }
                         if (playerChrome.showReactionsAndRating) {
-                            ReactionCircle(
-                                active = isStarred,
-                                activeColor = BrandTeal,
-                                icon = { tint ->
-                                    Icon(
-                                        Icons.Filled.ThumbUp,
-                                        if (isStarred) "Unlike" else "Like",
-                                        tint = tint,
-                                        modifier = Modifier.size(reactionGlyphSize()),
-                                    )
-                                },
-                                onClick = onToggleLike,
-                                modifier = Modifier.padding(start = spacingXS()),
-                            )
-                            ReactionCircle(
-                                active = isDisliked,
-                                activeColor = Color(0xFFE84040),
-                                icon = { tint ->
-                                    Icon(
-                                        Icons.Filled.ThumbDown,
-                                        if (isDisliked) "Remove dislike" else "Dislike",
-                                        tint = tint,
-                                        modifier = Modifier.size(reactionGlyphSize()),
-                                    )
-                                },
-                                onClick = onToggleDislike,
-                                modifier = Modifier.padding(start = spacingXS()),
+                            val starAccent =
+                                com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
+                                    colors.vibrant,
+                                    colors.coverScheme.bgTop,
+                                )
+                            InteractiveStarRating(
+                                rating = trackRating,
+                                onRate = onRate,
+                                modifier = Modifier.padding(top = spacingS()),
+                                filledTint = starAccent,
+                                emptyTint = com.lucasdss.ftpmusic.app.ui.art.CoverScheme.DEFAULT_SECONDARY,
                             )
                         }
-                        Icon(
-                            Icons.Default.PlaylistAdd,
-                            contentDescription = "Save to playlist",
-                            tint = NavUnselected,
-                            modifier = Modifier
-                                .padding(start = spacingXS())
-                                .size(adp(36f))
-                                .clickable(onClick = onSaveTrackToPlaylist)
-                                .padding(adp(6f))
-                                .testTag("player_save_to_playlist"),
-                        )
-                        Icon(
-                            Icons.Default.Share,
-                            contentDescription = stringResource(R.string.player_share_track),
-                            tint = NavUnselected,
-                            modifier = Modifier
-                                .padding(start = spacingXS())
-                                .size(adp(36f))
-                                .clickable(onClick = onShareTrack)
-                                .padding(adp(6f))
-                                .testTag("player_share_track"),
-                        )
-                    }
-                    if (playerChrome.showReactionsAndRating) {
-                        InteractiveStarRating(
-                            rating = trackRating,
-                            onRate = onRate,
-                            modifier = Modifier.padding(top = spacingS()),
-                        )
                     }
                 }
-            }
-            Spacer(Modifier.height(adp(16f)))
 
+            // Transparent weighted region — ancestor ArtBackdrop paints the field.
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("now_playing_below_art_wash"),
+            ) {
             // Seek bar: only for tracks with known duration (skip live/radio)
             if (duration > 0) {
                 val seekStyle = LocalPlayerChromePrefs.current.seekStyle
@@ -1430,8 +1381,9 @@ private fun ColumnScope.PlayerMainBody(
                     )
                 }
             }
-            Spacer(Modifier.height(adp(72f))) // clearance for the queue peek strip
-        }
+            } // below-art wash
+            } // distribute Column
+        } // BoxWithConstraints
     }
 }
 
@@ -1598,31 +1550,36 @@ private fun BoxScope.PlayerQueuePanel(
                     ).height(adp(4f)).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.2f)),
                 )
                 Spacer(Modifier.height(spacingM()))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val hasNext = nextTrackTitle != null
+                val hasNext = nextTrackTitle != null
+                val peekLabel = if (hasNext) {
+                    val nextTrack = nextTracks.firstOrNull { it.queueIndex == trackIndex + 1 }
+                    val nextIsPriority = nextTrack?.isPriority == true
+                    if (nextIsPriority) {
+                        stringResource(R.string.player_queue_next)
+                    } else {
+                        stringResource(R.string.player_up_next)
+                    }
+                } else {
+                    stringResource(R.string.player_end_of_queue)
+                }
+                // YT Music–style centered queue bar (not left label / right track).
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        if (hasNext) {
-                            val nextTrack = nextTracks.firstOrNull { it.queueIndex == trackIndex + 1 }
-                            val nextIsPriority = nextTrack?.isPriority == true
-                            if (nextIsPriority) {
-                                stringResource(R.string.player_queue_next)
-                            } else {
-                                stringResource(R.string.player_up_next)
-                            }
-                        } else {
-                            stringResource(R.string.player_end_of_queue)
-                        },
+                        peekLabel,
                         color = NavUnselected,
                         fontSize = textMicro(),
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
                     )
-                    Spacer(Modifier.weight(1f))
                     if (hasNext) {
-                        // Single line "TrackName (artist)" — same font,
-                        // artist slightly dimmed for separation.
+                        Spacer(Modifier.width(spacingS()))
                         Text(
                             buildAnnotatedString {
                                 append(nextTrackTitle ?: "")
@@ -1639,9 +1596,10 @@ private fun BoxScope.PlayerQueuePanel(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            softWrap = false,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        Spacer(Modifier.width(spacingS()))
+                        Spacer(Modifier.width(spacingXS()))
                         Icon(
                             Icons.Default.KeyboardArrowUp,
                             "Expand queue",
@@ -1649,6 +1607,26 @@ private fun BoxScope.PlayerQueuePanel(
                             modifier = Modifier.size(adp(18f)),
                         )
                     }
+                }
+                val peekSource = contextSource?.takeIf { it.isNotBlank() }
+                if (peekSource != null) {
+                    Spacer(Modifier.height(spacingXS()))
+                    // Display-only under the bar (YT Music PLAYING FROM eyebrow).
+                    // Keep the whole strip one hit target so nested clicks cannot
+                    // steal open-queue taps from queue_peek_strip.
+                    Text(
+                        text = stringResource(R.string.player_playing_from, peekSource),
+                        color = NavUnselected,
+                        fontSize = textMicro(),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("queue_peek_source"),
+                    )
                 }
             }
         }
@@ -3025,17 +3003,16 @@ internal fun nowPlayingArtSize(maxWidth: Dp, maxHeight: Dp, sideInset: Dp): Dp {
     return minOf(widthBudget, maxHeight).coerceAtLeast(0.dp)
 }
 
-/** Bottom pad so title/seek/transport clear the overlaid queue peek strip. */
+/** Bottom pad so seek/transport clear the overlaid queue peek (handle + up-next + source). */
 @Composable
-private fun nowPlayingQueuePeekClearance(): Dp = adp(92f)
+private fun nowPlayingQueuePeekClearance(): Dp = adp(116f)
 
 /**
- * Design v4 swipeable album art: left swipe = next track, right swipe = prev.
- * The art follows the finger at 25% translate + a slight rotation, with spring
- * overshoot back to center on release under the threshold (55dp). Next/prev
- * album art render as near-full-size decorative cards at the screen edges,
- * barely visible at rest (~4% hairline), sliding in at 50% of the drag.
- * Disabled while casting or with a single-item queue.
+ * Spotify-style album art pager: 1:1 finger follow, fling/distance snap via
+ * [HorizontalPager], settle onto the neighbor page. No resting edge peeks.
+ * Skip fires once when [PagerState.settledPage] moves while playback is held
+ * still (user swipe). Host track changes snap via [PagerState.scrollToPage]
+ * and never invent an opposing skip from settle lag.
  */
 @Composable
 private fun SwipeableAlbumArt(
@@ -3048,187 +3025,122 @@ private fun SwipeableAlbumArt(
     artSize: Dp = nowPlayingArtSize(
         maxWidth = LocalConfiguration.current.screenWidthDp.dp,
         maxHeight = LocalConfiguration.current.screenWidthDp.dp,
-        sideInset = spacing2XL(),
+        sideInset = 0.dp,
     ),
-    nextCoverArtUrl: String? = null,
-    prevCoverArtUrl: String? = null,
+    tracks: List<com.lucasdss.ftpmusic.app.playback.UpcomingTrack> = emptyList(),
 ) {
     val density = LocalDensity.current
-    val maxDragPx = with(density) { adp(200f).toPx() }
-    val thresholdPx = with(density) { adp(55f).toPx() }
-    // YT Music-style neighbors: near-full-size cards (0.9x the main art),
-    // almost fully off-screen at rest (~4% hairline visible), sliding in
-    // decisively (0.5x follow) while dragging.
-    val peekSize = ((artSize * 0.9f).coerceAtLeast(adp(48f))).coerceAtMost(artSize)
-    val peekSizePx = with(density) { peekSize.toPx() }
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-
-    val albumArtShape = RoundedCornerShape(16.dp)
-    val albumArtGlowColor = BrandTeal.copy(alpha = if (isCasting) 0.45f else 0.30f)
-    val albumArtElevation = if (isCasting) 30.dp else 24.dp
     val context = androidx.compose.ui.platform.LocalContext.current
     val artPx = with(density) { artSize.roundToPx().coerceAtLeast(1) }
-    val currentPainter = rememberAsyncImagePainter(
-        ImageRequest.Builder(context).data(coverArtUrl).size(artPx).build(),
-    )
-    val prevPainter = rememberAsyncImagePainter(
-        ImageRequest.Builder(context).data(prevCoverArtUrl).size(artPx).build(),
-    )
-    val nextPainter = rememberAsyncImagePainter(
-        ImageRequest.Builder(context).data(nextCoverArtUrl).size(artPx).build(),
-    )
-    val reduceMotion = LocalReduceMotion.current
-    val touchSlop = LocalViewConfiguration.current.touchSlop
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Prev art peek — screen-left edge, drawn behind the current card.
-        // Idle: ~4% hairline visible; swipe right pulls it inward. Decorative
-        // (no pointer input), so it never blocks the drag on the current card.
-        if (canSwipe && prevCoverArtUrl != null) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .size(peekSize)
-                    .offset { IntOffset((-peekSizePx * 0.96f + offset.value * 0.5f).roundToInt(), 0) }
-                    .clip(albumArtShape)
-                    .testTag("now_playing_prev_peek"),
-            ) {
-                androidx.compose.foundation.Image(
-                    painter = prevPainter,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            }
+    val pages = remember(tracks, coverArtUrl) {
+        if (tracks.size > 1) {
+            tracks
+        } else {
+            listOf(
+                com.lucasdss.ftpmusic.app.playback.UpcomingTrack(
+                    title = "",
+                    coverArtUrl = coverArtUrl,
+                    isCurrent = true,
+                ),
+            )
         }
-        // Next art peek — screen-right edge. Swipe left pulls it inward.
-        if (canSwipe && nextCoverArtUrl != null) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(peekSize)
-                    .offset { IntOffset((peekSizePx * 0.96f + offset.value * 0.5f).roundToInt(), 0) }
-                    .clip(albumArtShape)
-                    .testTag("now_playing_next_peek"),
-            ) {
-                androidx.compose.foundation.Image(
-                    painter = nextPainter,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            }
+    }
+    val playbackPage = pages.indexOfFirst { it.isCurrent }.let { if (it >= 0) it else 0 }
+    val playbackPageState = rememberUpdatedState(playbackPage)
+    val canSwipeState = rememberUpdatedState(canSwipe && pages.size > 1)
+    val onNextState = rememberUpdatedState(onNext)
+    val onPrevState = rememberUpdatedState(onPrev)
+    val pagerState = rememberPagerState(
+        initialPage = playbackPage,
+        pageCount = { pages.size },
+    )
+    // Suppress settled→skip while snapping after a host track change.
+    var ignoreSettled by remember { mutableStateOf(false) }
+    // Distinguishes user settle (settled moved) from host catch-up (playback moved).
+    var lastSeenPlaybackPage by remember { mutableIntStateOf(playbackPage) }
+
+    // External track change (skip buttons, sticky multi-hop, track end) → snap pager.
+    LaunchedEffect(playbackPage, pages.size) {
+        if (pagerState.settledPage == playbackPage && !pagerState.isScrollInProgress) {
+            lastSeenPlaybackPage = playbackPage
+            return@LaunchedEffect
         }
-        // Current art card — renders exactly as it did pre-carousel (proven to
-        // load); clip + shadow keep it visually on top of the peek cards.
+        ignoreSettled = true
+        try {
+            pagerState.scrollToPage(playbackPage)
+            snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
+                .first { (settled, scrolling) -> settled == playbackPage && !scrolling }
+        } finally {
+            lastSeenPlaybackPage = playbackPage
+            ignoreSettled = false
+        }
+    }
+
+    // Settled moved while playback held still → user swipe → one skip.
+    // Playback moved (button / sticky / track end) → sync only; never invent a skip.
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            Triple(pagerState.settledPage, playbackPageState.value, ignoreSettled)
+        }
+            .distinctUntilChanged()
+            .collect { (settled, playback, ignore) ->
+                if (!canSwipeState.value || ignore) return@collect
+                if (settled == playback) {
+                    lastSeenPlaybackPage = playback
+                    return@collect
+                }
+                val playbackChanged = playback != lastSeenPlaybackPage
+                lastSeenPlaybackPage = playback
+                if (playbackChanged) return@collect
+                if (settled > playback) onNextState.value() else onPrevState.value()
+            }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier
+            .size(artSize)
+            .testTag("now_playing_art_pager"),
+        userScrollEnabled = canSwipe && pages.size > 1,
+        beyondViewportPageCount = 1,
+    ) { page ->
+        val url = pages.getOrNull(page)?.coverArtUrl ?: if (page == playbackPage) coverArtUrl else null
+        val painter = rememberAsyncImagePainter(
+            ImageRequest.Builder(context).data(url).size(artPx).build(),
+        )
         Box(
             Modifier
-                .size(artSize)
-                .shadow(
-                    elevation = albumArtElevation,
-                    shape = albumArtShape,
-                    ambientColor = albumArtGlowColor,
-                    spotColor = albumArtGlowColor,
-                )
-                .clip(albumArtShape)
-                .pointerInput(canSwipe, touchSlop, thresholdPx, maxDragPx, reduceMotion) {
-                    // Axis-lock horizontal after touch slop so NP vertical dismiss
-                    // wins diagonal-down gestures (ADR-0063).
-                    if (!canSwipe) return@pointerInput
-                    fun settleArt() {
-                        scope.launch {
-                            if (reduceMotion) {
-                                offset.snapTo(0f)
-                            } else {
-                                offset.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
-                        }
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var totalX = 0f
-                        var totalY = 0f
-                        var lockedHorizontal: Boolean? = null
-                        var dragging = true
-                        while (dragging) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                dragging = false
-                                break
-                            }
-                            val delta = change.positionChange()
-                            when (lockedHorizontal) {
-                                null -> {
-                                    totalX += delta.x
-                                    totalY += delta.y
-                                    if (pastTouchSlop(totalX, totalY, touchSlop)) {
-                                        lockedHorizontal = !dominantAxisIsVertical(totalX, totalY)
-                                        if (lockedHorizontal == true) {
-                                            change.consume()
-                                            scope.launch {
-                                                offset.snapTo(
-                                                    totalX.coerceIn(-maxDragPx, maxDragPx),
-                                                )
-                                            }
-                                        } else {
-                                            dragging = false
-                                            break
-                                        }
-                                    }
-                                }
-                                true -> {
-                                    change.consume()
-                                    scope.launch {
-                                        offset.snapTo(
-                                            (offset.value + delta.x).coerceIn(-maxDragPx, maxDragPx),
-                                        )
-                                    }
-                                }
-                                false -> {
-                                    dragging = false
-                                    break
-                                }
-                            }
-                        }
-                        if (lockedHorizontal == true) {
-                            when (swipeDecision(offset.value, thresholdPx)) {
-                                SwipeDecision.NEXT -> onNext()
-                                SwipeDecision.PREV -> onPrev()
-                                SwipeDecision.NONE -> {}
-                            }
-                            settleArt()
-                        }
-                    }
-                },
-        ) {
-            // Current art — translated/rotated by the drag (25% follow).
-            Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationX = offset.value * 0.25f
-                    rotationZ = offset.value * 0.015f
-                },
-            ) {
-                if (coverArtUrl != null) {
-                    androidx.compose.foundation.Image(
-                        painter = currentPainter,
-                        contentDescription = "Cover",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Album,
-                            null,
-                            tint = Color(0xFF444444),
-                            modifier = Modifier.size(miniPlayerHeight()),
+                .fillMaxSize()
+                .then(
+                    if (isCasting) {
+                        Modifier.shadow(
+                            elevation = 20.dp,
+                            shape = RoundedCornerShape(0.dp),
+                            ambientColor = BrandTeal.copy(alpha = 0.35f),
+                            spotColor = BrandTeal.copy(alpha = 0.35f),
                         )
-                    }
+                    } else {
+                        Modifier
+                    },
+                )
+                .background(Color(0xFF1E1E1E)),
+        ) {
+            if (url != null) {
+                androidx.compose.foundation.Image(
+                    painter = painter,
+                    contentDescription = if (page == playbackPage) "Cover" else null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Album,
+                        null,
+                        tint = Color(0xFF444444),
+                        modifier = Modifier.size(miniPlayerHeight()),
+                    )
                 }
             }
         }
@@ -3275,7 +3187,17 @@ private fun NowPlayingEqBars(label: String) {
     }
 }
 
-/** Design v4 round reaction button — market hit [reactionHitSize]. */
+/** Idle / active chrome for NP on-art reaction circles (scrim contrast). */
+@VisibleForTesting
+internal object NpReactionChrome {
+    val idleFill: Color = Color.White.copy(alpha = 0.08f)
+    val idleBorder: Color = Color.White.copy(alpha = 0.50f)
+    val idleIcon: Color = Color.White.copy(alpha = 0.90f)
+    fun activeFill(activeColor: Color): Color = activeColor.copy(alpha = 0.18f)
+    fun activeBorder(activeColor: Color): Color = activeColor.copy(alpha = 0.70f)
+}
+
+/** Round reaction button — market hit [reactionHitSize]; always-visible border. */
 @Composable
 private fun ReactionCircle(
     active: Boolean,
@@ -3284,22 +3206,18 @@ private fun ReactionCircle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val fill = if (active) NpReactionChrome.activeFill(activeColor) else NpReactionChrome.idleFill
+    val stroke = if (active) NpReactionChrome.activeBorder(activeColor) else NpReactionChrome.idleBorder
     Box(
         modifier
             .size(reactionHitSize())
             .clip(CircleShape)
-            .then(
-                if (active) {
-                    Modifier.background(activeColor.copy(alpha = 0.18f))
-                        .border(1.dp, activeColor.copy(alpha = 0.4f), CircleShape)
-                } else {
-                    Modifier
-                },
-            )
+            .background(fill)
+            .border(1.dp, stroke, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        icon(if (active) activeColor else NavUnselected)
+        icon(if (active) activeColor else NpReactionChrome.idleIcon)
     }
 }
 

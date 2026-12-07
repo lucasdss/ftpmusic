@@ -300,7 +300,9 @@ fun MixDetailScreen(
     )
     val heroDecode = LocalConfiguration.current.screenWidthDp.dp
     ArtBackdrop(scheme = coverScheme) {
-        Column(Modifier.fillMaxSize()) {
+        // Box (not Column): Ask overwrite must overlay. Column + fillMaxSize PTR
+        // previously laid OverwriteModal below the viewport (Play/Shuffle looked noop).
+        Box(Modifier.fillMaxSize()) {
             // ADR-0173: Material PTR → refreshMix; keep list visible while isRefreshing.
             // The shell Scaffold already applies the status-bar inset once.
             PullToRefreshBox(
@@ -932,7 +934,13 @@ class MixDetailViewModel @Inject constructor(
             sourceId = mixId,
             sourceName = _mixName.value,
         )
-        if (!started) _showOverwriteModal.value = true
+        if (!started) {
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-dailymix",
+                "playAll blocked overwriteAsk mixId=$mixId tracks=${tracks.size}",
+            )
+            _showOverwriteModal.value = true
+        }
     }
 
     private val _showOverwriteModal = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -954,7 +962,13 @@ class MixDetailViewModel @Inject constructor(
             sourceId = mixId,
             sourceName = _mixName.value,
         )
-        if (!started) _showOverwriteModal.value = true
+        if (!started) {
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-dailymix",
+                "shuffle blocked overwriteAsk mixId=$mixId tracks=${tracks.size}",
+            )
+            _showOverwriteModal.value = true
+        }
     }
 
     /** Insert all mix tracks at the front of the Priority Queue (Play Next). */

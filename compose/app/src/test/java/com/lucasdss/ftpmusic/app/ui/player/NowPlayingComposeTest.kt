@@ -7,7 +7,10 @@ import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -106,15 +109,42 @@ class NowPlayingComposeTest {
         },
     )
 
+    /** Same 3-track queue with [currentIndex] marked current (pager sync host update). */
+    private fun fullStateWithQueueAt(currentIndex: Int, art: Boolean = true): PlayerBarState {
+        val cover = if (art) localCoverUrl() else null
+        return fullState().copy(
+            coverArtUrl = cover,
+            queueSize = 3,
+            nextTracks = List(3) { i ->
+                UpcomingTrack(
+                    title = "Track $i",
+                    artist = "Artist $i",
+                    coverArtUrl = cover,
+                    isCurrent = i == currentIndex,
+                    queueIndex = i,
+                    entryId = i + 1,
+                )
+            },
+        )
+    }
+
+    /** Let pager settle / sync after an external isCurrent move. */
+    private fun advancePagerSettle() {
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+    }
+
     @Test
-    fun `title artist and album rendered`() {
+    fun `title and artist rendered on art`() {
         composeRule.setContent {
             PlayerBar(state = fullState())
         }
         composeRule.onNodeWithText("Now Playing Song").assertExists()
-        // Artist appears both as top-bar chip and under the title in the player tab
         composeRule.onAllNodesWithText("Test Artist").onFirst().assertExists()
-        composeRule.onNodeWithText("Test Album").assertExists()
+        // Overlay center is generic Now Playing; source lives under queue peek.
+        composeRule.onNodeWithTag("now_playing_playing_from").assertExists()
+        composeRule.onNodeWithText("Now Playing").assertExists()
     }
 
     @Test
@@ -189,6 +219,7 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState(), onToggleLike = { invoked = true })
         }
+        composeRule.onNodeWithTag("now_playing_like").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Like").performClick()
         assertTrue(invoked)
     }
@@ -199,6 +230,7 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState(), onToggleDislike = { invoked = true })
         }
+        composeRule.onNodeWithTag("now_playing_dislike").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Dislike").performClick()
         assertTrue(invoked)
     }
@@ -219,6 +251,24 @@ class NowPlayingComposeTest {
             PlayerBar(state = fullState(isStarred = true))
         }
         composeRule.onNodeWithContentDescription("Unlike").assertExists()
+        composeRule.onNodeWithTag("now_playing_like").assertIsDisplayed()
+    }
+
+    @Test
+    fun `filled dislike when disliked`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(isDisliked = true))
+        }
+        composeRule.onNodeWithContentDescription("Remove dislike").assertExists()
+        composeRule.onNodeWithTag("now_playing_dislike").assertIsDisplayed()
+    }
+
+    @Test
+    fun `below art wash is shown under seek transport`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        composeRule.onNodeWithTag("now_playing_below_art_wash").assertIsDisplayed()
     }
 
     @Test
@@ -252,19 +302,19 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState(), onArtistClick = { invoked = true })
         }
-        // First match is the clickable top-bar artist chip
-        composeRule.onAllNodesWithText("Test Artist").onFirst().performClick()
+        composeRule.onNodeWithTag("now_playing_artist").performClick()
         assertTrue(invoked)
     }
 
     @Test
-    fun `album name click invokes onAlbumClick`() {
-        var invoked = false
+    fun `peek shows playing from source under queue bar`() {
         composeRule.setContent {
-            PlayerBar(state = fullState(), onAlbumClick = { invoked = true })
+            PlayerBar(state = fullState().copy(contextSource = "Test Album"))
         }
-        composeRule.onNodeWithText("Test Album").performClick()
-        assertTrue(invoked)
+        // Parent strip clickable merges descendants — read unmerged tags/text.
+        composeRule.onNodeWithTag("queue_peek_source", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Playing from Test Album", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Now Playing").assertExists()
     }
 
     @Test
@@ -553,82 +603,206 @@ class NowPlayingComposeTest {
         composeRule.onNodeWithText("Solo").assertExists()
     }
 
-    // ── Art edge-peek cards (YouTube Music style) ───────────────────────────
+    // ── Art pager (Spotify-style; no resting edge peeks) ────────────────────
 
     @Test
-    fun `prev and next peek cards visible at idle with neighbors`() {
+    fun `art pager and overlay header are shown`() {
         composeRule.setContent {
-            PlayerBar(state = fullStateWithQueue())
+            PlayerBar(state = fullStateWithQueue().copy(contextSource = "Focus Mix"))
         }
-        composeRule.onNodeWithTag("now_playing_prev_peek").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_next_peek").assertIsDisplayed()
-        // Placement: prev pinned at the left screen edge, next at the right —
-        // never overlapping the centered current card (window 400x800dp @1x).
-        val prevCenter = composeRule.onNodeWithTag("now_playing_prev_peek").fetchSemanticsNode().boundsInRoot.center.x
-        assertTrue("prev peek must sit left of center, was x=$prevCenter", prevCenter < 200f)
-        val nextCenter = composeRule.onNodeWithTag("now_playing_next_peek").fetchSemanticsNode().boundsInRoot.center.x
-        assertTrue("next peek must sit right of center, was x=$nextCenter", nextCenter > 200f)
+        composeRule.onNodeWithTag("now_playing_art_pager").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_art_hero").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_overlay_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_playing_from").assertIsDisplayed()
+        composeRule.onNodeWithText("Now Playing").assertExists()
+        composeRule.onNodeWithTag("queue_peek_source", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Playing from Focus Mix", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("now_playing_prev_peek").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_next_peek").assertDoesNotExist()
     }
 
     @Test
-    fun `peek cards hidden with single track queue`() {
+    fun `queue peek source hidden when contextSource blank`() {
+        composeRule.setContent {
+            PlayerBar(state = fullStateWithQueue().copy(contextSource = null))
+        }
+        composeRule.onNodeWithTag("queue_peek_source", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_peek_strip").assertExists()
+    }
+
+    @Test
+    fun `art bottom sits flush above below-art wash`() {
         composeRule.setContent {
             PlayerBar(
-                state = fullState().copy(
-                    queueSize = 1,
-                    nextTracks = listOf(
-                        UpcomingTrack(
-                            title = "Only",
-                            artist = "Artist",
-                            coverArtUrl = "https://example.com/a.jpg",
-                            isCurrent = true,
-                        ),
-                    ),
-                ),
+                state = fullState(isPlaying = true),
+                duration = 180_000L,
+                position = 30_000L,
             )
         }
-        composeRule.onNodeWithTag("now_playing_prev_peek").assertDoesNotExist()
-        composeRule.onNodeWithTag("now_playing_next_peek").assertDoesNotExist()
+        composeRule.waitForIdle()
+        val density = composeRule.density.density
+        val art = composeRule.onNodeWithTag("now_playing_art_hero").fetchSemanticsNode().boundsInRoot
+        val wash = composeRule.onNodeWithTag("now_playing_below_art_wash").fetchSemanticsNode().boundsInRoot
+        val peek = composeRule.onNodeWithTag("queue_peek_strip").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "art→wash gap was ${wash.top - art.bottom}px, expected ≤8dp",
+            wash.top - art.bottom <= 8f * density + 0.5f,
+        )
+        assertTrue(
+            "empty band above art was ${art.top}px from root top, expected ≤48dp",
+            art.top <= 48f * density + 0.5f,
+        )
+        // Peek overlays with nav-bar pad + clearance; wash fills the padded column.
+        assertTrue(
+            "wash should reach toward peek (gap ${peek.top - wash.bottom}px)",
+            wash.bottom + 0.5f >= peek.top - 120f * density,
+        )
     }
 
     @Test
-    fun `peek cards hidden when neighbors lack art`() {
+    fun `party active NP has invite not overlay end`() {
         composeRule.setContent {
-            PlayerBar(state = fullStateWithQueue(art = false))
+            PlayerBar(
+                state = fullStateWithQueue(),
+                partyAvailable = true,
+                partyActive = true,
+            )
         }
-        composeRule.onNodeWithTag("now_playing_prev_peek").assertDoesNotExist()
-        composeRule.onNodeWithTag("now_playing_next_peek").assertDoesNotExist()
+        composeRule.onNodeWithTag("party_np_invite").assertIsDisplayed()
+        composeRule.onNodeWithTag("party_np_end").assertDoesNotExist()
+        composeRule.onNodeWithTag("party_live_banner").assertDoesNotExist()
     }
 
     @Test
-    fun `peek cards visible while casting`() {
+    fun `party suggestion badge shows when party active with suggestions`() {
         composeRule.setContent {
-            PlayerBar(state = fullStateWithQueue().copy(isCasting = true, castDeviceName = "TV"))
+            PlayerBar(
+                state = fullStateWithQueue(),
+                partyAvailable = true,
+                partyActive = true,
+                partySuggestionCount = 3,
+            )
         }
-        composeRule.onNodeWithTag("now_playing_prev_peek").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_next_peek").assertIsDisplayed()
+        composeRule.onNodeWithTag("party_np_invite").assertIsDisplayed()
+        composeRule.onNodeWithTag("party_np_suggestion_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("party_live_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("party_starting_banner").assertDoesNotExist()
     }
 
     @Test
-    fun `swipe left on art invokes onSkipNext with peeks present`() {
+    fun `swipe left on art pager invokes onSkipNext`() {
         var next = false
         composeRule.setContent {
             PlayerBar(state = fullStateWithQueue(), onSkipNext = { next = true })
         }
-        composeRule.onNodeWithContentDescription("Cover").performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("now_playing_art_pager").performTouchInput { swipeLeft() }
         composeRule.waitUntil(3_000) { next }
         assertTrue("Swipe left on art must advance", next)
     }
 
     @Test
-    fun `swipe right on art invokes onSkipPrev with peeks present`() {
+    fun `swipe right on art pager invokes onSkipPrev`() {
         var prev = false
         composeRule.setContent {
             PlayerBar(state = fullStateWithQueue(), onSkipPrev = { prev = true })
         }
-        composeRule.onNodeWithContentDescription("Cover").performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("now_playing_art_pager").performTouchInput { swipeRight() }
         composeRule.waitUntil(3_000) { prev }
         assertTrue("Swipe right on art must go back", prev)
+    }
+
+    // ── Pager sync must not invent opposing skips (diagnostics ping-pong) ──
+
+    @Test
+    fun `button next fires exactly once`() {
+        var skipNext = 0
+        composeRule.setContent {
+            PlayerBar(state = fullStateWithQueue(), onSkipNext = { skipNext++ })
+        }
+        composeRule.onNodeWithContentDescription("Next").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, skipNext)
+    }
+
+    @Test
+    fun `button next then playbackPage sync does not re-fire skip`() {
+        var skipNext = 0
+        var skipPrev = 0
+        var state by mutableStateOf(fullStateWithQueueAt(1))
+        composeRule.setContent {
+            PlayerBar(
+                state = state,
+                onSkipNext = { skipNext++ },
+                onSkipPrev = { skipPrev++ },
+            )
+        }
+        composeRule.onNodeWithContentDescription("Next").performClick()
+        assertEquals(1, skipNext)
+        state = fullStateWithQueueAt(2)
+        advancePagerSettle()
+        assertEquals("pager sync must not re-invoke skip", 1, skipNext)
+        assertEquals(0, skipPrev)
+    }
+
+    @Test
+    fun `button prev then playbackPage sync does not invert with next`() {
+        var skipNext = 0
+        var skipPrev = 0
+        var state by mutableStateOf(fullStateWithQueueAt(1))
+        composeRule.setContent {
+            PlayerBar(
+                state = state,
+                onSkipNext = { skipNext++ },
+                onSkipPrev = { skipPrev++ },
+            )
+        }
+        composeRule.onNodeWithContentDescription("Previous").performClick()
+        assertEquals(1, skipPrev)
+        // Host advances isCurrent backward — same race that logged sticky then control.
+        state = fullStateWithQueueAt(0)
+        advancePagerSettle()
+        assertEquals("prev must not invert via pager onNext", 0, skipNext)
+        assertEquals(1, skipPrev)
+    }
+
+    @Test
+    fun `swipe next then isCurrent catch-up does not re-fire`() {
+        var skipNext = 0
+        var skipPrev = 0
+        var state by mutableStateOf(fullStateWithQueueAt(1))
+        composeRule.setContent {
+            PlayerBar(
+                state = state,
+                onSkipNext = { skipNext++ },
+                onSkipPrev = { skipPrev++ },
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_art_pager").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(3_000) { skipNext >= 1 }
+        assertEquals(1, skipNext)
+        state = fullStateWithQueueAt(2)
+        advancePagerSettle()
+        assertEquals("sync after swipe must not re-fire next", 1, skipNext)
+        assertEquals(0, skipPrev)
+    }
+
+    @Test
+    fun `swipe next then button next has no phantom prev`() {
+        var skipNext = 0
+        var skipPrev = 0
+        composeRule.setContent {
+            PlayerBar(
+                state = fullStateWithQueueAt(1),
+                onSkipNext = { skipNext++ },
+                onSkipPrev = { skipPrev++ },
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_art_pager").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(3_000) { skipNext >= 1 }
+        composeRule.onNodeWithContentDescription("Next").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, skipNext)
+        assertEquals(0, skipPrev)
     }
 
     // ── Volume slider drag-fight prevention ────────────────────────────────

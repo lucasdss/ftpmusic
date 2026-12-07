@@ -98,6 +98,24 @@ class MixDetailComposeTest {
     }
 
     @Test
+    fun `overwrite modal is displayed when ask mode blocks play`() {
+        val vm = mockViewModel()
+        every { vm.showOverwriteModal } returns MutableStateFlow(true)
+        composeRule.setContent {
+            MixDetailScreen(
+                mixId = 1L,
+                mixName = "Focus Mix",
+                onBack = {},
+                viewModel = vm,
+            )
+        }
+        composeRule.onNodeWithTag("overwrite_modal").assertIsDisplayed()
+        composeRule.onNodeWithText("Tracks in your queue").assertIsDisplayed()
+        composeRule.onNodeWithTag("overwrite_clear_and_play").assertIsDisplayed()
+        composeRule.onNodeWithTag("overwrite_keep_queue").assertIsDisplayed()
+    }
+
+    @Test
     fun `sticky actions remain displayed after swipe scroll`() {
         composeRule.setContent {
             MixDetailScreen(

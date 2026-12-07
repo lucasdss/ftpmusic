@@ -160,6 +160,9 @@ class PlaybackViewModel @Inject constructor(
                     sleepTimerEndMs = sleepTimer,
                     downloadedTrackIds = downloaded,
                     priorityQueueSize = playbackManager.priorityQueueSize,
+                    contextSource = playbackManager.contextSource
+                        ?.takeIf { it.isNotBlank() }
+                        ?: providerState.contextSource,
                 )
             }.collect { _state.value = it }
         }

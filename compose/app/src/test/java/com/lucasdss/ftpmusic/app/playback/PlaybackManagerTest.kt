@@ -67,6 +67,23 @@ class PlaybackManagerTest {
     }
 
     @Test
+    fun `playAlbum with sourceName surfaces contextSource`() {
+        val tracks = listOf(Track("t1", "Song 1"))
+        val urls = listOf("http://server/rest/stream?id=t1")
+        val manager = PlaybackManager(
+            queueManager,
+            mockPersistenceManager,
+            mockOfflineModeManager,
+            mockDownloadManager,
+            castPreferences,
+            mockAppContext,
+            mockQueueJournalDao,
+        )
+        manager.playAlbum(tracks, urls, sourceName = "Focus Mix", skipPersistence = true)
+        assertEquals("Focus Mix", manager.contextSource)
+    }
+
+    @Test
     fun `playAlbum with empty list does nothing`() {
         PlaybackManager(
             queueManager,

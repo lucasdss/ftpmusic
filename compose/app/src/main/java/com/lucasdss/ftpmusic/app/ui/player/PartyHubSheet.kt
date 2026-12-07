@@ -60,6 +60,7 @@ fun PartyHubSheet(
     onOpenHistoryDetail: (String) -> Unit,
     onBackHistoryList: () -> Unit,
     onRetryHistory: () -> Unit = {},
+    onEndParty: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -141,13 +142,36 @@ fun PartyHubSheet(
                     onRetry = onRetryHistory,
                 )
             }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("party_hub_done"),
-            ) {
-                Text(stringResource(R.string.player_party_invite_done))
-            }
+            PartyHubFooter(
+                tab = tab,
+                onEndParty = onEndParty,
+                onDismiss = onDismiss,
+            )
             Spacer(Modifier.height(spacingM()))
+        }
+    }
+}
+
+/** Invite → End Party; other tabs → Done (dismiss). Swipe/back still dismiss-only. */
+@Composable
+internal fun PartyHubFooter(
+    tab: PartyHubTab,
+    onEndParty: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (tab == PartyHubTab.Invite) {
+        TextButton(
+            onClick = onEndParty,
+            modifier = Modifier.testTag("party_hub_end"),
+        ) {
+            Text(stringResource(R.string.player_party_end))
+        }
+    } else {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag("party_hub_done"),
+        ) {
+            Text(stringResource(R.string.player_party_invite_done))
         }
     }
 }

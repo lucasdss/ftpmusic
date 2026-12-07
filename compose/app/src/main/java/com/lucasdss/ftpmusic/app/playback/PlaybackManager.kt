@@ -261,6 +261,9 @@ class PlaybackManager @Inject constructor(
     /** Size of the context queue (the album/playlist/mix being played). */
     val contextSize: Int get() = dualQueue.contextSize
 
+    /** Human label for the context (album / playlist / mix name), if set. */
+    val contextSource: String? get() = dualQueue.contextSource
+
     /**
      * Per-merged-index user-queue flags (PRIORITY or LATE) for Room / Clear.
      * Sheet sectioning uses [isLateFlags] to split Next in Queue vs Queued later.

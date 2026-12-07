@@ -2,6 +2,7 @@
 <resources>
     <string name="player_now_playing">Now Playing</string>
     <string name="player_now_playing_label">NOW PLAYING</string>
+    <string name="player_playing_from">Playing from %1$s</string>
     <string name="player_up_next">Up Next</string>
     <string name="player_queue_next">Queue Next</string>
     <string name="player_end_of_queue">End of queue</string>

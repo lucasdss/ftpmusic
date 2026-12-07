@@ -1553,6 +1553,7 @@ fun FtpmusicNavHost() {
                                 onOpenHistoryDetail = { partyHostViewModel.openHistoryDetail(it) },
                                 onBackHistoryList = { partyHostViewModel.backHistoryList() },
                                 onRetryHistory = { partyHostViewModel.retryHistory() },
+                                onEndParty = { partyHostViewModel.onEndPartyClicked() },
                                 onDismiss = { partyHostViewModel.dismissHub() },
                             )
                         }

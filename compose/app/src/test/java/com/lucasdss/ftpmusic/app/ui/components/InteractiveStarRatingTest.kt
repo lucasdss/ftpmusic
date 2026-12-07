@@ -1,14 +1,16 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.lucasdss.ftpmusic.app.ui.BrandPurple
+import com.lucasdss.ftpmusic.app.ui.art.CoverScheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,5 +50,24 @@ class InteractiveStarRatingTest {
         }
         composeRule.onNodeWithContentDescription("Rate 5").performClick()
         assertEquals(5, rated)
+    }
+
+    @Test
+    fun `custom tints keep rate content descriptions`() {
+        composeRule.setContent {
+            InteractiveStarRating(
+                rating = 1,
+                onRate = {},
+                filledTint = BrandPurple,
+                emptyTint = CoverScheme.DEFAULT_SECONDARY,
+            )
+        }
+        composeRule.onNodeWithContentDescription("Rate 1").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Rate 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `empty tint default is CoverScheme secondary not dark gray`() {
+        assertEquals(Color(0xFFAAAAAA), CoverScheme.DEFAULT_SECONDARY)
     }
 }
