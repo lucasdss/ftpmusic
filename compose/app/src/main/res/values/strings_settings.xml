@@ -102,8 +102,8 @@
     <string name="settings_player_chrome_title">Now Playing chrome</string>
     <string name="settings_player_chrome_sleep">Sleep timer</string>
     <string name="settings_player_chrome_sleep_sub">Timer entry on Now Playing and queue; turning off cancels an active timer</string>
-    <string name="settings_player_chrome_lyrics">Lyrics chip</string>
-    <string name="settings_player_chrome_lyrics_sub">Show the lyrics shortcut on the Now Playing title row</string>
+    <string name="settings_player_chrome_lyrics">Lyrics</string>
+    <string name="settings_player_chrome_lyrics_sub">Show the lyrics button under the cover</string>
     <string name="settings_player_chrome_reactions">Likes, dislikes, and rating</string>
     <string name="settings_player_chrome_reactions_sub">Hide thumbs and stars on Now Playing; playlist and share stay</string>
     <string name="settings_player_seek_style_title">Position bar style</string>

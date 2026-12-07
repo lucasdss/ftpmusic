@@ -80,7 +80,8 @@ class PlayerSurfacesUxTest {
                 onSleepTimer = { opened = true },
             )
         }
-        composeRule.onNodeWithTag("sleep_timer_entry").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_sleep").performClick()
         assertTrue(opened)
     }
 
@@ -100,6 +101,8 @@ class PlayerSurfacesUxTest {
                 )
             }
         }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_sleep").assertDoesNotExist()
         composeRule.onNodeWithTag("sleep_timer_entry").assertDoesNotExist()
     }
 
@@ -121,9 +124,10 @@ class PlayerSurfacesUxTest {
                 )
             }
         }
-        composeRule.onNodeWithText("LYRICS").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_lyrics").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Like").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Dislike").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_download").assertIsDisplayed()
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -264,6 +266,98 @@ class NowPlayingComposeTest {
     }
 
     @Test
+    fun `download tap invokes onDownload when not pinned`() {
+        var invoked = false
+        composeRule.setContent {
+            PlayerBar(state = fullState(), onDownload = { invoked = true })
+        }
+        composeRule.onNodeWithTag("now_playing_download").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Download").performClick()
+        assertTrue(invoked)
+    }
+
+    @Test
+    fun `downloaded check does not invoke onDownload`() {
+        var invoked = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(isCurrentTrackDownloaded = true),
+                onDownload = { invoked = true },
+            )
+        }
+        composeRule.onNodeWithContentDescription("Downloaded").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_download").performClick()
+        assertFalse(invoked)
+    }
+
+    @Test
+    fun `like sits before dislike`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        val like = composeRule.onNodeWithTag("now_playing_like").fetchSemanticsNode().boundsInRoot
+        val dislike = composeRule.onNodeWithTag("now_playing_dislike").fetchSemanticsNode().boundsInRoot
+        assertTrue(like.right <= dislike.left)
+    }
+
+    @Test
+    fun `party row starts a party`() {
+        var started = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState(),
+                partyAvailable = true,
+                onStartParty = { started = true },
+            )
+        }
+        composeRule.onNodeWithTag("party_np_start").performClick()
+        assertTrue(started)
+    }
+
+    @Test
+    fun `live party row opens invite and suggestions`() {
+        var invited = false
+        var suggestions = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState(),
+                partyAvailable = true,
+                partyActive = true,
+                onOpenPartyInvite = { invited = true },
+                onOpenPartySuggestions = { suggestions = true },
+            )
+        }
+        composeRule.onNodeWithTag("party_np_invite").performClick()
+        assertTrue(invited)
+        composeRule.onNodeWithTag("party_np_invite").performTouchInput { longClick() }
+        assertTrue(suggestions)
+    }
+
+    @Test
+    fun `party starting ignores taps`() {
+        var started = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState(),
+                partyAvailable = true,
+                partyStarting = true,
+                onStartParty = { started = true },
+            )
+        }
+        composeRule.onNodeWithTag("party_np_start").assertIsNotEnabled()
+        assertFalse(started)
+    }
+
+    @Test
+    fun `party slot is absent when party is unavailable`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        composeRule.onNodeWithTag("party_np_start").assertDoesNotExist()
+        composeRule.onNodeWithTag("party_np_invite").assertDoesNotExist()
+    }
+
+    @Test
     fun `below art wash is shown under seek transport`() {
         composeRule.setContent {
             PlayerBar(state = fullState())
@@ -369,7 +463,7 @@ class NowPlayingComposeTest {
                 ),
             )
         }
-        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_overlay").assertExists()
 
@@ -377,7 +471,7 @@ class NowPlayingComposeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
 
-        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_sheet_handle").performClick()
         composeRule.waitForIdle()
@@ -397,7 +491,7 @@ class NowPlayingComposeTest {
                 )
             }
         }
-        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_overlay").assertExists()
 
@@ -425,7 +519,7 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState().copy(lyricsText = "Hello"))
         }
-        composeRule.onNodeWithText("LYRICS").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lyrics_overlay").assertExists()
         // Peek strip sits above lyrics in z-order for open gesture
@@ -466,9 +560,131 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState().copy(trackId = "t1"))
         }
-        composeRule.onNodeWithTag("player_share_track").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_share").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("share_track_sheet").assertExists()
+    }
+
+    @Test
+    fun `overflow about opens the artist sheet from cached bio`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(
+                    artist = "Band",
+                    artistId = "a1",
+                    artistBiography = "Formed in 1990.",
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_about").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_biography_sheet").assertExists()
+    }
+
+    @Test
+    fun `overflow hides about when the artist cache has no bio or rating`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(artistId = "a1", artist = "Band"))
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_about").assertDoesNotExist()
+    }
+
+    @Test
+    fun `sleep countdown strip still opens the timer`() {
+        var opened = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(sleepTimerEndMs = System.currentTimeMillis() + 120_000L),
+                onSleepTimer = { opened = true },
+            )
+        }
+        composeRule.onNodeWithText("Sleep timer", substring = true).performClick()
+        assertTrue(opened)
+    }
+
+    @Test
+    fun `overflow playlist artist and album call their actions`() {
+        var playlist = false
+        var artist = false
+        var album = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(trackId = "t1", artistId = "a1", albumId = "al1"),
+                onSaveTrackToPlaylist = { playlist = true },
+                onArtistClick = { artist = true },
+                onAlbumClick = { album = true },
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_playlist").performClick()
+        assertTrue(playlist)
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_artist").performClick()
+        assertTrue(artist)
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_album").performClick()
+        assertTrue(album)
+    }
+
+    @Test
+    fun `overflow hides rows that have no id`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_playlist").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_overflow_share").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_overflow_artist").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_overflow_album").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_overflow_about").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_overflow_sleep").assertExists()
+    }
+
+    @Test
+    fun `about opens from a cached rating with no biography`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState().copy(
+                    artist = "Band",
+                    artistId = "a1",
+                    artistPublicRating = 4.5,
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_about").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_biography_sheet").assertExists()
+        composeRule.onNodeWithTag("artist_about_sheet_rating").assertExists()
+    }
+
+    @Test
+    fun `track change closes the overflow`() {
+        var state by mutableStateOf(fullState().copy(trackId = "t1"))
+        composeRule.setContent {
+            PlayerBar(state = state)
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_share").assertExists()
+        state = state.copy(title = "Next song")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_overflow_share").assertDoesNotExist()
+    }
+
+    @Test
+    fun `opening lyrics closes the overflow`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(trackId = "t1"))
+        }
+        composeRule.onNodeWithTag("now_playing_overflow").performClick()
+        composeRule.onNodeWithTag("now_playing_overflow_share").assertExists()
+        composeRule.onNodeWithTag("now_playing_lyrics").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_overlay").assertExists()
+        composeRule.onNodeWithTag("now_playing_overflow_share").assertDoesNotExist()
     }
 
     @Test
@@ -687,6 +903,20 @@ class NowPlayingComposeTest {
         composeRule.onNodeWithTag("party_np_suggestion_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("party_live_banner").assertDoesNotExist()
         composeRule.onNodeWithTag("party_starting_banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun `art pager does not skip while queue sheet is open`() {
+        var next = false
+        composeRule.setContent {
+            PlayerBar(state = fullStateWithQueue(), onSkipNext = { next = true })
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        composeRule.onNodeWithTag("now_playing_art_pager").performTouchInput { swipeLeft() }
+        advancePagerSettle()
+        assertFalse(next)
     }
 
     @Test

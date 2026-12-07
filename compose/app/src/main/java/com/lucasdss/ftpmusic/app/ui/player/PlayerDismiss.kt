@@ -50,7 +50,9 @@ internal fun npDragDismissEnabled(
     showQueue: Boolean,
     showLyrics: Boolean,
     showShareTrack: Boolean,
-): Boolean = !showQueue && !showLyrics && !showShareTrack
+    showOverflow: Boolean = false,
+    showAbout: Boolean = false,
+): Boolean = !showQueue && !showLyrics && !showShareTrack && !showOverflow && !showAbout
 
 /**
  * After touch-slop, lock to the dominant axis so horizontal art skip and

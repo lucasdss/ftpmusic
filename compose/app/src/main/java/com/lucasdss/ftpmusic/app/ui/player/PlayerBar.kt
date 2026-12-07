@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -147,6 +148,7 @@ fun PlayerBar(
     onShuffleToggle: () -> Unit = {},
     onToggleLike: () -> Unit = {},
     onToggleDislike: () -> Unit = {},
+    onDownload: () -> Unit = {},
     onRate: (Int) -> Unit = {},
     onArtistClick: () -> Unit = {},
     onAlbumClick: () -> Unit = {},
@@ -235,12 +237,26 @@ fun PlayerBar(
             // same dismiss path as chrome / swipe (flag on MainActivity).
             val reduceMotion = LocalReduceMotion.current
             var lyricsPredictiveProgress by remember { mutableFloatStateOf(0f) }
+            var showOverflow by remember(state.title, state.artist) { mutableStateOf(false) }
+            var showAbout by remember(state.title, state.artist) { mutableStateOf(false) }
+            fun closeQueueSheet() {
+                if (!showQueue) return
+                queueScope.launch {
+                    queueOffset.stop()
+                    queueOffset.snapTo(0f)
+                }
+                showQueue = false
+            }
             fun openQueueSheet() {
+                showOverflow = false
+                showAbout = false
                 if (showLyrics) showLyrics = false
                 showQueue = true
                 onQueueSheetOpened()
             }
             fun openLyrics() {
+                showOverflow = false
+                showAbout = false
                 if (showQueue) {
                     queueScope.launch {
                         queueOffset.stop()
@@ -290,7 +306,13 @@ fun PlayerBar(
                 // Swipe-down + ↓ chrome share onBack (PlayerDragDismissBox).
                 // Disabled while queue / lyrics / share sheet is open.
                 PlayerDragDismissBox(
-                    enabled = npDragDismissEnabled(showQueue, showLyrics, showShareTrack),
+                    enabled = npDragDismissEnabled(
+                        showQueue,
+                        showLyrics,
+                        showShareTrack,
+                        showOverflow,
+                        showAbout,
+                    ),
                     onDismiss = onBack,
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -303,6 +325,7 @@ fun PlayerBar(
                         )
 
                         // ── Main body — Mix-like art with overlay chrome (no scroll) ──
+                        val onShowLyricsClick = remember(state.title, state.artist) { { openLyrics() } }
                         PlayerMainBody(
                             state = state,
                             position = position,
@@ -316,12 +339,32 @@ fun PlayerBar(
                             onShuffleToggle = onShuffleToggle,
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
-                            onSaveTrackToPlaylist = onSaveTrackToPlaylist,
+                            onDownload = onDownload,
+                            queueOpen = showQueue,
+                            onSaveTrackToPlaylist = {
+                                showOverflow = false
+                                showAbout = false
+                                showLyrics = false
+                                closeQueueSheet()
+                                onSaveTrackToPlaylist()
+                            },
+                            overflowOpen = showOverflow,
+                            onOverflowOpenChange = { showOverflow = it },
+                            onAbout = {
+                                showOverflow = false
+                                showLyrics = false
+                                closeQueueSheet()
+                                showAbout = true
+                            },
                             onShareTrack = {
+                                showOverflow = false
+                                showAbout = false
+                                showLyrics = false
+                                closeQueueSheet()
                                 if (!state.trackId.isNullOrBlank()) showShareTrack = true
                             },
                             onRate = onRate,
-                            onShowLyrics = { openLyrics() },
+                            onShowLyrics = onShowLyricsClick,
                             onDismissPlaybackError = onDismissPlaybackError,
                             onBack = onBack,
                             onArtistClick = onArtistClick,
@@ -355,6 +398,16 @@ fun PlayerBar(
                                 onDismiss = { showShareTrack = false },
                             )
                         }
+                    }
+
+                    if (showAbout) {
+                        com.lucasdss.ftpmusic.app.ui.artist.ArtistAboutSheet(
+                            artistName = state.artist.orEmpty(),
+                            biography = state.artistBiography,
+                            publicRating = state.artistPublicRating,
+                            publicRatingVotes = state.artistPublicRatingVotes,
+                            onDismiss = { showAbout = false },
+                        )
                     }
 
                     // Lyrics under queue peek so peek remains tappable to open
@@ -765,23 +818,25 @@ private fun PlayerStatusStrips(
     }
 }
 
-/** On-art NP chrome: Minimize · Now Playing · party / sleep / Cast. Source lives under queue peek. */
-@OptIn(ExperimentalFoundationApi::class)
+/** On-art NP chrome: Minimize · Now Playing · Cast · overflow. Party lives on the wash row. */
 @Composable
 private fun PlayerNpOverlayHeader(
-    sleepTimerEndMs: Long,
+    overflowOpen: Boolean,
+    onOverflowOpenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onSleepTimer: () -> Unit,
-    partyAvailable: Boolean,
-    partyActive: Boolean,
-    partyStarting: Boolean,
-    partyListeningMode: PartyListeningMode,
-    onStartParty: () -> Unit,
-    onOpenPartyInvite: () -> Unit,
-    partySuggestionCount: Int,
-    onOpenPartySuggestions: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onShare: () -> Unit,
+    onArtist: () -> Unit,
+    onAlbum: () -> Unit,
+    onAbout: () -> Unit,
+    sleepTimerEndMs: Long,
+    trackId: String?,
+    artistId: String?,
+    albumId: String?,
+    artistBiography: String?,
+    artistPublicRating: Double?,
 ) {
-    val playerChrome = LocalPlayerChromePrefs.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -816,90 +871,166 @@ private fun PlayerNpOverlayHeader(
                 .testTag("now_playing_playing_from"),
             textAlign = TextAlign.Center,
         )
-        if (playerChrome.showSleepTimer) {
-            Box(
-                Modifier.size(adp(48f))
-                    .clip(CircleShape)
-                    .clickable { onSleepTimer() }
-                    .testTag("sleep_timer_entry"),
-                contentAlignment = Alignment.Center,
+        CastButton(prominent = true)
+        Box {
+            IconButton(
+                onClick = { onOverflowOpenChange(true) },
+                modifier = Modifier.testTag("now_playing_overflow"),
             ) {
                 Icon(
-                    Icons.Default.Timer,
-                    stringResource(R.string.player_sleep_timer),
-                    tint = if (sleepTimerEndMs > 0L) BrandTeal else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(iconSmall()),
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.player_more),
+                    tint = Color.White.copy(alpha = 0.85f),
                 )
             }
+            NowPlayingOverflowMenu(
+                expanded = overflowOpen,
+                onDismiss = { onOverflowOpenChange(false) },
+                onSleepTimer = onSleepTimer,
+                onAddToPlaylist = onAddToPlaylist,
+                onShare = onShare,
+                onArtist = onArtist,
+                onAlbum = onAlbum,
+                onAbout = onAbout,
+                sleepTimerEndMs = sleepTimerEndMs,
+                trackId = trackId,
+                artistId = artistId,
+                albumId = albumId,
+                artistBiography = artistBiography,
+                artistPublicRating = artistPublicRating,
+            )
         }
-        if (partyAvailable || partyActive || partyStarting) {
-            val partyAccent = if (partyActive) {
-                PartyModeChrome.accent(partyListeningMode)
-            } else {
-                Color.White.copy(alpha = 0.85f)
-            }
-            BadgedBox(
-                badge = {
-                    if (partyActive && partySuggestionCount > 0) {
-                        Badge(
-                            containerColor = partyAccent,
-                            contentColor = Color.White,
-                            modifier = Modifier.testTag("party_np_suggestion_badge"),
-                        ) {
-                            Text(
-                                if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
-                                fontSize = 10.sp,
-                            )
-                        }
-                    }
-                },
-            ) {
-                Box(
-                    Modifier.size(adp(48f))
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .combinedClickable(
-                            enabled = !partyStarting,
-                            onClick = {
-                                when {
-                                    partyActive -> onOpenPartyInvite()
-                                    else -> onStartParty()
-                                }
-                            },
-                            onLongClick = {
-                                if (partyActive) onOpenPartySuggestions()
-                            },
-                        )
-                        .testTag(if (partyActive) "party_np_invite" else "party_np_start"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (partyStarting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(adp(18f)),
-                            strokeWidth = 2.dp,
-                            color = BrandPurple,
-                        )
-                    } else {
-                        Icon(
-                            if (partyActive) {
-                                PartyModeChrome.icon(partyListeningMode)
-                            } else {
-                                Icons.Default.Groups
-                            },
-                            if (partyActive) {
-                                stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
-                            } else {
-                                stringResource(R.string.player_party_start)
-                            },
-                            tint = partyAccent,
-                            modifier = Modifier.size(iconSmall()),
-                        )
-                    }
-                }
-            }
-        }
-        CastButton()
     }
+}
+
+@Composable
+private fun NowPlayingOverflowMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onSleepTimer: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onShare: () -> Unit,
+    onArtist: () -> Unit,
+    onAlbum: () -> Unit,
+    onAbout: () -> Unit,
+    sleepTimerEndMs: Long,
+    trackId: String?,
+    artistId: String?,
+    albumId: String?,
+    artistBiography: String?,
+    artistPublicRating: Double?,
+) {
+    val chrome = LocalPlayerChromePrefs.current
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (chrome.showSleepTimer && expanded) {
+            OverflowSleepRow(
+                sleepTimerEndMs = sleepTimerEndMs,
+                onClick = {
+                    onDismiss()
+                    onSleepTimer()
+                },
+            )
+        }
+        if (!trackId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(R.string.player_add_to_playlist),
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                onClick = {
+                    onDismiss()
+                    onAddToPlaylist()
+                },
+                modifier = Modifier.testTag("now_playing_overflow_playlist"),
+            )
+            OverflowMenuRow(
+                label = stringResource(R.string.player_share_track),
+                icon = Icons.Default.Share,
+                onClick = {
+                    onDismiss()
+                    onShare()
+                },
+                modifier = Modifier.testTag("now_playing_overflow_share"),
+            )
+        }
+        if (!artistId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(R.string.player_go_to_artist),
+                icon = Icons.Default.Person,
+                onClick = {
+                    onDismiss()
+                    onArtist()
+                },
+                modifier = Modifier.testTag("now_playing_overflow_artist"),
+            )
+        }
+        if (!albumId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(R.string.player_go_to_album),
+                icon = Icons.Default.Album,
+                onClick = {
+                    onDismiss()
+                    onAlbum()
+                },
+                modifier = Modifier.testTag("now_playing_overflow_album"),
+            )
+        }
+        if (!artistId.isNullOrBlank() &&
+            com.lucasdss.ftpmusic.app.ui.artist.ArtistBioUi.shouldShowAbout(
+                artistBiography,
+                artistPublicRating,
+            )
+        ) {
+            OverflowMenuRow(
+                label = stringResource(R.string.artist_about),
+                icon = Icons.Default.Info,
+                onClick = {
+                    onDismiss()
+                    onAbout()
+                },
+                modifier = Modifier.testTag("now_playing_overflow_about"),
+            )
+        }
+    }
+}
+
+/** Countdown lives here so a running timer does not recompose the player once a second. */
+@Composable
+private fun OverflowSleepRow(
+    sleepTimerEndMs: Long,
+    onClick: () -> Unit,
+) {
+    val remainingSec by produceSleepCountdown(sleepTimerEndMs)
+    val active = sleepTimerEndMs > 0L && remainingSec > 0L
+    val label = if (active) {
+        stringResource(R.string.player_sleep_timer_remaining, formatPlayerBarTime(remainingSec * 1000))
+    } else {
+        stringResource(R.string.player_sleep_timer)
+    }
+    OverflowMenuRow(
+        label = label,
+        icon = Icons.Default.Timer,
+        tint = if (active) BrandTeal else Color.White.copy(alpha = 0.85f),
+        onClick = onClick,
+        modifier = Modifier.testTag("now_playing_overflow_sleep"),
+    )
+}
+
+/** Leading icon is decorative. The row label is the spoken name. */
+@Composable
+private fun OverflowMenuRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White.copy(alpha = 0.85f),
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = {
+            Icon(icon, contentDescription = null, tint = tint)
+        },
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 /** 1 Hz countdown of seconds remaining until [endMs] (0 once expired). Local
@@ -933,10 +1064,15 @@ private fun ColumnScope.PlayerMainBody(
     onShuffleToggle: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
+    onDownload: () -> Unit,
     onSaveTrackToPlaylist: () -> Unit = {},
     onShareTrack: () -> Unit = {},
     onRate: (Int) -> Unit,
     onShowLyrics: () -> Unit,
+    queueOpen: Boolean = false,
+    overflowOpen: Boolean = false,
+    onOverflowOpenChange: (Boolean) -> Unit = {},
+    onAbout: () -> Unit = {},
     onDismissPlaybackError: () -> Unit = {},
     onBack: () -> Unit = {},
     onArtistClick: () -> Unit = {},
@@ -976,6 +1112,7 @@ private fun ColumnScope.PlayerMainBody(
                         tracks = nextTracks,
                         isCasting = isCasting,
                         canSwipe = queueSize > 1,
+                        queueOpen = queueOpen,
                         onNext = {
                             PlayerHaptics.fire(
                                 transportView,
@@ -1008,19 +1145,23 @@ private fun ColumnScope.PlayerMainBody(
                             ),
                     )
                     PlayerNpOverlayHeader(
-                        sleepTimerEndMs = sleepTimerEndMs,
+                        overflowOpen = overflowOpen,
+                        onOverflowOpenChange = onOverflowOpenChange,
                         onBack = onBack,
                         onSleepTimer = onSleepTimer,
-                        partyAvailable = partyAvailable,
-                        partyActive = partyActive,
-                        partyStarting = partyStarting,
-                        partyListeningMode = partyListeningMode,
-                        onStartParty = onStartParty,
-                        onOpenPartyInvite = onOpenPartyInvite,
-                        partySuggestionCount = partySuggestionCount,
-                        onOpenPartySuggestions = onOpenPartySuggestions,
+                        onAddToPlaylist = onSaveTrackToPlaylist,
+                        onShare = onShareTrack,
+                        onArtist = onArtistClick,
+                        onAlbum = onAlbumClick,
+                        onAbout = onAbout,
+                        sleepTimerEndMs = sleepTimerEndMs,
+                        trackId = trackId,
+                        artistId = artistId,
+                        albumId = albumId,
+                        artistBiography = artistBiography,
+                        artistPublicRating = artistPublicRating,
                     )
-                    // Bottom scrim → coverScheme.bgMid so reactions meet ArtBackdrop.
+                    // Bottom scrim → coverScheme.bgMid so title meets ArtBackdrop.
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1061,97 +1202,7 @@ private fun ColumnScope.PlayerMainBody(
                                     .testTag("now_playing_artist"),
                             )
                         }
-                        // Actions on-art so they stay visible with a Mix-sized hero.
                         val playerChrome = LocalPlayerChromePrefs.current
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = spacingS()),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (playerChrome.showLyricsChip) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = BrandTeal.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.35f)),
-                                    modifier = Modifier.clickable { onShowLyrics() },
-                                ) {
-                                    Row(
-                                        Modifier.padding(horizontal = spacingS(), vertical = adp(2f)),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Mic,
-                                            null,
-                                            tint = BrandTeal,
-                                            modifier = Modifier.size(adp(10f)),
-                                        )
-                                        Spacer(Modifier.width(adp(3f)))
-                                        Text(
-                                            stringResource(R.string.player_lyrics_chip),
-                                            color = BrandTeal,
-                                            fontSize = textMicro(),
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (playerChrome.showReactionsAndRating) {
-                                ReactionCircle(
-                                    active = isStarred,
-                                    activeColor = BrandTeal,
-                                    icon = { tint ->
-                                        Icon(
-                                            Icons.Filled.ThumbUp,
-                                            if (isStarred) "Unlike" else "Like",
-                                            tint = tint,
-                                            modifier = Modifier.size(reactionGlyphSize()),
-                                        )
-                                    },
-                                    onClick = onToggleLike,
-                                    modifier = Modifier.testTag("now_playing_like"),
-                                )
-                                ReactionCircle(
-                                    active = isDisliked,
-                                    activeColor = Color(0xFFE84040),
-                                    icon = { tint ->
-                                        Icon(
-                                            Icons.Filled.ThumbDown,
-                                            if (isDisliked) "Remove dislike" else "Dislike",
-                                            tint = tint,
-                                            modifier = Modifier.size(reactionGlyphSize()),
-                                        )
-                                    },
-                                    onClick = onToggleDislike,
-                                    modifier = Modifier
-                                        .padding(start = spacingXS())
-                                        .testTag("now_playing_dislike"),
-                                )
-                            }
-                            Icon(
-                                Icons.Default.PlaylistAdd,
-                                contentDescription = "Save to playlist",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier
-                                    .padding(start = spacingXS())
-                                    .size(adp(36f))
-                                    .clickable(onClick = onSaveTrackToPlaylist)
-                                    .padding(adp(6f))
-                                    .testTag("player_save_to_playlist"),
-                            )
-                            Icon(
-                                Icons.Default.Share,
-                                contentDescription = stringResource(R.string.player_share_track),
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier
-                                    .padding(start = spacingXS())
-                                    .size(adp(36f))
-                                    .clickable(onClick = onShareTrack)
-                                    .padding(adp(6f))
-                                    .testTag("player_share_track"),
-                            )
-                        }
                         if (playerChrome.showReactionsAndRating) {
                             val starAccent =
                                 com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
@@ -1176,6 +1227,23 @@ private fun ColumnScope.PlayerMainBody(
                     .fillMaxWidth()
                     .testTag("now_playing_below_art_wash"),
             ) {
+            NowPlayingActionBar(
+                isStarred = isStarred,
+                isDisliked = isDisliked,
+                isDownloaded = isCurrentTrackDownloaded,
+                onToggleLike = onToggleLike,
+                onToggleDislike = onToggleDislike,
+                onShowLyrics = onShowLyrics,
+                onDownload = onDownload,
+                partyAvailable = partyAvailable,
+                partyActive = partyActive,
+                partyStarting = partyStarting,
+                partyListeningMode = partyListeningMode,
+                onStartParty = onStartParty,
+                onOpenPartyInvite = onOpenPartyInvite,
+                partySuggestionCount = partySuggestionCount,
+                onOpenPartySuggestions = onOpenPartySuggestions,
+            )
             // Seek bar: only for tracks with known duration (skip live/radio)
             if (duration > 0) {
                 val seekStyle = LocalPlayerChromePrefs.current.seekStyle
@@ -2873,6 +2941,13 @@ data class PlayerBarState(
     val isStarred: Boolean = false,
     /** v41: local thumbs-down. Mutually exclusive with isStarred (like). */
     val isDisliked: Boolean = false,
+    /** User pin for this track. Auto-cache alone stays false. */
+    val isCurrentTrackDownloaded: Boolean = false,
+    val artistId: String? = null,
+    val albumId: String? = null,
+    val artistBiography: String? = null,
+    val artistPublicRating: Double? = null,
+    val artistPublicRatingVotes: Int? = null,
     /** 0-5 user rating for the current track. */
     val trackRating: Int = 0,
     val nextTrackTitle: String? = null,
@@ -3021,6 +3096,7 @@ private fun SwipeableAlbumArt(
     canSwipe: Boolean,
     onNext: () -> Unit,
     onPrev: () -> Unit,
+    queueOpen: Boolean = false,
     modifier: Modifier = Modifier,
     artSize: Dp = nowPlayingArtSize(
         maxWidth = LocalConfiguration.current.screenWidthDp.dp,
@@ -3048,7 +3124,8 @@ private fun SwipeableAlbumArt(
     }
     val playbackPage = pages.indexOfFirst { it.isCurrent }.let { if (it >= 0) it else 0 }
     val playbackPageState = rememberUpdatedState(playbackPage)
-    val canSwipeState = rememberUpdatedState(canSwipe && pages.size > 1)
+    val pagerScrollEnabled = canSwipe && pages.size > 1 && !queueOpen
+    val canSwipeState = rememberUpdatedState(pagerScrollEnabled)
     val onNextState = rememberUpdatedState(onNext)
     val onPrevState = rememberUpdatedState(onPrev)
     val pagerState = rememberPagerState(
@@ -3102,7 +3179,7 @@ private fun SwipeableAlbumArt(
         modifier = modifier
             .size(artSize)
             .testTag("now_playing_art_pager"),
-        userScrollEnabled = canSwipe && pages.size > 1,
+        userScrollEnabled = pagerScrollEnabled,
         beyondViewportPageCount = 1,
     ) { page ->
         val url = pages.getOrNull(page)?.coverArtUrl ?: if (page == playbackPage) coverArtUrl else null
@@ -3187,7 +3264,7 @@ private fun NowPlayingEqBars(label: String) {
     }
 }
 
-/** Idle / active chrome for NP on-art reaction circles (scrim contrast). */
+/** Idle / active chrome for Now Playing reaction circles. */
 @VisibleForTesting
 internal object NpReactionChrome {
     val idleFill: Color = Color.White.copy(alpha = 0.08f)
@@ -3197,27 +3274,175 @@ internal object NpReactionChrome {
     fun activeBorder(activeColor: Color): Color = activeColor.copy(alpha = 0.70f)
 }
 
-/** Round reaction button — market hit [reactionHitSize]; always-visible border. */
+/**
+ * Wash row under the cover: Like, Dislike, Party, Lyrics, Download.
+ * Does not read playback position.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReactionCircle(
-    active: Boolean,
-    activeColor: Color,
-    icon: @Composable (Color) -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun NowPlayingActionBar(
+    isStarred: Boolean,
+    isDisliked: Boolean,
+    isDownloaded: Boolean,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
+    onShowLyrics: () -> Unit,
+    onDownload: () -> Unit,
+    partyAvailable: Boolean,
+    partyActive: Boolean,
+    partyStarting: Boolean,
+    partyListeningMode: PartyListeningMode,
+    onStartParty: () -> Unit,
+    onOpenPartyInvite: () -> Unit,
+    partySuggestionCount: Int,
+    onOpenPartySuggestions: () -> Unit,
 ) {
-    val fill = if (active) NpReactionChrome.activeFill(activeColor) else NpReactionChrome.idleFill
-    val stroke = if (active) NpReactionChrome.activeBorder(activeColor) else NpReactionChrome.idleBorder
-    Box(
-        modifier
-            .size(reactionHitSize())
-            .clip(CircleShape)
-            .background(fill)
-            .border(1.dp, stroke, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val chrome = LocalPlayerChromePrefs.current
+    val likeDescription = stringResource(if (isStarred) R.string.player_unlike else R.string.player_like)
+    val dislikeDescription = stringResource(
+        if (isDisliked) R.string.player_remove_dislike else R.string.player_dislike,
+    )
+    val downloadDescription = stringResource(
+        if (isDownloaded) R.string.player_downloaded else R.string.player_download,
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacingXL(), vertical = spacingS()),
+        horizontalArrangement = Arrangement.spacedBy(spacingM(), Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon(if (active) activeColor else NpReactionChrome.idleIcon)
+        if (chrome.showReactionsAndRating) {
+            IconButton(
+                onClick = onToggleLike,
+                modifier = Modifier.testTag("now_playing_like"),
+            ) {
+                Icon(
+                    Icons.Filled.ThumbUp,
+                    contentDescription = likeDescription,
+                    tint = if (isStarred) BrandTeal else NpReactionChrome.idleIcon,
+                )
+            }
+            IconButton(
+                onClick = onToggleDislike,
+                modifier = Modifier.testTag("now_playing_dislike"),
+            ) {
+                Icon(
+                    Icons.Filled.ThumbDown,
+                    contentDescription = dislikeDescription,
+                    tint = if (isDisliked) DestructiveRed else NpReactionChrome.idleIcon,
+                )
+            }
+        }
+        if (partyAvailable || partyActive || partyStarting) {
+            NowPlayingPartySlot(
+                partyActive = partyActive,
+                partyStarting = partyStarting,
+                partyListeningMode = partyListeningMode,
+                partySuggestionCount = partySuggestionCount,
+                onStartParty = onStartParty,
+                onOpenPartyInvite = onOpenPartyInvite,
+                onOpenPartySuggestions = onOpenPartySuggestions,
+            )
+        }
+        if (chrome.showLyricsChip) {
+            IconButton(
+                onClick = onShowLyrics,
+                modifier = Modifier.testTag("now_playing_lyrics"),
+            ) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = stringResource(R.string.player_lyrics),
+                    tint = NpReactionChrome.idleIcon,
+                )
+            }
+        }
+        IconButton(
+            onClick = { if (!isDownloaded) onDownload() },
+            modifier = Modifier.testTag("now_playing_download"),
+        ) {
+            Icon(
+                if (isDownloaded) Icons.Filled.Check else Icons.Filled.Download,
+                contentDescription = downloadDescription,
+                tint = if (isDownloaded) BrandTeal else NpReactionChrome.idleIcon,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NowPlayingPartySlot(
+    partyActive: Boolean,
+    partyStarting: Boolean,
+    partyListeningMode: PartyListeningMode,
+    partySuggestionCount: Int,
+    onStartParty: () -> Unit,
+    onOpenPartyInvite: () -> Unit,
+    onOpenPartySuggestions: () -> Unit,
+) {
+    val partyAccent = if (partyActive) {
+        PartyModeChrome.accent(partyListeningMode)
+    } else {
+        NpReactionChrome.idleIcon
+    }
+    BadgedBox(
+        badge = {
+            if (partyActive && partySuggestionCount > 0) {
+                Badge(
+                    containerColor = partyAccent,
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("party_np_suggestion_badge"),
+                ) {
+                    Text(
+                        if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+        },
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .combinedClickable(
+                    enabled = !partyStarting,
+                    onClick = {
+                        when {
+                            partyActive -> onOpenPartyInvite()
+                            else -> onStartParty()
+                        }
+                    },
+                    onLongClick = {
+                        if (partyActive) onOpenPartySuggestions()
+                    },
+                )
+                .testTag(if (partyActive) "party_np_invite" else "party_np_start"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (partyStarting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(adp(18f)),
+                    strokeWidth = 2.dp,
+                    color = BrandPurple,
+                )
+            } else {
+                Icon(
+                    if (partyActive) {
+                        PartyModeChrome.icon(partyListeningMode)
+                    } else {
+                        Icons.Default.Groups
+                    },
+                    if (partyActive) {
+                        stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
+                    } else {
+                        stringResource(R.string.player_party_start)
+                    },
+                    tint = partyAccent,
+                    modifier = Modifier.size(iconSmall()),
+                )
+            }
+        }
     }
 }
 

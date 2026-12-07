@@ -3,6 +3,9 @@ package com.lucasdss.ftpmusic.app.playback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.data.cache.CacheService
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
+import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.db.QueueDao
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.export.TrackFileExporter
@@ -26,12 +29,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** Cached artist About fields. Empty when the library has no row for the id. */
+private data class ArtistAboutCache(
+    val biography: String? = null,
+    val publicRating: Double? = null,
+    val publicRatingVotes: Int? = null,
+)
 
 @HiltViewModel
 class PlaybackViewModel @Inject constructor(
@@ -45,6 +58,9 @@ class PlaybackViewModel @Inject constructor(
     private val reactionController: CurrentTrackReactionController,
     private val shareRepository: TrackSharer,
     private val trackFileExporter: TrackFileExporter? = null,
+    private val cacheService: CacheService? = null,
+    private val downloadManager: DownloadManager? = null,
+    private val metadataDao: CachedMetadataDao? = null,
 ) : ViewModel() {
     /** Override in JVM tests so export work stays on the test scheduler. */
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -61,6 +77,9 @@ class PlaybackViewModel @Inject constructor(
         shareRepository: TrackSharer = ShareRepository.NO_OP,
         trackFileExporter: TrackFileExporter? = null,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        cacheService: CacheService? = null,
+        downloadManager: DownloadManager? = null,
+        metadataDao: CachedMetadataDao? = null,
     ) : this(
         provider,
         playbackManager,
@@ -72,6 +91,9 @@ class PlaybackViewModel @Inject constructor(
         CurrentTrackReactionController(favoriteRepository, trackDao),
         shareRepository,
         trackFileExporter,
+        cacheService,
+        downloadManager,
+        metadataDao,
     ) {
         this.ioDispatcher = ioDispatcher
     }
@@ -94,6 +116,13 @@ class PlaybackViewModel @Inject constructor(
 
     @Suppress("ktlint:standard:backing-property-naming")
     private val _downloadedTrackIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** User pin for the current track. Not the queue's cached-or-downloaded set. */
+    @Suppress("ktlint:standard:backing-property-naming")
+    private val _currentTrackDownloaded = MutableStateFlow(false)
+
+    @Suppress("ktlint:standard:backing-property-naming")
+    private val _artistAbout = MutableStateFlow(ArtistAboutCache())
 
     /** Recently played tracks for queue sheet history band (ADR-0075). */
     @Suppress("ktlint:standard:backing-property-naming")
@@ -155,10 +184,16 @@ class PlaybackViewModel @Inject constructor(
                 provider.playbackState,
                 _sleepTimerEndMs,
                 _downloadedTrackIds,
-            ) { providerState, sleepTimer, downloaded ->
+                _currentTrackDownloaded,
+                _artistAbout,
+            ) { providerState, sleepTimer, downloaded, pinned, about ->
                 providerState.copy(
                     sleepTimerEndMs = sleepTimer,
                     downloadedTrackIds = downloaded,
+                    isCurrentTrackDownloaded = pinned,
+                    artistBiography = about.biography,
+                    artistPublicRating = about.publicRating,
+                    artistPublicRatingVotes = about.publicRatingVotes,
                     priorityQueueSize = playbackManager.priorityQueueSize,
                     contextSource = playbackManager.contextSource
                         ?.takeIf { it.isNotBlank() }
@@ -216,6 +251,81 @@ class PlaybackViewModel @Inject constructor(
                 _isDisliked.value = snap.isDisliked
                 _trackRating.value = snap.trackRating
                 syncExtraState()
+            }
+        }
+        viewModelScope.launch {
+            provider.playbackState
+                .map { it.currentTrackId }
+                .distinctUntilChanged()
+                .flatMapLatest { trackId -> watchCurrentTrackDownloaded(trackId) }
+                .collect { _currentTrackDownloaded.value = it }
+        }
+        viewModelScope.launch {
+            provider.playbackState
+                .map { it.artistId }
+                .distinctUntilChanged()
+                .flatMapLatest { artistId ->
+                    flow {
+                        val about = loadArtistAbout(artistId)
+                        if (provider.playbackState.value.artistId == artistId) {
+                            emit(about)
+                        }
+                    }
+                }
+                .collect { _artistAbout.value = it }
+        }
+    }
+
+    /** Room cache only. A miss or a missing DAO stays empty. No Last.fm call. */
+    private suspend fun loadArtistAbout(artistId: String?): ArtistAboutCache {
+        if (artistId.isNullOrBlank()) return ArtistAboutCache()
+        val dao = metadataDao ?: return ArtistAboutCache()
+        val row = try {
+            dao.getArtistById(artistId)
+        } catch (_: Exception) {
+            null
+        } ?: return ArtistAboutCache()
+        return ArtistAboutCache(
+            biography = row.biography,
+            publicRating = row.publicRating,
+            publicRatingVotes = row.publicRatingVotes,
+        )
+    }
+
+    /**
+     * Pin bit for [trackId]. A missing DAO flow (JVM mocks) stays unpinned
+     * instead of failing the collector.
+     */
+    private fun watchCurrentTrackDownloaded(trackId: String?) = when {
+        trackId.isNullOrBlank() -> flowOf(false)
+        else -> {
+            val watched = try {
+                trackDao.watchTracksByIds(listOf(trackId))
+            } catch (_: Exception) {
+                null
+            }
+            (watched ?: flowOf(emptyList())).map { rows ->
+                rows.any { it.id == trackId && it.isDownloaded }
+            }
+        }
+    }
+
+    /**
+     * Pin the current track the way album download does: promote a playable
+     * auto-cache, otherwise enqueue at priority 1. A pin that is already
+     * recorded does nothing. Unpin stays on Downloads.
+     */
+    fun downloadCurrentTrack() {
+        val trackId = provider.playbackState.value.currentTrackId ?: return
+        if (_currentTrackDownloaded.value) return
+        val cache = cacheService ?: return
+        val downloads = downloadManager ?: return
+        viewModelScope.launch {
+            try {
+                if (cache.promoteToDownload(trackId)) return@launch
+                downloads.enqueue(trackId, buildStreamUrl(trackId), priority = 1)
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic", "downloadCurrentTrack failed: ${e.message}")
             }
         }
     }

@@ -113,6 +113,12 @@ data class PlaybackState(
     val isOffline: Boolean = false,
     val isQueueSynced: Boolean = true,
     val downloadedTrackIds: Set<String> = emptySet(),
+    /** User pin for [currentTrackId]. False when the file is only auto-cached. */
+    val isCurrentTrackDownloaded: Boolean = false,
+    /** Cached artist biography for the current track. No network fill from the player. */
+    val artistBiography: String? = null,
+    val artistPublicRating: Double? = null,
+    val artistPublicRatingVotes: Int? = null,
     val contextSource: String? = null,
     val priorityQueueSize: Int = 0,
     /** Transient playback failure message for NP error strip (ADR-0094). */

@@ -1241,6 +1241,7 @@ fun FtpmusicNavHost() {
                         val onShuffleToggle = remember(playbackViewModel) { { playbackViewModel.toggleShuffle() } }
                         val onToggleLike = remember(playbackViewModel) { { playbackViewModel.toggleLike() } }
                         val onToggleDislike = remember(playbackViewModel) { { playbackViewModel.toggleDislike() } }
+                        val onDownload = remember(playbackViewModel) { { playbackViewModel.downloadCurrentTrack() } }
                         val onRate = remember(playbackViewModel) { { r: Int -> playbackViewModel.rateCurrent(r) } }
                         val onArtistClick = remember(playbackViewModel, navController) {
                             {
@@ -1379,6 +1380,12 @@ fun FtpmusicNavHost() {
                                 sleepTimerEndMs = playbackState.sleepTimerEndMs,
                                 isStarred = playbackState.isStarred,
                                 isDisliked = playbackState.isDisliked,
+                                isCurrentTrackDownloaded = playbackState.isCurrentTrackDownloaded,
+                                artistId = playbackState.artistId,
+                                albumId = playbackState.albumId,
+                                artistBiography = playbackState.artistBiography,
+                                artistPublicRating = playbackState.artistPublicRating,
+                                artistPublicRatingVotes = playbackState.artistPublicRatingVotes,
                                 trackRating = playbackState.trackRating,
                                 nextTrackTitle = playbackState.nextTrackTitle,
                                 nextTrackArtist = playbackState.nextTrackArtist,
@@ -1421,6 +1428,7 @@ fun FtpmusicNavHost() {
                             onShuffleToggle = onShuffleToggle,
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
+                            onDownload = onDownload,
                             onSaveTrackToPlaylist = {
                                 addToPlaylistVm.loadPlaylists()
                                 showSaveTrackPlaylist = true

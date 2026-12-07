@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
@@ -33,6 +35,8 @@ fun CastButton(
     modifier: Modifier = Modifier,
     /** False while AppHeader collapsed — blocks ghost taps (ADR-0097 / ADR-0100). */
     enabled: Boolean = true,
+    /** Now Playing plate: 48dp black circle. App header keeps the compact button. */
+    prominent: Boolean = false,
 ) {
     // Collect transport so leaving Wi‑Fi recomposes visibility (ADR-0172).
     val onWifiOrEthernet by NetworkPolicyState.wifiOrEthernetFlow.collectAsState()
@@ -46,25 +50,31 @@ fun CastButton(
 
     if (!visible) return
 
+    val active = isCasting || connecting
+    val description = stringResource(
+        if (isCasting) R.string.player_cast_disconnect else R.string.player_cast_to_device,
+    )
     Box(
         modifier = modifier
-            .size(adp(36f))
+            .size(if (prominent) adp(48f) else adp(36f))
             .clip(CircleShape)
             .background(
-                if (isCasting) {
-                    BrandTeal.copy(alpha = 0.15f)
-                } else {
-                    Color.White.copy(alpha = 0.06f)
+                when {
+                    prominent -> Color.Black.copy(alpha = 0.35f)
+                    active -> BrandTeal.copy(alpha = 0.15f)
+                    else -> Color.White.copy(alpha = 0.06f)
                 },
             )
-            .border(
-                width = adp(1f),
-                color = if (isCasting) {
-                    BrandTeal.copy(alpha = 0.30f)
+            .then(
+                if (prominent) {
+                    Modifier
                 } else {
-                    Color.White.copy(alpha = 0.08f)
+                    Modifier.border(
+                        width = adp(1f),
+                        color = if (active) BrandTeal.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f),
+                        shape = CircleShape,
+                    )
                 },
-                shape = CircleShape,
             )
             .clickable(enabled = enabled) {
                 CastButtonState.showDialog.value = true
@@ -73,9 +83,14 @@ fun CastButton(
     ) {
         Icon(
             imageVector = if (isCasting) Icons.Default.CastConnected else Icons.Default.Cast,
-            contentDescription = if (isCasting) "Disconnect Cast" else "Cast to device",
-            tint = if (isCasting) BrandTeal else Color(0xFF666666),
-            modifier = Modifier.size(adp(15f)),
+            contentDescription = description,
+            tint = when {
+                prominent && active -> BrandTeal
+                prominent -> Color.White.copy(alpha = 0.85f)
+                active -> BrandTeal
+                else -> Color(0xFF666666)
+            },
+            modifier = Modifier.size(if (prominent) iconSmall() else adp(15f)),
         )
     }
 }

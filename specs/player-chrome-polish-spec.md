@@ -25,7 +25,7 @@ playback-speed surface.
 |-------|---------|-------|
 | `seekStyle` | `Waveform` | `Waveform` \| `GradientLinear` \| `CapsuleThin` \| `AppleCapsule` |
 | `showSleepTimer` | `true` | Hide header Timer, countdown strip, queue sleep; off → cancel active timer |
-| `showLyricsChip` | `true` | Hide lyrics chip on NP title row |
+| `showLyricsChip` | `true` | Hide the lyrics button in the Now Playing action bar |
 | `showReactionsAndRating` | `true` | Hide like/dislike + star rating; playlist/share stay |
 
 Persisted in `SecureStorage`; CompositionLocal `LocalPlayerChromePrefs`.
