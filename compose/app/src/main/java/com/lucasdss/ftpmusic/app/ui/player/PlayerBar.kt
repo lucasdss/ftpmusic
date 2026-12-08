@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -230,6 +231,9 @@ fun PlayerBar(
             // animation live here so sub-composables stay stateless and skippable.
             var showQueue by remember(state.title, state.artist) { mutableStateOf(false) }
             var showLyrics by remember(state.title, state.artist) { mutableStateOf(false) }
+            val lyricsVisibility = remember { MutableTransitionState(false) }
+            lyricsVisibility.targetState = showLyrics
+            val lyricsCoveringPeek = lyricsVisibility.currentState || lyricsVisibility.targetState
             var showShareTrack by remember(state.title, state.artist) { mutableStateOf(false) }
             var queueShare by remember { mutableStateOf<QueueRowShare?>(null) }
             // Queue sheet drag-follow: 0f = closed, 1f = fully open. The sheet
@@ -454,14 +458,13 @@ fun PlayerBar(
                         )
                     }
 
-                    // Lyrics under queue peek so peek remains tappable to open
-                    // queue (mutual exclusion closes lyrics). Full queue sheet
-                    // still covers lyrics when open.
+                    // Lyrics cover the screen. The Up Next peek stays out until
+                    // the overlay has finished leaving.
                     PlayerLyricsOverlay(
                         state = state,
                         positionMs = position,
                         durationMs = duration,
-                        visible = showLyrics,
+                        visibility = lyricsVisibility,
                         predictiveProgress = lyricsPredictiveProgress,
                         onDismiss = { showLyrics = false },
                         onSeek = onSeek,
@@ -471,6 +474,7 @@ fun PlayerBar(
                         state = state,
                         duration = duration,
                         showQueue = showQueue,
+                        hidePeek = lyricsCoveringPeek,
                         queueOffset = queueOffset,
                         queueFraction = queueFraction,
                         animateQueueTo = { target -> animateQueueTo(target) },
@@ -1651,6 +1655,7 @@ private fun BoxScope.PlayerQueuePanel(
     state: PlayerBarState,
     duration: Long,
     showQueue: Boolean,
+    hidePeek: Boolean = false,
     queueOffset: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     queueFraction: androidx.compose.runtime.MutableFloatState,
     animateQueueTo: suspend (Float) -> Unit,
@@ -1719,130 +1724,131 @@ private fun BoxScope.PlayerQueuePanel(
                 selectedKeys = selectedKeys.intersect(valid)
             }
         }
-        // ── Queue peek strip — always composed (the sheet covers it when
-        // open). Swipe up with finger-follow: the sheet translates live
-        // during the drag and springs to an anchor on release. ──
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .testTag("queue_peek_strip")
-                .clickable {
-                    queueScope.launch {
-                        onShowQueueChange(true)
-                        animateQueueTo(1f)
+        // Queue peek. Hidden for the whole lyrics transition so Up Next
+        // cannot sit on the lyrics screen. The sheet still covers it when open.
+        if (!hidePeek) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .testTag("queue_peek_strip")
+                    .clickable {
+                        queueScope.launch {
+                            onShowQueueChange(true)
+                            animateQueueTo(1f)
+                        }
                     }
-                }
-                .dragQueueFraction(
-                    fraction = queueFraction,
-                    heightPx = queueSheetHeightPx,
-                    onDragStart = {
-                        queueScope.launch { queueOffset.stop() }
-                        onShowQueueChange(true)
-                    },
-                    onEnd = { velocityY ->
-                        queueScope.launch {
-                            val target = queueSheetSettle(queueFraction.floatValue, velocityY)
-                            animateQueueTo(target)
-                            if (target == 0f) onShowQueueChange(false)
-                        }
-                    },
-                    onCancel = {
-                        queueScope.launch {
-                            animateQueueTo(0f)
-                            onShowQueueChange(false)
-                        }
-                    },
-                ),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingM()),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .dragQueueFraction(
+                        fraction = queueFraction,
+                        heightPx = queueSheetHeightPx,
+                        onDragStart = {
+                            queueScope.launch { queueOffset.stop() }
+                            onShowQueueChange(true)
+                        },
+                        onEnd = { velocityY ->
+                            queueScope.launch {
+                                val target = queueSheetSettle(queueFraction.floatValue, velocityY)
+                                animateQueueTo(target)
+                                if (target == 0f) onShowQueueChange(false)
+                            }
+                        },
+                        onCancel = {
+                            queueScope.launch {
+                                animateQueueTo(0f)
+                                onShowQueueChange(false)
+                            }
+                        },
+                    ),
             ) {
-                Box(
-                    Modifier.width(
-                        adp(36f),
-                    ).height(adp(4f)).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.2f)),
-                )
-                Spacer(Modifier.height(spacingM()))
-                val hasNext = nextTrackTitle != null
-                val peekLabel = if (hasNext) {
-                    val nextTrack = nextTracks.firstOrNull { it.queueIndex == trackIndex + 1 }
-                    val nextIsPriority = nextTrack?.isPriority == true
-                    if (nextIsPriority) {
-                        stringResource(R.string.player_queue_next)
-                    } else {
-                        stringResource(R.string.player_up_next)
-                    }
-                } else {
-                    stringResource(R.string.player_end_of_queue)
-                }
-                // YT Music–style centered queue bar (not left label / right track).
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingM()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        peekLabel,
-                        color = NavUnselected,
-                        fontSize = textMicro(),
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
+                    Box(
+                        Modifier.width(
+                            adp(36f),
+                        ).height(adp(4f)).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.2f)),
                     )
-                    if (hasNext) {
-                        Spacer(Modifier.width(spacingS()))
+                    Spacer(Modifier.height(spacingM()))
+                    val hasNext = nextTrackTitle != null
+                    val peekLabel = if (hasNext) {
+                        val nextTrack = nextTracks.firstOrNull { it.queueIndex == trackIndex + 1 }
+                        val nextIsPriority = nextTrack?.isPriority == true
+                        if (nextIsPriority) {
+                            stringResource(R.string.player_queue_next)
+                        } else {
+                            stringResource(R.string.player_up_next)
+                        }
+                    } else {
+                        stringResource(R.string.player_end_of_queue)
+                    }
+                    // YT Music–style centered queue bar (not left label / right track).
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            buildAnnotatedString {
-                                append(nextTrackTitle ?: "")
-                                if (!nextTrackArtist.isNullOrEmpty()) {
-                                    append(" (")
-                                    withStyle(SpanStyle(color = NavUnselected)) {
-                                        append(nextTrackArtist)
-                                    }
-                                    append(")")
-                                }
-                            },
-                            color = Color.White,
-                            fontSize = textBodyM(),
-                            fontWeight = FontWeight.SemiBold,
+                            peekLabel,
+                            color = NavUnselected,
+                            fontSize = textMicro(),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             softWrap = false,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        Spacer(Modifier.width(spacingXS()))
-                        Icon(
-                            Icons.Default.KeyboardArrowUp,
-                            "Expand queue",
-                            tint = NavUnselected,
-                            modifier = Modifier.size(adp(18f)),
+                        if (hasNext) {
+                            Spacer(Modifier.width(spacingS()))
+                            Text(
+                                buildAnnotatedString {
+                                    append(nextTrackTitle ?: "")
+                                    if (!nextTrackArtist.isNullOrEmpty()) {
+                                        append(" (")
+                                        withStyle(SpanStyle(color = NavUnselected)) {
+                                            append(nextTrackArtist)
+                                        }
+                                        append(")")
+                                    }
+                                },
+                                color = Color.White,
+                                fontSize = textBodyM(),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(spacingXS()))
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                "Expand queue",
+                                tint = NavUnselected,
+                                modifier = Modifier.size(adp(18f)),
+                            )
+                        }
+                    }
+                    val peekSource = contextSource?.takeIf { it.isNotBlank() }
+                    if (peekSource != null) {
+                        Spacer(Modifier.height(spacingXS()))
+                        // Display-only under the bar (YT Music PLAYING FROM eyebrow).
+                        // Keep the whole strip one hit target so nested clicks cannot
+                        // steal open-queue taps from queue_peek_strip.
+                        Text(
+                            text = stringResource(R.string.player_playing_from, peekSource),
+                            color = NavUnselected,
+                            fontSize = textMicro(),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("queue_peek_source"),
                         )
                     }
-                }
-                val peekSource = contextSource?.takeIf { it.isNotBlank() }
-                if (peekSource != null) {
-                    Spacer(Modifier.height(spacingXS()))
-                    // Display-only under the bar (YT Music PLAYING FROM eyebrow).
-                    // Keep the whole strip one hit target so nested clicks cannot
-                    // steal open-queue taps from queue_peek_strip.
-                    Text(
-                        text = stringResource(R.string.player_playing_from, peekSource),
-                        color = NavUnselected,
-                        fontSize = textMicro(),
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("queue_peek_source"),
-                    )
                 }
             }
         }
@@ -2853,7 +2859,7 @@ private fun PlayerLyricsOverlay(
     state: PlayerBarState,
     positionMs: Long,
     durationMs: Long,
-    visible: Boolean,
+    visibility: MutableTransitionState<Boolean>,
     predictiveProgress: Float = 0f,
     onDismiss: () -> Unit,
     onSeek: (Float) -> Unit,
@@ -2865,7 +2871,7 @@ private fun PlayerLyricsOverlay(
     val reduceMotion = LocalReduceMotion.current
 
     AnimatedVisibility(
-        visible = visible,
+        visibleState = visibility,
         enter = if (reduceMotion) fadeIn() else slideInVertically { it } + fadeIn(),
         exit = if (reduceMotion) fadeOut() else slideOutVertically { it } + fadeOut(),
         modifier = Modifier.fillMaxSize(),
@@ -2878,7 +2884,8 @@ private fun PlayerLyricsOverlay(
                     .graphicsLayer {
                         translationY = predictiveProgress.coerceIn(0f, 1f) * predictiveMaxPx
                     }
-                    .background(Color(0xFF0A0A12).copy(alpha = 0.97f)),
+                    .background(Color(0xFF0A0A12).copy(alpha = 0.97f))
+                    .navigationBarsPadding(),
             ) {
                 // Handle — tap or swipe-down past NP threshold → same onDismiss as ↓
                 Column(
@@ -3353,11 +3360,6 @@ private fun NowPlayingActionBar(
     val downloadDescription = stringResource(
         if (isDownloaded) R.string.player_downloaded else R.string.player_download,
     )
-    val partyTint = if (partyActive) {
-        PartyModeChrome.accent(partyListeningMode)
-    } else {
-        NpReactionChrome.idleIcon
-    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -3384,28 +3386,15 @@ private fun NowPlayingActionBar(
             )
         }
         if (partyAvailable || partyActive || partyStarting) {
-            Column(
-                Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                NowPlayingPartySlot(
-                    partyActive = partyActive,
-                    partyStarting = partyStarting,
-                    partyListeningMode = partyListeningMode,
-                    partySuggestionCount = partySuggestionCount,
-                    onStartParty = onStartParty,
-                    onOpenPartyInvite = onOpenPartyInvite,
-                    onOpenPartySuggestions = onOpenPartySuggestions,
-                )
-                Text(
-                    stringResource(R.string.player_party_name),
-                    color = partyTint,
-                    fontSize = textLabelS(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            NowPlayingPartySlot(
+                partyActive = partyActive,
+                partyStarting = partyStarting,
+                partyListeningMode = partyListeningMode,
+                partySuggestionCount = partySuggestionCount,
+                onStartParty = onStartParty,
+                onOpenPartyInvite = onOpenPartyInvite,
+                onOpenPartySuggestions = onOpenPartySuggestions,
+            )
         }
         if (chrome.showLyricsChip) {
             NpNamedAction(
@@ -3470,7 +3459,7 @@ private fun RowScope.NpNamedAction(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NowPlayingPartySlot(
+private fun RowScope.NowPlayingPartySlot(
     partyActive: Boolean,
     partyStarting: Boolean,
     partyListeningMode: PartyListeningMode,
@@ -3484,25 +3473,16 @@ private fun NowPlayingPartySlot(
     } else {
         NpReactionChrome.idleIcon
     }
-    BadgedBox(
-        badge = {
-            if (partyActive && partySuggestionCount > 0) {
-                Badge(
-                    containerColor = partyAccent,
-                    contentColor = Color.White,
-                    modifier = Modifier.testTag("party_np_suggestion_badge"),
-                ) {
-                    Text(
-                        if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
-                        fontSize = 10.sp,
-                    )
-                }
-            }
-        },
-    ) {
-        Box(
+    val spoken = if (partyActive) {
+        stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
+    } else {
+        stringResource(R.string.player_party_start)
+    }
+    Box(Modifier.weight(1f)) {
+        Column(
             Modifier
-                .size(48.dp)
+                .fillMaxWidth()
+                .heightIn(min = adp(48f))
                 .combinedClickable(
                     enabled = !partyStarting,
                     onClick = {
@@ -3514,13 +3494,17 @@ private fun NowPlayingPartySlot(
                     onLongClick = {
                         if (partyActive) onOpenPartySuggestions()
                     },
+                    role = Role.Button,
                 )
-                .testTag(if (partyActive) "party_np_invite" else "party_np_start"),
-            contentAlignment = Alignment.Center,
+                .semantics { contentDescription = spoken }
+                .testTag(if (partyActive) "party_np_invite" else "party_np_start")
+                .padding(vertical = spacingXS()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             if (partyStarting) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(adp(18f)),
+                    modifier = Modifier.size(iconSmall()),
                     strokeWidth = 2.dp,
                     color = BrandPurple,
                 )
@@ -3531,13 +3515,33 @@ private fun NowPlayingPartySlot(
                     } else {
                         Icons.Default.Groups
                     },
-                    if (partyActive) {
-                        stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
-                    } else {
-                        stringResource(R.string.player_party_start)
-                    },
+                    contentDescription = null,
                     tint = partyAccent,
                     modifier = Modifier.size(iconSmall()),
+                )
+            }
+            Text(
+                stringResource(R.string.player_party_name),
+                color = partyAccent,
+                fontSize = textLabelS(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+        }
+        if (partyActive && partySuggestionCount > 0) {
+            Badge(
+                containerColor = partyAccent,
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(x = iconSmall() / 2, y = spacingXS())
+                    .testTag("party_np_suggestion_badge"),
+            ) {
+                Text(
+                    if (partySuggestionCount > 9) "9+" else partySuggestionCount.toString(),
+                    fontSize = 10.sp,
                 )
             }
         }

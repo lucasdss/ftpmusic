@@ -301,6 +301,28 @@ class NowPlayingComposeTest {
     }
 
     @Test
+    fun `party action lines up with like`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState(),
+                partyAvailable = true,
+                partyActive = true,
+                partySuggestionCount = 3,
+            )
+        }
+        val like = composeRule.onNodeWithTag("now_playing_like").fetchSemanticsNode().boundsInRoot
+        val party = composeRule.onNodeWithTag("party_np_invite").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "party top ${party.top} vs like top ${like.top}",
+            party.top - like.top in -1f..1f,
+        )
+        assertTrue(
+            "party bottom ${party.bottom} vs like bottom ${like.bottom}",
+            party.bottom - like.bottom in -1f..1f,
+        )
+    }
+
+    @Test
     fun `party row starts a party`() {
         var started = false
         composeRule.setContent {
@@ -515,18 +537,34 @@ class NowPlayingComposeTest {
     }
 
     @Test
-    fun `opening queue closes lyrics overlay`() {
+    fun `lyrics hide the up next peek`() {
         composeRule.setContent {
-            PlayerBar(state = fullState().copy(lyricsText = "Hello"))
+            PlayerBar(
+                state = fullState().copy(
+                    lyricsText = "Hello",
+                    nextTrackTitle = "Next Song",
+                    nextTrackArtist = "Next Artist",
+                ),
+            )
         }
+        composeRule.onNodeWithTag("queue_peek_strip").assertIsDisplayed()
+        composeRule.onNodeWithText("Up Next").assertIsDisplayed()
+        composeRule.onNodeWithText("Next Song", substring = true).assertIsDisplayed()
+
         composeRule.onNodeWithTag("now_playing_lyrics").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("lyrics_overlay").assertExists()
-        // Peek strip sits above lyrics in z-order for open gesture
-        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.onNodeWithTag("lyrics_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("queue_peek_strip").assertDoesNotExist()
+        composeRule.onNodeWithText("Up Next").assertDoesNotExist()
+        composeRule.onNodeWithText("Next Song", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_sheet").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("lyrics_dismiss_down").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("queue_sheet").assertExists()
         composeRule.onNodeWithTag("lyrics_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_peek_strip").assertIsDisplayed()
+        composeRule.onNodeWithText("Up Next").assertIsDisplayed()
+        composeRule.onNodeWithText("Next Song", substring = true).assertIsDisplayed()
     }
 
     @Test

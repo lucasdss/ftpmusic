@@ -18,7 +18,7 @@ Put Like, Dislike, Party, Lyrics, and Download in one row on the transparent was
 
 `controlsReserve` stays `adp(168)` unless the flush test (art bottom to wash ≤ 8dp) fails.
 
-Like, Dislike, Party, Lyrics, and Download each show a one-line name under the icon. Idle white at 0.90, liked `BrandTeal`, disliked `DestructiveRed`. A pinned download keeps the download arrow and turns it `BrandTeal`. Party keeps the mode icon and accent while live. The word under it stays Party. `ReactionIconTokens` stays 40dp for library thumbs. Lyrics is a mic icon, test tag `now_playing_lyrics`. `showLyricsChip` still hides it. `showReactionsAndRating` still hides the pair and the stars together. Download is always shown. Party uses the old header behavior (start, invite, suggestion badge, long-press, starting spinner) and is omitted when party is unavailable.
+Like, Dislike, Party, Lyrics, and Download each show a one-line name under a 20dp icon, with the same vertical padding. Idle white at 0.90, liked `BrandTeal`, disliked `DestructiveRed`. A pinned download keeps the download arrow and turns it `BrandTeal`. Party keeps the mode icon and accent while live. The word under it stays Party. The suggestion count sits on that icon and does not drop the icon or the word. `ReactionIconTokens` stays 40dp for library thumbs. Lyrics is a mic icon, test tag `now_playing_lyrics`. The Up Next peek is not composed while the lyrics overlay is open or dismissing. `showLyricsChip` still hides it. `showReactionsAndRating` still hides the pair and the stars together. Download is always shown. Party uses the old header behavior (start, invite, suggestion badge, long-press, starting spinner) and is omitted when party is unavailable.
 
 ## Header and overflow
 
