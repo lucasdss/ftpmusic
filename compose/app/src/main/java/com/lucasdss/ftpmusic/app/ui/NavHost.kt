@@ -1241,7 +1241,9 @@ fun FtpmusicNavHost() {
                         val onShuffleToggle = remember(playbackViewModel) { { playbackViewModel.toggleShuffle() } }
                         val onToggleLike = remember(playbackViewModel) { { playbackViewModel.toggleLike() } }
                         val onToggleDislike = remember(playbackViewModel) { { playbackViewModel.toggleDislike() } }
-                        val onDownload = remember(playbackViewModel) { { playbackViewModel.downloadCurrentTrack() } }
+                        val onDownload = remember(playbackViewModel, appContext) {
+                            { playbackViewModel.downloadCurrentTrack(appContext) }
+                        }
                         val onRate = remember(playbackViewModel) { { r: Int -> playbackViewModel.rateCurrent(r) } }
                         val onArtistClick = remember(playbackViewModel, navController) {
                             {
@@ -1338,6 +1340,7 @@ fun FtpmusicNavHost() {
                             { name: String -> playbackViewModel.saveQueueAsPlaylist(appContext, name) }
                         }
                         var showSaveTrackPlaylist by remember { mutableStateOf(false) }
+                        var playlistTrackId by remember { mutableStateOf<String?>(null) }
                         val addToPlaylistVm: com.lucasdss.ftpmusic.app.ui.playlist.AddToPlaylistViewModel =
                             androidx.hilt.navigation.compose.hiltViewModel()
                         val addPlaylistToast by addToPlaylistVm.toast.collectAsStateWithLifecycle()
@@ -1404,6 +1407,7 @@ fun FtpmusicNavHost() {
                                     playbackViewModel.getUpcomingTracks(maxOf(50, playbackState.queueSize))
                                 },
                                 downloadedTrackIds = playbackState.downloadedTrackIds,
+                                pinnedTrackIds = playbackState.pinnedTrackIds,
                                 colors = nowPlayingPlayerColors,
                                 expanded = true,
                                 trackId = playbackState.currentTrackId,
@@ -1429,10 +1433,19 @@ fun FtpmusicNavHost() {
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
                             onDownload = onDownload,
+                            onDownloadTrack = { id -> playbackViewModel.downloadTrack(id, appContext) },
                             onSaveTrackToPlaylist = {
+                                playlistTrackId = playbackViewModel.state.value.currentTrackId
                                 addToPlaylistVm.loadPlaylists()
                                 showSaveTrackPlaylist = true
                             },
+                            onSaveTrackIdToPlaylist = { id ->
+                                playlistTrackId = id
+                                addToPlaylistVm.loadPlaylists()
+                                showSaveTrackPlaylist = true
+                            },
+                            onOpenArtist = { id -> navController.navigate("artist/$id") },
+                            onOpenAlbum = { id -> navController.navigate("album/$id") },
                             onRate = onRate,
                             onArtistClick = onArtistClick,
                             onAlbumClick = onAlbumClick,
@@ -1593,11 +1606,15 @@ fun FtpmusicNavHost() {
                             com.lucasdss.ftpmusic.app.ui.playlist.AddToPlaylistPickerSheet(
                                 playlists = pickerPlaylists,
                                 onPick = { playlistId ->
-                                    val tid = playbackState.currentTrackId
+                                    val tid = playlistTrackId ?: playbackState.currentTrackId
                                     if (tid != null) addToPlaylistVm.addTracks(playlistId, listOf(tid))
+                                    playlistTrackId = null
                                     showSaveTrackPlaylist = false
                                 },
-                                onDismiss = { showSaveTrackPlaylist = false },
+                                onDismiss = {
+                                    playlistTrackId = null
+                                    showSaveTrackPlaylist = false
+                                },
                                 title = "Save to Playlist",
                             )
                         }

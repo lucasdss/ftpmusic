@@ -98,6 +98,25 @@ class NowPlayingDownloadTest {
         coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
     }
 
+    @Test
+    fun `downloadTrack still promotes when the file is only cached`() = runTest {
+        val cache = mockk<CacheService>()
+        coEvery { cache.promoteToDownload("t1") } returns true
+        val downloads = mockk<DownloadManager>(relaxed = true)
+        val dao = mockk<TrackDao>(relaxed = true)
+        every { dao.watchTracksByIds(any()) } returns flowOf(emptyList())
+        coEvery { dao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "Song", isDownloaded = false, cachedFilePath = "/tmp/t1"),
+        )
+        val (viewModel, _) = viewModel(trackDao = dao, cache = cache, downloads = downloads)
+
+        viewModel.downloadTrack("t1")
+        advanceUntilIdle()
+
+        coVerify { cache.promoteToDownload("t1") }
+        coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
+    }
+
     private fun trackDao(pinned: Boolean): TrackDao {
         val dao = mockk<TrackDao>(relaxed = true)
         val rows = if (pinned) {

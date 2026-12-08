@@ -44,6 +44,74 @@ internal fun shouldDismissVerticalDrag(offsetPx: Float, thresholdPx: Float): Boo
 internal fun shouldCloseSheetFraction(openFraction: Float): Boolean =
     openFraction < 0.5f
 
+/** Slow drags open at or above this fraction. Flings ignore it. */
+internal const val QUEUE_SHEET_OPEN_FRACTION = 0.35f
+
+/** Finger speed, px/s, that settles the sheet even when distance is short. */
+internal const val QUEUE_SHEET_FLING_PX_PER_SEC = 1000f
+
+/**
+ * One release rule for opening and closing the queue sheet.
+ * Positive [velocityY] is a finger moving down.
+ * Returns 1 (open) or 0 (closed).
+ */
+@VisibleForTesting
+internal fun queueSheetSettle(
+    fraction: Float,
+    velocityY: Float,
+    flingPxPerSec: Float = QUEUE_SHEET_FLING_PX_PER_SEC,
+): Float {
+    if (velocityY <= -flingPxPerSec) return 1f
+    if (velocityY >= flingPxPerSec) return 0f
+    return if (fraction >= QUEUE_SHEET_OPEN_FRACTION) 1f else 0f
+}
+
+/**
+ * Whether a list scroll delta should move the queue sheet instead of the list.
+ * Positive [deltaY] is a finger moving down.
+ */
+@VisibleForTesting
+internal fun queueListMovesSheet(
+    selectionMode: Boolean,
+    fraction: Float,
+    listAtTop: Boolean,
+    deltaY: Float,
+): Boolean {
+    if (selectionMode || deltaY == 0f) return false
+    if (deltaY < 0f && fraction < 1f) return true
+    return deltaY > 0f && listAtTop && fraction > 0f
+}
+
+/** A row swipe commits only after this much of the row width. Velocity cannot commit it. */
+@VisibleForTesting
+internal const val QUEUE_SWIPE_COMMIT_FRACTION = 0.6f
+
+@VisibleForTesting
+internal fun queueSwipeCommits(offsetPx: Float, widthPx: Float): Boolean {
+    if (widthPx <= 0f) return false
+    return abs(offsetPx) / widthPx >= QUEUE_SWIPE_COMMIT_FRACTION
+}
+
+/**
+ * The list may move the sheet only after touch slop, and only when the gesture
+ * is mostly vertical. A sideways swipe, or a row that is already dismissing,
+ * keeps the sheet still.
+ */
+@VisibleForTesting
+internal fun queueSheetOwnsVerticalDrag(
+    selectionMode: Boolean,
+    fraction: Float,
+    listAtTop: Boolean,
+    totalX: Float,
+    totalY: Float,
+    touchSlop: Float,
+    rowSwipeActive: Boolean,
+): Boolean {
+    if (rowSwipeActive) return false
+    if (shouldClaimVerticalDismiss(Offset(totalX, totalY), touchSlop) != true) return false
+    return queueListMovesSheet(selectionMode, fraction, listAtTop, totalY)
+}
+
 /** NP vertical dismiss only when no nested sheet/overlay owns the gesture. */
 @VisibleForTesting
 internal fun npDragDismissEnabled(

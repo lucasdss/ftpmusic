@@ -113,6 +113,8 @@ data class PlaybackState(
     val isOffline: Boolean = false,
     val isQueueSynced: Boolean = true,
     val downloadedTrackIds: Set<String> = emptySet(),
+    /** Ids whose `isDownloaded` pin is set. Cache-only files stay out of this set. */
+    val pinnedTrackIds: Set<String> = emptySet(),
     /** User pin for [currentTrackId]. False when the file is only auto-cached. */
     val isCurrentTrackDownloaded: Boolean = false,
     /** Cached artist biography for the current track. No network fill from the player. */

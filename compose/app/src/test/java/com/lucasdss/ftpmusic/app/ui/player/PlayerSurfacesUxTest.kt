@@ -1,14 +1,21 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
 import android.app.Application
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.lucasdss.ftpmusic.app.playback.PlaybackState
 import com.lucasdss.ftpmusic.app.playback.UpcomingTrack
 import androidx.compose.runtime.CompositionLocalProvider
@@ -274,7 +281,9 @@ class PlayerSurfacesUxTest {
         composeRule.onNodeWithTag("queue_peek_strip").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_sheet").assertExists()
-        composeRule.onNodeWithTag("queue_remove").performClick()
+        composeRule.onNodeWithText("Queued").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_remove").performClick()
         assertEquals(1, removed)
     }
 
@@ -304,8 +313,8 @@ class PlayerSurfacesUxTest {
         composeRule.onNodeWithTag("queue_peek_strip").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_sheet").assertExists()
-        // Same setup as remove-callback test: row is composed when queue_remove exists.
-        composeRule.onNodeWithTag("queue_remove").assertExists()
+        composeRule.onNodeWithTag("queue_remove").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_track_play").assertDoesNotExist()
         composeRule.onNodeWithTag("queue_track_row", useUnmergedTree = true).assertExists()
         // Token contract: idle fill must stay opaque elevated (ADR-0073).
         assertEquals(SurfaceElevated, QueueTrackRowIdleBackground)
@@ -452,7 +461,7 @@ class PlayerSurfacesUxTest {
     }
 
     @Test
-    fun `queue sheet save tag opens save affordance`() {
+    fun `queue sheet keeps save and hides repeat share and start party`() {
         composeRule.setContent {
             PlayerBar(
                 state = PlayerBarState(
@@ -460,7 +469,6 @@ class PlayerSurfacesUxTest {
                     artist = "Artist",
                     expanded = true,
                     queueSize = 2,
-                    priorityQueueSize = 1,
                     nextTracks = listOf(
                         UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
                         UpcomingTrack(
@@ -472,13 +480,16 @@ class PlayerSurfacesUxTest {
                         ),
                     ),
                 ),
+                partyAvailable = true,
             )
         }
         composeRule.onNodeWithTag("queue_peek_strip").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("queue_sheet_save").assertExists().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("queue_save_name_field").assertExists()
+        composeRule.onNodeWithTag("queue_sheet_save").assertExists()
+        composeRule.onNodeWithTag("queue_sheet_repeat").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_sheet_share").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_sheet_party_start").assertDoesNotExist()
+        composeRule.onNodeWithText("Add to Queue", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -540,7 +551,7 @@ class PlayerSurfacesUxTest {
     }
 
     @Test
-    fun `queue sheet sleep and repeat strip wired`() {
+    fun `queue sheet sleep stays and repeat does not`() {
         var sleep = false
         var repeat = false
         composeRule.setContent {
@@ -559,8 +570,32 @@ class PlayerSurfacesUxTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_sheet_sleep").assertExists().performClick()
         assertTrue(sleep)
-        composeRule.onNodeWithTag("queue_sheet_repeat").assertExists().performClick()
-        assertTrue(repeat)
+        composeRule.onNodeWithTag("queue_sheet_repeat").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Repeat").assertExists()
+        assertFalse(repeat)
+    }
+
+    @Test
+    fun `queue sheet keeps the action bar and hides repeat share and start party`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    trackId = "t1",
+                ),
+                partyAvailable = true,
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet_share").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_actions_bar").assertExists()
+        composeRule.onNodeWithTag("queue_sheet_save").assertExists()
+        composeRule.onNodeWithTag("queue_sheet_party_start").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_sheet_repeat").assertDoesNotExist()
+        composeRule.onNodeWithTag("party_np_start").assertExists()
     }
 
     @Test
@@ -599,16 +634,19 @@ class PlayerSurfacesUxTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_clear_priority").assertExists()
         composeRule.onNodeWithTag("queue_clear_autoplay").assertExists()
+        composeRule.onNodeWithTag("queue_actions_bar").assertExists()
         composeRule.onNodeWithTag("queue_sheet_sleep").assertExists()
         composeRule.onNodeWithTag("queue_select_enter").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_clear_priority").assertDoesNotExist()
         composeRule.onNodeWithTag("queue_clear_autoplay").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_actions_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("queue_sheet_sleep").assertDoesNotExist()
         composeRule.onNodeWithTag("queue_sheet_repeat").assertDoesNotExist()
         composeRule.onNodeWithTag("queue_select_cancel").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_clear_priority").assertExists()
+        composeRule.onNodeWithTag("queue_actions_bar").assertExists()
         composeRule.onNodeWithTag("queue_sheet_sleep").assertExists()
     }
 
@@ -691,6 +729,11 @@ class PlayerSurfacesUxTest {
         composeRule.onNodeWithTag("queue_peek_strip").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Queued Song").performClick()
+        assertEquals(null, played)
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_select_checkbox").assertDoesNotExist()
+        composeRule.onNodeWithTag("queue_track_menu_play").performClick()
         assertEquals(1, played)
     }
 
@@ -744,5 +787,313 @@ class PlayerSurfacesUxTest {
         composeRule.onNodeWithTag("queue_peek_strip").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Next in Queue is empty").assertExists()
+    }
+
+    @Test
+    fun `queue actions stay under the list with one shuffle`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    trackId = "t1",
+                    shuffleModeEnabled = true,
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_actions_bar").assertExists()
+        composeRule.onAllNodesWithTag("queue_sheet_shuffle").assertCountEquals(1)
+        composeRule.onNodeWithTag("queue_sheet_shuffle").assertExists()
+        composeRule.onNodeWithText("Shuffle").assertExists()
+        composeRule.onNodeWithText("Sleep timer").assertExists()
+        composeRule.onNodeWithText("Save as playlist").assertExists()
+    }
+
+    @Test
+    fun `queue save opens the playlist dialog and is disabled with nothing to save`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(title = "Current", artist = "Artist", expanded = true),
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet_save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `queue save dialog opens when the queue has a track`() {
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    trackId = "t1",
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet_save").performClick()
+        composeRule.onNodeWithTag("queue_save_name_field").assertExists()
+    }
+
+    @Test
+    fun `queue sleep action hidden when chrome pref off`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPlayerChromePrefs provides PlayerChromePrefs(showSleepTimer = false),
+            ) {
+                PlayerBar(
+                    state = PlayerBarState(title = "Current", artist = "Artist", expanded = true),
+                )
+            }
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet_shuffle").assertExists()
+        composeRule.onNodeWithTag("queue_sheet_sleep").assertDoesNotExist()
+    }
+
+    @Test
+    fun `short queue swipe does not remove and a long swipe does`() {
+        var removed: Int? = null
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    queueSize = 2,
+                    nextTracks = listOf(
+                        UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
+                        UpcomingTrack(
+                            title = "Queued",
+                            isCurrent = false,
+                            isPriority = true,
+                            queueIndex = 1,
+                            entryId = 2,
+                        ),
+                    ),
+                    priorityQueueSize = 1,
+                ),
+                onRemoveFromQueue = { removed = it },
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_row").performTouchInput {
+            swipe(
+                start = Offset(width * 0.55f, centerY),
+                end = Offset(width * 0.35f, centerY),
+                durationMillis = 300,
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(null, removed)
+        composeRule.onNodeWithTag("queue_track_row").performTouchInput {
+            swipe(
+                start = Offset(width * 0.7f, centerY),
+                end = Offset(width * 0.08f, centerY),
+                durationMillis = 600,
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, removed)
+    }
+
+    @Test
+    fun `short right swipe does not play and a long right swipe does`() {
+        var played: Int? = null
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    queueSize = 2,
+                    nextTracks = listOf(
+                        UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
+                        UpcomingTrack(
+                            title = "Queued",
+                            isCurrent = false,
+                            isPriority = true,
+                            queueIndex = 1,
+                            entryId = 2,
+                            trackId = "q1",
+                        ),
+                    ),
+                    priorityQueueSize = 1,
+                ),
+                onPlayQueueItem = { played = it },
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_row").performTouchInput {
+            swipe(
+                start = Offset(width * 0.35f, centerY),
+                end = Offset(width * 0.55f, centerY),
+                durationMillis = 300,
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(null, played)
+        composeRule.onNodeWithTag("queue_track_row").performTouchInput {
+            swipe(
+                start = Offset(width * 0.05f, centerY),
+                end = Offset(width * 0.78f, centerY),
+                durationMillis = 600,
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, played)
+    }
+
+    @Test
+    fun `queue track menu shows download share artist and album for that row`() {
+        var downloaded: String? = null
+        var playlist: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var shared: String? = null
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    queueSize = 2,
+                    nextTracks = listOf(
+                        UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
+                        UpcomingTrack(
+                            title = "Queued Song",
+                            isCurrent = false,
+                            isPriority = true,
+                            queueIndex = 1,
+                            entryId = 2,
+                            trackId = "q1",
+                            artistId = "ar1",
+                            albumId = "al1",
+                        ),
+                    ),
+                    priorityQueueSize = 1,
+                    pinnedTrackIds = setOf("q1"),
+                ),
+                onDownloadTrack = { downloaded = it },
+                onSaveTrackIdToPlaylist = { playlist = it },
+                onOpenArtist = { artist = it },
+                onOpenAlbum = { album = it },
+                onShareTrack = { id, _, _, _, _ -> shared = id },
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_download").assertExists()
+        composeRule.onNodeWithText("Downloaded").performClick()
+        assertEquals(null, downloaded)
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_playlist").performClick()
+        assertEquals("q1", playlist)
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_artist").performClick()
+        assertEquals("ar1", artist)
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_album").performClick()
+        assertEquals("al1", album)
+        composeRule.onNodeWithText("Queued Song").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_track_menu_share").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Share link").assertExists()
+        assertEquals(null, shared)
+    }
+
+    @Test
+    fun `a quick drag on the handle does not start a reorder`() {
+        var began = false
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    queueSize = 2,
+                    priorityQueueSize = 1,
+                    nextTracks = listOf(
+                        UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
+                        UpcomingTrack(
+                            title = "Queued",
+                            isCurrent = false,
+                            isPriority = true,
+                            queueIndex = 1,
+                            entryId = 2,
+                        ),
+                    ),
+                ),
+                onBeginQueueReorder = { _, _ -> began = true },
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        val rowBounds = composeRule.onNodeWithTag("queue_track_row").fetchSemanticsNode().boundsInRoot
+        val handleBounds = composeRule.onNodeWithTag("queue_drag_handle").fetchSemanticsNode().boundsInRoot
+        assertTrue(handleBounds.left > rowBounds.center.x)
+        composeRule.onNodeWithTag("queue_drag_handle").performTouchInput {
+            swipe(
+                start = Offset(centerX, centerY),
+                end = Offset(centerX, centerY - 120f),
+                durationMillis = 80,
+            )
+        }
+        composeRule.waitForIdle()
+        assertFalse(began)
+    }
+
+    @Test
+    fun `a hold on the handle starts a reorder and does not select`() {
+        var began = false
+        composeRule.setContent {
+            PlayerBar(
+                state = PlayerBarState(
+                    title = "Current",
+                    artist = "Artist",
+                    expanded = true,
+                    queueSize = 2,
+                    priorityQueueSize = 1,
+                    nextTracks = listOf(
+                        UpcomingTrack(title = "Current", isCurrent = true, queueIndex = 0, entryId = 1),
+                        UpcomingTrack(
+                            title = "Queued",
+                            isCurrent = false,
+                            isPriority = true,
+                            queueIndex = 1,
+                            entryId = 2,
+                        ),
+                    ),
+                ),
+                onBeginQueueReorder = { _, _ -> began = true },
+            )
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_drag_handle").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(0f, -160f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(began)
+        composeRule.onNodeWithTag("queue_select_checkbox").assertDoesNotExist()
     }
 }

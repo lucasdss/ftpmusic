@@ -17,7 +17,7 @@
     <string name="player_autoplay_session_off">Off for this album or playlist</string>
     <string name="player_autoplay_cd">Autoplay</string>
     <string name="player_queue_empty">Next in Queue is empty</string>
-    <string name="player_queue_empty_hint">Use \"Play Next\" or \"Add to Queue\" from any track. Album or playlist tracks stay under Next from.</string>
+    <string name="player_queue_empty_hint">Album and playlist tracks stay under Next from.</string>
     <string name="player_tracks_count">%1$d tracks</string>
     <string name="player_clear">Clear</string>
     <!-- Clear only removes manual Next in Queue (Spotify / Apple) -->
@@ -89,6 +89,7 @@
     <string name="player_remove_dislike">Remove dislike</string>
     <string name="player_download">Download</string>
     <string name="player_downloaded">Downloaded</string>
+    <string name="player_download_queued">Download queued</string>
     <string name="player_more">More</string>
     <string name="player_add_to_playlist">Add to playlist</string>
     <string name="player_go_to_artist">Go to artist</string>
@@ -112,6 +113,7 @@
     <string name="player_back">Back</string>
     <string name="player_buffering">Buffering</string>
     <string name="player_drag_handle">Reorder</string>
+    <string name="player_party_name">Party</string>
     <string name="player_party_start">Start Party</string>
     <string name="player_party_end">End Party</string>
     <string name="player_party_end_confirm_title">End Party Mode?</string>

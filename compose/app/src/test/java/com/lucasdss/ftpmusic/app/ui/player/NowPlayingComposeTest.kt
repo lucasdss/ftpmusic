@@ -692,16 +692,41 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState())
         }
-        // Swipe must START inside the strip — its bottom edge is the screen
-        // bottom (hit-test exclusive), so a swipe from y=bottom is dead.
+        // Start inside the strip and travel past the 0.35 settle on an 800px screen.
         composeRule.onNodeWithTag("queue_peek_strip").performTouchInput {
             swipe(
                 start = androidx.compose.ui.geometry.Offset(centerX, bottom - 10f),
-                end = androidx.compose.ui.geometry.Offset(centerX, top - 20f),
-                durationMillis = 200,
+                end = androidx.compose.ui.geometry.Offset(centerX, top - 400f),
+                durationMillis = 400,
             )
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+    }
+
+    @Test
+    fun `peek swipe still opens the queue after the song changes`() {
+        val title = mutableStateOf("Now Playing Song")
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(title = title.value))
+        }
+        fun swipePeekOpen() {
+            composeRule.onNodeWithTag("queue_peek_strip").performTouchInput {
+                swipe(
+                    start = androidx.compose.ui.geometry.Offset(centerX, bottom - 10f),
+                    end = androidx.compose.ui.geometry.Offset(centerX, top - 400f),
+                    durationMillis = 400,
+                )
+            }
+            composeRule.waitForIdle()
+        }
+        swipePeekOpen()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        composeRule.onNodeWithTag("queue_dismiss_down").performClick()
+        composeRule.waitForIdle()
+        title.value = "Next Song"
+        composeRule.waitForIdle()
+        swipePeekOpen()
         composeRule.onNodeWithTag("queue_sheet").assertExists()
     }
 
@@ -734,8 +759,7 @@ class NowPlayingComposeTest {
         composeRule.setContent {
             PlayerBar(state = fullState())
         }
-        // 30px inside the strip on an 800px screen = 3.75% < open threshold
-        // (5%) — must spring back closed.
+        // 30px inside the strip on an 800px screen stays under the 0.35 settle.
         composeRule.onNodeWithTag("queue_peek_strip").performTouchInput {
             swipe(
                 start = androidx.compose.ui.geometry.Offset(centerX, centerY + 15f),
@@ -743,6 +767,19 @@ class NowPlayingComposeTest {
                 durationMillis = 100,
             )
         }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun `pull down at the top of the queue closes the sheet`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState())
+        }
+        composeRule.onNodeWithTag("queue_peek_strip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("queue_sheet").assertExists()
+        composeRule.onNodeWithTag("queue_scroll").performTouchInput { swipeDown() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("queue_sheet").assertDoesNotExist()
     }

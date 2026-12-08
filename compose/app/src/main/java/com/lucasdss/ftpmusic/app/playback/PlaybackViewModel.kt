@@ -115,7 +115,12 @@ class PlaybackViewModel @Inject constructor(
     private val _sleepTimerEndMs = MutableStateFlow(0L)
 
     @Suppress("ktlint:standard:backing-property-naming")
-    private val _downloadedTrackIds = MutableStateFlow<Set<String>>(emptySet())
+    private data class QueueDownloadMarks(
+        val localIds: Set<String> = emptySet(),
+        val pinnedIds: Set<String> = emptySet(),
+    )
+
+    private val _queueDownloadMarks = MutableStateFlow(QueueDownloadMarks())
 
     /** User pin for the current track. Not the queue's cached-or-downloaded set. */
     @Suppress("ktlint:standard:backing-property-naming")
@@ -183,13 +188,14 @@ class PlaybackViewModel @Inject constructor(
             combine(
                 provider.playbackState,
                 _sleepTimerEndMs,
-                _downloadedTrackIds,
+                _queueDownloadMarks,
                 _currentTrackDownloaded,
                 _artistAbout,
-            ) { providerState, sleepTimer, downloaded, pinned, about ->
+            ) { providerState, sleepTimer, marks, pinned, about ->
                 providerState.copy(
                     sleepTimerEndMs = sleepTimer,
-                    downloadedTrackIds = downloaded,
+                    downloadedTrackIds = marks.localIds,
+                    pinnedTrackIds = marks.pinnedIds,
                     isCurrentTrackDownloaded = pinned,
                     artistBiography = about.biography,
                     artistPublicRating = about.publicRating,
@@ -315,17 +321,43 @@ class PlaybackViewModel @Inject constructor(
      * auto-cache, otherwise enqueue at priority 1. A pin that is already
      * recorded does nothing. Unpin stays on Downloads.
      */
-    fun downloadCurrentTrack() {
+    fun downloadCurrentTrack(context: android.content.Context? = null) {
         val trackId = provider.playbackState.value.currentTrackId ?: return
         if (_currentTrackDownloaded.value) return
+        downloadTrack(trackId, context)
+    }
+
+    /**
+     * Pin one track the same way album download does.
+     * A recorded pin does nothing. A play-cache file is saved immediately.
+     * Anything else is queued, including a pin that waits for Wi-Fi.
+     */
+    fun downloadTrack(trackId: String, context: android.content.Context? = null) {
+        if (trackId.isBlank()) return
         val cache = cacheService ?: return
         val downloads = downloadManager ?: return
         viewModelScope.launch {
             try {
-                if (cache.promoteToDownload(trackId)) return@launch
-                downloads.enqueue(trackId, buildStreamUrl(trackId), priority = 1)
+                val alreadyPinned = trackDao.getTracksByIds(listOf(trackId))
+                    .any { it.id == trackId && it.isDownloaded }
+                if (alreadyPinned) return@launch
+                val savedFromCache = cache.promoteToDownload(trackId)
+                if (!savedFromCache) {
+                    downloads.enqueue(trackId, buildStreamUrl(trackId), priority = 1)
+                }
+                val toastContext = context ?: return@launch
+                val message = toastContext.getString(
+                    if (savedFromCache) R.string.player_downloaded else R.string.player_download_queued,
+                )
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        toastContext,
+                        message,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
             } catch (e: Exception) {
-                android.util.Log.w("ftpmusic", "downloadCurrentTrack failed: ${e.message}")
+                android.util.Log.w("ftpmusic", "downloadTrack failed: ${e.message}")
             }
         }
     }
@@ -334,7 +366,7 @@ class PlaybackViewModel @Inject constructor(
         provider.updateExtraState(
             isStarred = _isStarred.value,
             sleepTimerEndMs = _sleepTimerEndMs.value,
-            downloadedTrackIds = _downloadedTrackIds.value,
+            downloadedTrackIds = _queueDownloadMarks.value.localIds,
             isDisliked = _isDisliked.value,
             trackRating = _trackRating.value,
         )
@@ -1089,11 +1121,12 @@ class PlaybackViewModel @Inject constructor(
                 }
                 if (trackIds.isEmpty()) return@launch
                 val entities = trackDao.getTracksByIds(trackIds)
-                val downloadedIds = entities
+                val pinnedIds = entities.filter { it.isDownloaded }.map { it.id }.toSet()
+                val localIds = entities
                     .filter { it.isDownloaded || it.cachedFilePath != null }
                     .map { it.id }
                     .toSet()
-                _downloadedTrackIds.value = downloadedIds
+                _queueDownloadMarks.value = QueueDownloadMarks(localIds, pinnedIds)
                 syncExtraState()
             } catch (_: Exception) {}
         }
@@ -1138,6 +1171,8 @@ class PlaybackViewModel @Inject constructor(
                 userRating = rating,
                 isCurrent = i == currentIndex,
                 trackId = item.mediaId.takeIf { it.isNotEmpty() },
+                artistId = item.mediaMetadata.extras?.getString("artistId")?.takeIf { it.isNotBlank() },
+                albumId = item.mediaMetadata.extras?.getString("albumId")?.takeIf { it.isNotBlank() },
                 queueIndex = i,
                 entryId = entryIds.getOrElse(i) { item.queueEntryId() },
                 isPriority = priorityFlags.getOrElse(i) { false },
@@ -1157,6 +1192,8 @@ data class UpcomingTrack(
     val userRating: Int? = null,
     val isCurrent: Boolean = false,
     val trackId: String? = null,
+    val artistId: String? = null,
+    val albumId: String? = null,
     val queueIndex: Int = 0,
     /** Stable Dual-queue entry id (>0) for reorder keys; 0 = fall back to index. */
     val entryId: Int = 0,

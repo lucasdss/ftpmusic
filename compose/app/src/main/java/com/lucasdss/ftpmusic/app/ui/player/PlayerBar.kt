@@ -29,9 +29,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -64,12 +70,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -167,6 +176,10 @@ fun PlayerBar(
     onShareQueue: () -> Unit = {},
     onSaveQueueAsPlaylist: (String) -> Unit = {},
     onSaveTrackToPlaylist: () -> Unit = {},
+    onSaveTrackIdToPlaylist: (String) -> Unit = {},
+    onDownloadTrack: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
     onShareTrack: (
         trackId: String,
         title: String,
@@ -218,10 +231,12 @@ fun PlayerBar(
             var showQueue by remember(state.title, state.artist) { mutableStateOf(false) }
             var showLyrics by remember(state.title, state.artist) { mutableStateOf(false) }
             var showShareTrack by remember(state.title, state.artist) { mutableStateOf(false) }
+            var queueShare by remember { mutableStateOf<QueueRowShare?>(null) }
             // Queue sheet drag-follow: 0f = closed, 1f = fully open. The sheet
             // translates with the finger during the swipe and springs to an anchor
             // on release — the boolean above only gates composition + dismiss.
             val queueOffset = remember(state.title, state.artist) { Animatable(0f) }
+            val queueFraction = remember(state.title, state.artist) { mutableFloatStateOf(0f) }
             val queueScope = rememberCoroutineScope()
             // Density/config reads hoisted out of the remembers (composable reads
             // are illegal inside remember's calculation lambda).
@@ -236,6 +251,22 @@ fun PlayerBar(
             // PredictiveBackHandler drives finger-follow progress; commit uses the
             // same dismiss path as chrome / swipe (flag on MainActivity).
             val reduceMotion = LocalReduceMotion.current
+            suspend fun animateQueueTo(target: Float) {
+                val settled = target.coerceIn(0f, 1f)
+                queueOffset.stop()
+                if (reduceMotion) {
+                    queueOffset.snapTo(settled)
+                    queueFraction.floatValue = settled
+                    return
+                }
+                queueOffset.snapTo(queueFraction.floatValue)
+                queueOffset.animateTo(
+                    settled,
+                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                ) {
+                    queueFraction.floatValue = value
+                }
+            }
             var lyricsPredictiveProgress by remember { mutableFloatStateOf(0f) }
             var showOverflow by remember(state.title, state.artist) { mutableStateOf(false) }
             var showAbout by remember(state.title, state.artist) { mutableStateOf(false) }
@@ -244,6 +275,7 @@ fun PlayerBar(
                 queueScope.launch {
                     queueOffset.stop()
                     queueOffset.snapTo(0f)
+                    queueFraction.floatValue = 0f
                 }
                 showQueue = false
             }
@@ -261,6 +293,7 @@ fun PlayerBar(
                     queueScope.launch {
                         queueOffset.stop()
                         queueOffset.snapTo(0f)
+                        queueFraction.floatValue = 0f
                     }
                     showQueue = false
                 }
@@ -269,19 +302,13 @@ fun PlayerBar(
             PredictiveBackHandler(enabled = showQueue) { progress ->
                 try {
                     progress.collect { event ->
-                        queueOffset.snapTo((1f - event.progress).coerceIn(0f, 1f))
+                        queueFraction.floatValue = (1f - event.progress).coerceIn(0f, 1f)
                     }
                 } catch (e: CancellationException) {
-                    if (reduceMotion) {
-                        queueOffset.snapTo(1f)
-                    } else {
-                        queueOffset.animateTo(
-                            1f,
-                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                        )
-                    }
+                    animateQueueTo(1f)
                     throw e
                 }
+                queueFraction.floatValue = 0f
                 queueOffset.snapTo(0f)
                 showQueue = false
             }
@@ -309,7 +336,7 @@ fun PlayerBar(
                     enabled = npDragDismissEnabled(
                         showQueue,
                         showLyrics,
-                        showShareTrack,
+                        showShareTrack || queueShare != null,
                         showOverflow,
                         showAbout,
                     ),
@@ -341,6 +368,7 @@ fun PlayerBar(
                             onToggleDislike = onToggleDislike,
                             onDownload = onDownload,
                             queueOpen = showQueue,
+                            queueFraction = queueFraction,
                             onSaveTrackToPlaylist = {
                                 showOverflow = false
                                 showAbout = false
@@ -381,7 +409,23 @@ fun PlayerBar(
                         )
                     }
 
-                    if (showShareTrack) {
+                    val rowShare = queueShare
+                    if (rowShare != null) {
+                        ShareTrackSheet(
+                            title = rowShare.title,
+                            artist = rowShare.artist,
+                            onConfirm = { action, onComplete ->
+                                onShareTrack(
+                                    rowShare.trackId,
+                                    rowShare.title,
+                                    rowShare.artist,
+                                    action,
+                                    onComplete,
+                                )
+                            },
+                            onDismiss = { queueShare = null },
+                        )
+                    } else if (showShareTrack) {
                         state.trackId?.takeIf { it.isNotBlank() }?.let { shareId ->
                             ShareTrackSheet(
                                 title = state.title.orEmpty(),
@@ -428,6 +472,8 @@ fun PlayerBar(
                         duration = duration,
                         showQueue = showQueue,
                         queueOffset = queueOffset,
+                        queueFraction = queueFraction,
+                        animateQueueTo = { target -> animateQueueTo(target) },
                         queueScope = queueScope,
                         queueSheetHeightPx = queueSheetHeightPx,
                         onShowQueueChange = { open ->
@@ -462,6 +508,13 @@ fun PlayerBar(
                         onOpenPartyInvite = onOpenPartyInvite,
                         onOpenPartySuggestions = onOpenPartySuggestions,
                         partyQueuedByByTrackId = partyQueuedByByTrackId,
+                        onDownloadTrack = onDownloadTrack,
+                        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
+                        onShareRow = { id, title, artist ->
+                            queueShare = QueueRowShare(id, title, artist)
+                        },
                     )
                 } // closes PlayerDragDismissBox
             }
@@ -1070,6 +1123,7 @@ private fun ColumnScope.PlayerMainBody(
     onRate: (Int) -> Unit,
     onShowLyrics: () -> Unit,
     queueOpen: Boolean = false,
+    queueFraction: androidx.compose.runtime.MutableFloatState? = null,
     overflowOpen: Boolean = false,
     onOverflowOpenChange: (Boolean) -> Unit = {},
     onAbout: () -> Unit = {},
@@ -1105,6 +1159,13 @@ private fun ColumnScope.PlayerMainBody(
                     Modifier
                         .size(artSizeDp)
                         .align(Alignment.CenterHorizontally)
+                        .graphicsLayer {
+                            val f = queueFraction?.floatValue?.coerceIn(0f, 1f) ?: 0f
+                            val scale = 1f - 0.28f * f
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        }
                         .testTag("now_playing_art_hero"),
                 ) {
                     SwipeableAlbumArt(
@@ -1225,6 +1286,9 @@ private fun ColumnScope.PlayerMainBody(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = 1f - (queueFraction?.floatValue?.coerceIn(0f, 1f) ?: 0f)
+                    }
                     .testTag("now_playing_below_art_wash"),
             ) {
             NowPlayingActionBar(
@@ -1455,6 +1519,129 @@ private fun ColumnScope.PlayerMainBody(
     }
 }
 
+private fun Modifier.dragQueueFraction(
+    fraction: MutableFloatState,
+    heightPx: Float,
+    onDragStart: () -> Unit,
+    onEnd: (Float) -> Unit,
+    onCancel: () -> Unit,
+): Modifier = pointerInput(heightPx, fraction) {
+    val tracker = VelocityTracker()
+    detectVerticalDragGestures(
+        onDragStart = {
+            tracker.resetTracking()
+            onDragStart()
+        },
+        onVerticalDrag = { change, dragAmount ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            val height = heightPx.coerceAtLeast(1f)
+            fraction.floatValue =
+                (fraction.floatValue - dragAmount / height).coerceIn(0f, 1f)
+        },
+        onDragEnd = {
+            val velocityY = tracker.calculateVelocity().y
+            tracker.resetTracking()
+            onEnd(velocityY)
+        },
+        onDragCancel = {
+            tracker.resetTracking()
+            onCancel()
+        },
+    )
+}
+
+/** One queued track chosen from the long-press menu, not the track that is playing. */
+private data class QueueRowShare(
+    val trackId: String,
+    val title: String,
+    val artist: String?,
+)
+
+/** Pixel width and state for a row swipe, so confirm can ignore a short flick. */
+private class QueueDismissMeasure {
+    var state: SwipeToDismissBoxState? = null
+    var widthPx: Int = 0
+}
+
+/** Gesture memory for one queue-sheet drag. Survives recomposition of the sheet. */
+private class QueueSheetGesture {
+    var dragged: Boolean = false
+    var totalX: Float = 0f
+    var totalY: Float = 0f
+    var verticalLock: Boolean? = null
+    var swipeOwner: Any? = null
+
+    fun endGesture() {
+        dragged = false
+        totalX = 0f
+        totalY = 0f
+        verticalLock = null
+    }
+}
+
+private fun queueSheetNestedScroll(
+    selectionMode: Boolean,
+    fraction: MutableFloatState,
+    listState: LazyListState,
+    heightPx: Float,
+    touchSlop: Float,
+    gesture: QueueSheetGesture,
+    onSettle: (Float) -> Unit,
+): NestedScrollConnection {
+    fun listAtTop(): Boolean =
+        listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+
+    fun consumeY(deltaY: Float): Offset {
+        if (!queueListMovesSheet(selectionMode, fraction.floatValue, listAtTop(), deltaY)) {
+            return Offset.Zero
+        }
+        val height = heightPx.coerceAtLeast(1f)
+        val current = fraction.floatValue
+        val next = (current - deltaY / height).coerceIn(0f, 1f)
+        val consumedY = (current - next) * height
+        if (consumedY == 0f) return Offset.Zero
+        fraction.floatValue = next
+        gesture.dragged = true
+        return Offset(0f, consumedY)
+    }
+
+    return object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.UserInput) return Offset.Zero
+            if (gesture.swipeOwner != null) return Offset.Zero
+            if (gesture.verticalLock == null) {
+                gesture.totalX += available.x
+                gesture.totalY += available.y
+                val decision = shouldClaimVerticalDismiss(
+                    Offset(gesture.totalX, gesture.totalY),
+                    touchSlop,
+                )
+                if (decision == null) return Offset.Zero
+                gesture.verticalLock = decision
+            }
+            if (gesture.verticalLock != true) return Offset.Zero
+            return consumeY(available.y)
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val owns = gesture.verticalLock != false &&
+                gesture.swipeOwner == null &&
+                (
+                    gesture.dragged || queueListMovesSheet(
+                        selectionMode,
+                        fraction.floatValue,
+                        listAtTop(),
+                        available.y,
+                    )
+                )
+            gesture.endGesture()
+            if (!owns) return Velocity.Zero
+            onSettle(available.y)
+            return available
+        }
+    }
+}
+
 /**
  * Queue peek strip + sheet. Declared as a BoxScope extension so the sheet can
  * `align(BottomCenter)` inside the dismiss wrapper.
@@ -1465,6 +1652,8 @@ private fun BoxScope.PlayerQueuePanel(
     duration: Long,
     showQueue: Boolean,
     queueOffset: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    queueFraction: androidx.compose.runtime.MutableFloatState,
+    animateQueueTo: suspend (Float) -> Unit,
     queueScope: CoroutineScope,
     queueSheetHeightPx: Float,
     onShowQueueChange: (Boolean) -> Unit,
@@ -1495,6 +1684,11 @@ private fun BoxScope.PlayerQueuePanel(
     onOpenPartyInvite: () -> Unit = {},
     onOpenPartySuggestions: () -> Unit = {},
     partyQueuedByByTrackId: Map<String, String> = emptyMap(),
+    onDownloadTrack: (String) -> Unit = {},
+    onSaveTrackIdToPlaylist: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onShareRow: (trackId: String, title: String, artist: String?) -> Unit = { _, _, _ -> },
 ) {
     with(state) {
         var selectionMode by remember { mutableStateOf(false) }
@@ -1535,78 +1729,32 @@ private fun BoxScope.PlayerQueuePanel(
                 .navigationBarsPadding()
                 .testTag("queue_peek_strip")
                 .clickable {
-                    // Tap to open — settle fully open
                     queueScope.launch {
                         onShowQueueChange(true)
-                        queueOffset.stop()
-                        queueOffset.snapTo(0f)
-                        if (reduceMotion) {
-                            queueOffset.snapTo(1f)
-                        } else {
-                            queueOffset.animateTo(
-                                1f,
-                                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                            )
-                        }
+                        animateQueueTo(1f)
                     }
                 }
-                .pointerInput(reduceMotion) {
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            // Compose the sheet immediately so it tracks the
-                            // finger from the first movement.
-                            queueScope.launch {
-                                queueOffset.stop()
-                                onShowQueueChange(true)
-                            }
-                        },
-                        onDragEnd = {
-                            queueScope.launch {
-                                if (queueOffset.value > 0.05f) {
-                                    if (reduceMotion) {
-                                        queueOffset.snapTo(1f)
-                                    } else {
-                                        queueOffset.animateTo(
-                                            1f,
-                                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
-                                } else {
-                                    if (reduceMotion) {
-                                        queueOffset.snapTo(0f)
-                                    } else {
-                                        queueOffset.animateTo(
-                                            0f,
-                                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
-                                    onShowQueueChange(false)
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            queueScope.launch {
-                                if (reduceMotion) {
-                                    queueOffset.snapTo(0f)
-                                } else {
-                                    queueOffset.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-                                onShowQueueChange(false)
-                            }
-                        },
-                        onVerticalDrag = { _, dragAmount ->
-                            // dragAmount < 0 = finger up (opening) → fraction grows
-                            queueScope.launch {
-                                queueOffset.snapTo(
-                                    (queueOffset.value - dragAmount / queueSheetHeightPx).coerceIn(0f, 1f),
-                                )
-                            }
-                        },
-                    )
-                },
+                .dragQueueFraction(
+                    fraction = queueFraction,
+                    heightPx = queueSheetHeightPx,
+                    onDragStart = {
+                        queueScope.launch { queueOffset.stop() }
+                        onShowQueueChange(true)
+                    },
+                    onEnd = { velocityY ->
+                        queueScope.launch {
+                            val target = queueSheetSettle(queueFraction.floatValue, velocityY)
+                            animateQueueTo(target)
+                            if (target == 0f) onShowQueueChange(false)
+                        }
+                    },
+                    onCancel = {
+                        queueScope.launch {
+                            animateQueueTo(0f)
+                            onShowQueueChange(false)
+                        }
+                    },
+                ),
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingM()),
@@ -1703,9 +1851,17 @@ private fun BoxScope.PlayerQueuePanel(
         // to an anchor on release. Composed only while open/opening so the
         // queue rows' art is not loaded while closed. ──
         if (showQueue) {
+            val sheetGesture = remember { QueueSheetGesture() }
+            val rowDismissEnabled by remember {
+                derivedStateOf { queueFraction.floatValue >= 0.999f }
+            }
+            val touchSlop = LocalViewConfiguration.current.touchSlop
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxSize()
-                    .offset { IntOffset(0, ((1f - queueOffset.value) * queueSheetHeightPx).roundToInt()) },
+                    .offset {
+                        val f = queueFraction.floatValue.coerceIn(0f, 1f)
+                        IntOffset(0, ((1f - f) * queueSheetHeightPx).roundToInt())
+                    },
             ) {
                 Column(
                     Modifier
@@ -1724,17 +1880,28 @@ private fun BoxScope.PlayerQueuePanel(
                     val closeQueueCd = stringResource(R.string.player_close_queue)
                     fun dismissQueueAnimated() {
                         queueScope.launch {
-                            queueOffset.stop()
-                            if (reduceMotion) {
-                                queueOffset.snapTo(0f)
-                            } else {
-                                queueOffset.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
+                            animateQueueTo(0f)
                             onShowQueueChange(false)
                         }
+                    }
+                    val headerDrag = if (selectionMode) {
+                        Modifier
+                    } else {
+                        Modifier.dragQueueFraction(
+                            fraction = queueFraction,
+                            heightPx = queueSheetHeightPx,
+                            onDragStart = { queueScope.launch { queueOffset.stop() } },
+                            onEnd = { velocityY ->
+                                queueScope.launch {
+                                    val target = queueSheetSettle(queueFraction.floatValue, velocityY)
+                                    animateQueueTo(target)
+                                    if (target == 0f) onShowQueueChange(false)
+                                }
+                            },
+                            onCancel = {
+                                queueScope.launch { animateQueueTo(1f) }
+                            },
+                        )
                     }
                     Row(
                         Modifier
@@ -1746,63 +1913,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 role = Role.Button
                             }
                             .clickable(onClick = { dismissQueueAnimated() })
-                            .pointerInput(reduceMotion) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        queueScope.launch {
-                                            if (shouldCloseSheetFraction(queueOffset.value)) {
-                                                if (reduceMotion) {
-                                                    queueOffset.snapTo(0f)
-                                                } else {
-                                                    queueOffset.animateTo(
-                                                        0f,
-                                                        spring(
-                                                            dampingRatio = 0.8f,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                    )
-                                                }
-                                                onShowQueueChange(false)
-                                            } else {
-                                                if (reduceMotion) {
-                                                    queueOffset.snapTo(1f)
-                                                } else {
-                                                    queueOffset.animateTo(
-                                                        1f,
-                                                        spring(
-                                                            dampingRatio = 0.8f,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        queueScope.launch {
-                                            if (reduceMotion) {
-                                                queueOffset.snapTo(1f)
-                                            } else {
-                                                queueOffset.animateTo(
-                                                    1f,
-                                                    spring(
-                                                        dampingRatio = 0.8f,
-                                                        stiffness = Spring.StiffnessMediumLow,
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        queueScope.launch {
-                                            queueOffset.snapTo(
-                                                (queueOffset.value - dragAmount / queueSheetHeightPx)
-                                                    .coerceIn(0f, 1f),
-                                            )
-                                        }
-                                    },
-                                )
-                            }
+                            .then(headerDrag)
                             .padding(horizontal = spacingL()),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1832,69 +1943,6 @@ private fun BoxScope.PlayerQueuePanel(
                         )
                         Spacer(Modifier.weight(1f))
                         Spacer(Modifier.size(adp(40f)))
-                    }
-
-                    // Sleep / repeat strip (ADR-0076) — mirrors NP header; hide in selection.
-                    if (!selectionMode) {
-                        val showSleep = LocalPlayerChromePrefs.current.showSleepTimer
-                        val remainingSec by produceSleepCountdown(sleepTimerEndMs)
-                        val sleepActive = showSleep && sleepTimerEndMs > 0L && remainingSec > 0L
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = spacingXL(), vertical = spacingXS()),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacingS()),
-                        ) {
-                            if (showSleep) {
-                                Row(
-                                    Modifier
-                                        .heightIn(min = adp(48f))
-                                        .clip(RoundedCornerShape(cornerM()))
-                                        .clickable(onClick = onSleepTimer)
-                                        .padding(horizontal = spacingS())
-                                        .testTag("queue_sheet_sleep"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Default.Timer,
-                                        stringResource(R.string.player_sleep_timer),
-                                        tint = if (sleepActive) BrandTeal else NavUnselected,
-                                        modifier = Modifier.size(adp(22f)),
-                                    )
-                                    if (sleepActive) {
-                                        Spacer(Modifier.width(spacingXS()))
-                                        Text(
-                                            formatPlayerBarTime(remainingSec * 1000),
-                                            color = BrandTeal,
-                                            fontSize = textLabelS(),
-                                            fontFamily = interFontFamily(),
-                                        )
-                                    }
-                                }
-                            }
-                            val repeatIcon = if (repeatMode ==
-                                androidx.media3.common.Player.REPEAT_MODE_ONE
-                            ) {
-                                Icons.Filled.RepeatOne
-                            } else {
-                                Icons.Default.Repeat
-                            }
-                            Box(
-                                Modifier
-                                    .size(adp(48f))
-                                    .clickable(onClick = onRepeatToggle)
-                                    .testTag("queue_sheet_repeat"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    repeatIcon,
-                                    stringResource(R.string.player_repeat),
-                                    tint = if (repeatMode > 0) BrandTeal else NavUnselected,
-                                    modifier = Modifier.size(adp(22f)),
-                                )
-                            }
-                        }
                     }
 
                     // Scrollable content below the fixed drag handle.
@@ -1940,7 +1988,30 @@ private fun BoxScope.PlayerQueuePanel(
                     )
                     LazyColumn(
                         state = queueListState,
-                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("queue_scroll"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .nestedScroll(
+                                queueSheetNestedScroll(
+                                    selectionMode = selectionMode,
+                                    fraction = queueFraction,
+                                    listState = queueListState,
+                                    heightPx = queueSheetHeightPx,
+                                    touchSlop = touchSlop,
+                                    gesture = sheetGesture,
+                                    onSettle = { velocityY ->
+                                        queueScope.launch {
+                                            val target = queueSheetSettle(
+                                                queueFraction.floatValue,
+                                                velocityY,
+                                            )
+                                            animateQueueTo(target)
+                                            if (target == 0f) onShowQueueChange(false)
+                                        }
+                                    },
+                                ),
+                            )
+                            .testTag("queue_scroll"),
                     ) {
                         // Cast flatten notice
                         item(key = "cast-notice") {
@@ -2218,38 +2289,7 @@ private fun BoxScope.PlayerQueuePanel(
                                                 .testTag("queue_select_enter"),
                                         )
                                     }
-                                    Icon(
-                                        Icons.Default.Shuffle,
-                                        stringResource(R.string.player_shuffle),
-                                        tint = if (shuffleModeEnabled) BrandTeal else NavUnselected,
-                                        modifier = Modifier
-                                            .size(adp(48f))
-                                            .padding(end = spacingXS())
-                                            .clickable { onShuffleToggle() }
-                                            .testTag("queue_sheet_shuffle"),
-                                    )
-                                    Icon(
-                                        Icons.Default.PlaylistAdd,
-                                        stringResource(R.string.player_save_queue),
-                                        tint = NavUnselected,
-                                        modifier = Modifier
-                                            .size(adp(48f))
-                                            .padding(end = spacingXS())
-                                            .clickable { showSaveDialog = true }
-                                            .testTag("queue_sheet_save"),
-                                    )
-                                    Icon(
-                                        Icons.Default.Share,
-                                        stringResource(R.string.player_share_queue),
-                                        tint = NavUnselected,
-                                        modifier = Modifier
-                                            .size(adp(48f))
-                                            .padding(end = spacingXS())
-                                            .clickable { onShareQueue() }
-                                            .testTag("queue_sheet_share"),
-                                    )
-                                    if (partyAvailable || partyActive) {
-                                        if (partyActive) {
+                                    if (partyActive) {
                                             val partyAccent = PartyModeChrome.accent(partyListeningMode)
                                             Icon(
                                                 PartyModeChrome.icon(partyListeningMode),
@@ -2324,18 +2364,6 @@ private fun BoxScope.PlayerQueuePanel(
                                                     .clickable { onEndParty() }
                                                     .testTag("queue_sheet_party_end"),
                                             )
-                                        } else {
-                                            Icon(
-                                                Icons.Default.Groups,
-                                                stringResource(R.string.player_party_start),
-                                                tint = BrandTeal,
-                                                modifier = Modifier
-                                                    .size(adp(48f))
-                                                    .padding(end = spacingXS())
-                                                    .clickable { onStartParty() }
-                                                    .testTag("queue_sheet_party_start"),
-                                            )
-                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(spacingS()))
@@ -2414,6 +2442,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         isPlaying = isPlaying,
                                         isDragging = isDragging && !selectionMode,
                                         downloadedTrackIds = downloadedTrackIds,
+                                        pinnedTrackIds = pinnedTrackIds,
                                         onPlayQueueItem = onPlayQueueItem,
                                         onRemoveFromQueue = onRemoveFromQueue,
                                         selectionMode = selectionMode,
@@ -2425,16 +2454,17 @@ private fun BoxScope.PlayerQueuePanel(
                                                 selectedKeys + key
                                             }
                                         },
-                                        onLongPressSelect = {
-                                            if (!selectionMode) {
-                                                selectionMode = true
-                                                selectedKeys = setOf(key)
-                                            }
-                                        },
+                                        onDownloadTrack = onDownloadTrack,
+                                        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+                                        onOpenArtist = onOpenArtist,
+                                        onOpenAlbum = onOpenAlbum,
+                                        onShareRow = onShareRow,
+                                        dismissEnabled = rowDismissEnabled,
+                                        swipeGate = sheetGesture,
                                         dragHandleModifier = if (selectionMode) {
                                             Modifier
                                         } else {
-                                            Modifier.draggableHandle(
+                                            Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
                                                     onBeginQueueReorder(track.entryId, track.queueIndex)
                                                 },
@@ -2489,6 +2519,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         isPlaying = isPlaying,
                                         isDragging = isDragging && !selectionMode,
                                         downloadedTrackIds = downloadedTrackIds,
+                                        pinnedTrackIds = pinnedTrackIds,
                                         onPlayQueueItem = onPlayQueueItem,
                                         onRemoveFromQueue = onRemoveFromQueue,
                                         selectionMode = selectionMode,
@@ -2500,16 +2531,17 @@ private fun BoxScope.PlayerQueuePanel(
                                                 selectedKeys + key
                                             }
                                         },
-                                        onLongPressSelect = {
-                                            if (!selectionMode) {
-                                                selectionMode = true
-                                                selectedKeys = setOf(key)
-                                            }
-                                        },
+                                        onDownloadTrack = onDownloadTrack,
+                                        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+                                        onOpenArtist = onOpenArtist,
+                                        onOpenAlbum = onOpenAlbum,
+                                        onShareRow = onShareRow,
+                                        dismissEnabled = rowDismissEnabled,
+                                        swipeGate = sheetGesture,
                                         dragHandleModifier = if (selectionMode) {
                                             Modifier
                                         } else {
-                                            Modifier.draggableHandle(
+                                            Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
                                                     onBeginQueueReorder(track.entryId, track.queueIndex)
                                                 },
@@ -2621,6 +2653,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         isPlaying = isPlaying,
                                         isDragging = isDragging && !selectionMode,
                                         downloadedTrackIds = downloadedTrackIds,
+                                        pinnedTrackIds = pinnedTrackIds,
                                         onPlayQueueItem = onPlayQueueItem,
                                         onRemoveFromQueue = onRemoveFromQueue,
                                         selectionMode = selectionMode,
@@ -2632,16 +2665,17 @@ private fun BoxScope.PlayerQueuePanel(
                                                 selectedKeys + key
                                             }
                                         },
-                                        onLongPressSelect = {
-                                            if (!selectionMode) {
-                                                selectionMode = true
-                                                selectedKeys = setOf(key)
-                                            }
-                                        },
+                                        onDownloadTrack = onDownloadTrack,
+                                        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+                                        onOpenArtist = onOpenArtist,
+                                        onOpenAlbum = onOpenAlbum,
+                                        onShareRow = onShareRow,
+                                        dismissEnabled = rowDismissEnabled,
+                                        swipeGate = sheetGesture,
                                         dragHandleModifier = if (selectionMode) {
                                             Modifier
                                         } else {
-                                            Modifier.draggableHandle(
+                                            Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
                                                     onBeginQueueReorder(track.entryId, track.queueIndex)
                                                 },
@@ -2698,6 +2732,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         isPlaying = isPlaying,
                                         isDragging = isDragging && !selectionMode,
                                         downloadedTrackIds = downloadedTrackIds,
+                                        pinnedTrackIds = pinnedTrackIds,
                                         onPlayQueueItem = onPlayQueueItem,
                                         onRemoveFromQueue = onRemoveFromQueue,
                                         selectionMode = selectionMode,
@@ -2709,16 +2744,17 @@ private fun BoxScope.PlayerQueuePanel(
                                                 selectedKeys + key
                                             }
                                         },
-                                        onLongPressSelect = {
-                                            if (!selectionMode) {
-                                                selectionMode = true
-                                                selectedKeys = setOf(key)
-                                            }
-                                        },
+                                        onDownloadTrack = onDownloadTrack,
+                                        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+                                        onOpenArtist = onOpenArtist,
+                                        onOpenAlbum = onOpenAlbum,
+                                        onShareRow = onShareRow,
+                                        dismissEnabled = rowDismissEnabled,
+                                        swipeGate = sheetGesture,
                                         dragHandleModifier = if (selectionMode) {
                                             Modifier
                                         } else {
-                                            Modifier.draggableHandle(
+                                            Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
                                                     onBeginQueueReorder(track.entryId, track.queueIndex)
                                                 },
@@ -2782,7 +2818,18 @@ private fun BoxScope.PlayerQueuePanel(
                                 }
                             }
                         }
-                        item(key = "footer-spacer") { Spacer(Modifier.height(spacing3XL())) }
+                        item(key = "footer-spacer") { Spacer(Modifier.height(spacingS())) }
+                    }
+                    if (!selectionMode) {
+                        QueueActionsBar(
+                            shuffleOn = shuffleModeEnabled,
+                            sleepTimerEndMs = sleepTimerEndMs,
+                            saveEnabled = trackId != null ||
+                                nextTracks.any { !it.trackId.isNullOrBlank() },
+                            onShuffle = onShuffleToggle,
+                            onSleep = onSleepTimer,
+                            onSave = { showSaveDialog = true },
+                        )
                     }
                 }
                 if (showSaveDialog) {
@@ -2957,6 +3004,7 @@ data class PlayerBarState(
     val isOffline: Boolean = false,
     val isQueueSynced: Boolean = true,
     val downloadedTrackIds: Set<String> = emptySet(),
+    val pinnedTrackIds: Set<String> = emptySet(),
     val nextTracks: List<com.lucasdss.ftpmusic.app.playback.UpcomingTrack> = emptyList(),
     val expanded: Boolean = false,
     val colors: PlayerBarColors = PlayerBarColors(),
@@ -3305,68 +3353,118 @@ private fun NowPlayingActionBar(
     val downloadDescription = stringResource(
         if (isDownloaded) R.string.player_downloaded else R.string.player_download,
     )
+    val partyTint = if (partyActive) {
+        PartyModeChrome.accent(partyListeningMode)
+    } else {
+        NpReactionChrome.idleIcon
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = spacingXL(), vertical = spacingS()),
-        horizontalArrangement = Arrangement.spacedBy(spacingM(), Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = spacingS(), vertical = spacingXS()),
+        horizontalArrangement = Arrangement.spacedBy(spacingXS(), Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.Top,
     ) {
         if (chrome.showReactionsAndRating) {
-            IconButton(
+            NpNamedAction(
+                icon = Icons.Filled.ThumbUp,
+                label = stringResource(R.string.player_like),
+                spoken = likeDescription,
+                tint = if (isStarred) BrandTeal else NpReactionChrome.idleIcon,
+                tag = "now_playing_like",
                 onClick = onToggleLike,
-                modifier = Modifier.testTag("now_playing_like"),
-            ) {
-                Icon(
-                    Icons.Filled.ThumbUp,
-                    contentDescription = likeDescription,
-                    tint = if (isStarred) BrandTeal else NpReactionChrome.idleIcon,
-                )
-            }
-            IconButton(
+            )
+            NpNamedAction(
+                icon = Icons.Filled.ThumbDown,
+                label = stringResource(R.string.player_dislike),
+                spoken = dislikeDescription,
+                tint = if (isDisliked) DestructiveRed else NpReactionChrome.idleIcon,
+                tag = "now_playing_dislike",
                 onClick = onToggleDislike,
-                modifier = Modifier.testTag("now_playing_dislike"),
-            ) {
-                Icon(
-                    Icons.Filled.ThumbDown,
-                    contentDescription = dislikeDescription,
-                    tint = if (isDisliked) DestructiveRed else NpReactionChrome.idleIcon,
-                )
-            }
+            )
         }
         if (partyAvailable || partyActive || partyStarting) {
-            NowPlayingPartySlot(
-                partyActive = partyActive,
-                partyStarting = partyStarting,
-                partyListeningMode = partyListeningMode,
-                partySuggestionCount = partySuggestionCount,
-                onStartParty = onStartParty,
-                onOpenPartyInvite = onOpenPartyInvite,
-                onOpenPartySuggestions = onOpenPartySuggestions,
-            )
-        }
-        if (chrome.showLyricsChip) {
-            IconButton(
-                onClick = onShowLyrics,
-                modifier = Modifier.testTag("now_playing_lyrics"),
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(
-                    Icons.Filled.Mic,
-                    contentDescription = stringResource(R.string.player_lyrics),
-                    tint = NpReactionChrome.idleIcon,
+                NowPlayingPartySlot(
+                    partyActive = partyActive,
+                    partyStarting = partyStarting,
+                    partyListeningMode = partyListeningMode,
+                    partySuggestionCount = partySuggestionCount,
+                    onStartParty = onStartParty,
+                    onOpenPartyInvite = onOpenPartyInvite,
+                    onOpenPartySuggestions = onOpenPartySuggestions,
+                )
+                Text(
+                    stringResource(R.string.player_party_name),
+                    color = partyTint,
+                    fontSize = textLabelS(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
-        IconButton(
-            onClick = { if (!isDownloaded) onDownload() },
-            modifier = Modifier.testTag("now_playing_download"),
-        ) {
-            Icon(
-                if (isDownloaded) Icons.Filled.Check else Icons.Filled.Download,
-                contentDescription = downloadDescription,
-                tint = if (isDownloaded) BrandTeal else NpReactionChrome.idleIcon,
+        if (chrome.showLyricsChip) {
+            NpNamedAction(
+                icon = Icons.Filled.Mic,
+                label = stringResource(R.string.player_lyrics),
+                spoken = stringResource(R.string.player_lyrics),
+                tint = NpReactionChrome.idleIcon,
+                tag = "now_playing_lyrics",
+                onClick = onShowLyrics,
             )
         }
+        NpNamedAction(
+            icon = Icons.Filled.Download,
+            label = stringResource(
+                if (isDownloaded) R.string.player_downloaded else R.string.player_download,
+            ),
+            spoken = downloadDescription,
+            tint = if (isDownloaded) BrandTeal else NpReactionChrome.idleIcon,
+            tag = "now_playing_download",
+            onClick = { if (!isDownloaded) onDownload() },
+        )
+    }
+}
+
+@Composable
+private fun RowScope.NpNamedAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    spoken: String,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .weight(1f)
+            .heightIn(min = adp(48f))
+            .clickable(onClick = onClick, role = Role.Button)
+            .semantics { contentDescription = spoken }
+            .testTag(tag)
+            .padding(vertical = spacingXS()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(iconSmall()),
+        )
+        Text(
+            label,
+            color = tint,
+            fontSize = textLabelS(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
     }
 }
 
@@ -3457,82 +3555,171 @@ internal fun queueRowKey(track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack
 @VisibleForTesting
 internal val QueueTrackRowIdleBackground = SurfaceElevated
 
-/** Swipe-to-remove wrapper around [QueueTrackRow] for the prod queue sheet. */
+/** Fixed queue actions. The list scrolls above this row. */
+@Composable
+private fun QueueActionsBar(
+    shuffleOn: Boolean,
+    sleepTimerEndMs: Long,
+    saveEnabled: Boolean,
+    onShuffle: () -> Unit,
+    onSleep: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val showSleep = LocalPlayerChromePrefs.current.showSleepTimer
+    Column(Modifier.fillMaxWidth().testTag("queue_actions_bar")) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(adp(1f))
+                .background(BrandPurple.copy(alpha = 0.15f)),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacingS(), vertical = spacingXS()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QueueActionCell(
+                icon = Icons.Default.Shuffle,
+                label = stringResource(R.string.player_shuffle),
+                spoken = stringResource(R.string.player_shuffle),
+                active = shuffleOn,
+                tag = "queue_sheet_shuffle",
+                onClick = onShuffle,
+            )
+            if (showSleep) {
+                QueueSleepAction(endMs = sleepTimerEndMs, onClick = onSleep)
+            }
+            QueueActionCell(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                label = stringResource(R.string.player_save_queue),
+                spoken = stringResource(R.string.player_save_queue),
+                active = false,
+                enabled = saveEnabled,
+                tag = "queue_sheet_save",
+                onClick = onSave,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowScope.QueueSleepAction(endMs: Long, onClick: () -> Unit) {
+    val remainingSec by produceSleepCountdown(endMs)
+    val sleepActive = endMs > 0L && remainingSec > 0L
+    val countdown = formatPlayerBarTime(remainingSec * 1000)
+    QueueActionCell(
+        icon = Icons.Default.Timer,
+        label = if (sleepActive) countdown else stringResource(R.string.player_sleep_timer),
+        spoken = if (sleepActive) {
+            stringResource(R.string.player_sleep_timer_remaining, countdown)
+        } else {
+            stringResource(R.string.player_sleep_timer)
+        },
+        active = sleepActive,
+        tag = "queue_sheet_sleep",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun RowScope.QueueActionCell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    spoken: String,
+    active: Boolean,
+    tag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        !enabled -> NavUnselected.copy(alpha = 0.38f)
+        active -> BrandTeal
+        else -> NavUnselected
+    }
+    Column(
+        Modifier
+            .weight(1f)
+            .heightIn(min = adp(48f))
+            .clip(RoundedCornerShape(cornerM()))
+            .then(
+                if (spoken != label) {
+                    Modifier.semantics { contentDescription = spoken }
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(enabled = enabled, onClick = onClick, role = Role.Button)
+            .testTag(tag)
+            .padding(horizontal = spacingXS(), vertical = spacingXS()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(adp(22f)),
+        )
+        Text(
+            label,
+            color = tint,
+            fontSize = textLabelS(),
+            fontWeight = FontWeight.Medium,
+            fontFamily = interFontFamily(),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (spoken == label) Modifier else Modifier.clearAndSetSemantics { },
+        )
+    }
+}
+
+/** Upcoming row. The handle stays outside the swipe. The body swipes and long-presses. */
 @Composable
 private fun QueueDismissTrackRow(
     track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack,
     isPlaying: Boolean,
     isDragging: Boolean,
     downloadedTrackIds: Set<String>,
+    pinnedTrackIds: Set<String> = emptySet(),
     onPlayQueueItem: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongPressSelect: () -> Unit = {},
+    dismissEnabled: Boolean = true,
+    swipeGate: QueueSheetGesture? = null,
     dragHandleModifier: Modifier = Modifier,
     queuedByLabel: String? = null,
+    onDownloadTrack: (String) -> Unit = {},
+    onSaveTrackIdToPlaylist: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onShareRow: (trackId: String, title: String, artist: String?) -> Unit = { _, _, _ -> },
 ) {
-    if (selectionMode) {
-        QueueTrackRow(
-            index = track.queueIndex,
-            track = track,
-            isPlaying = isPlaying,
-            onPlayQueueItem = onPlayQueueItem,
-            onRemoveFromQueue = onRemoveFromQueue,
-            downloadedTrackIds = downloadedTrackIds,
-            isDragging = isDragging,
-            selectionMode = true,
-            selected = selected,
-            onToggleSelect = onToggleSelect,
-            onLongPressSelect = onLongPressSelect,
-            dragHandleModifier = dragHandleModifier,
-            queuedByLabel = queuedByLabel,
-        )
-        return
-    }
-    SwipeToDismissBox(
-        state = rememberSwipeToDismissBoxState(
-            confirmValueChange = { value ->
-                if (value == SwipeToDismissBoxValue.EndToStart) {
-                    onRemoveFromQueue(track.queueIndex)
-                    true
-                } else {
-                    false
-                }
-            },
-        ),
-        backgroundContent = {
-            Box(
-                Modifier.fillMaxSize().background(DestructiveRed),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    Icons.Default.Delete,
-                    stringResource(R.string.player_remove),
-                    tint = Foreground,
-                    modifier = Modifier.padding(end = spacingXL()),
-                )
-            }
-        },
-        enableDismissFromStartToEnd = false,
-    ) {
-        QueueTrackRow(
-            index = track.queueIndex,
-            track = track,
-            isPlaying = isPlaying,
-            onPlayQueueItem = onPlayQueueItem,
-            onRemoveFromQueue = onRemoveFromQueue,
-            downloadedTrackIds = downloadedTrackIds,
-            isDragging = isDragging,
-            selectionMode = false,
-            selected = false,
-            onToggleSelect = onToggleSelect,
-            onLongPressSelect = onLongPressSelect,
-            dragHandleModifier = dragHandleModifier,
-            queuedByLabel = queuedByLabel,
-        )
-    }
+    QueueTrackRow(
+        index = track.queueIndex,
+        track = track,
+        isPlaying = isPlaying,
+        onPlayQueueItem = onPlayQueueItem,
+        onRemoveFromQueue = onRemoveFromQueue,
+        downloadedTrackIds = downloadedTrackIds,
+        pinnedTrackIds = pinnedTrackIds,
+        isDragging = isDragging,
+        selectionMode = selectionMode,
+        selected = selected,
+        onToggleSelect = onToggleSelect,
+        dragHandleModifier = dragHandleModifier,
+        queuedByLabel = queuedByLabel,
+        swipeEnabled = dismissEnabled && !selectionMode,
+        swipeGate = swipeGate,
+        onDownloadTrack = onDownloadTrack,
+        onSaveTrackIdToPlaylist = onSaveTrackIdToPlaylist,
+        onOpenArtist = onOpenArtist,
+        onOpenAlbum = onOpenAlbum,
+        onShareRow = onShareRow,
+    )
 }
 
 /** Reusable queue track row for both priority and context sections. */
@@ -3544,14 +3731,21 @@ private fun QueueTrackRow(
     onPlayQueueItem: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
     downloadedTrackIds: Set<String>,
+    pinnedTrackIds: Set<String> = emptySet(),
     dimmed: Boolean = false,
     isDragging: Boolean = false,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongPressSelect: () -> Unit = {},
     dragHandleModifier: Modifier = Modifier,
     queuedByLabel: String? = null,
+    swipeEnabled: Boolean = false,
+    swipeGate: QueueSheetGesture? = null,
+    onDownloadTrack: (String) -> Unit = {},
+    onSaveTrackIdToPlaylist: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onShareRow: (trackId: String, title: String, artist: String?) -> Unit = { _, _, _ -> },
 ) {
     val rowBg = when {
         selected -> MaterialTheme.colorScheme.surfaceVariant
@@ -3562,17 +3756,86 @@ private fun QueueTrackRow(
         Modifier.fillMaxWidth()
             .background(rowBg)
             .testTag("queue_track_row")
-            .pointerInput(selectionMode, selected) {
-                detectTapGestures(
-                    onLongPress = { onLongPressSelect() },
-                    onTap = {
-                        if (selectionMode) onToggleSelect() else onPlayQueueItem(index)
-                    },
-                )
-            }
             .padding(vertical = adp(6f), horizontal = spacingS()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        var menuOpen by remember { mutableStateOf(false) }
+        val bodyGesture = Modifier.pointerInput(selectionMode, selected) {
+            detectTapGestures(
+                onLongPress = { if (!selectionMode) menuOpen = true },
+                onTap = { if (selectionMode) onToggleSelect() },
+            )
+        }
+        if (swipeEnabled) {
+            QueueTrackSwipe(
+                track = track,
+                enabled = true,
+                swipeGate = swipeGate,
+                restingColor = rowBg,
+                onPlay = { onPlayQueueItem(index) },
+                onRemove = { onRemoveFromQueue(index) },
+                modifier = Modifier.weight(1f),
+            ) {
+                QueueTrackBody(
+                    track = track,
+                    isPlaying = isPlaying,
+                    dimmed = dimmed,
+                    index = index,
+                    queuedByLabel = queuedByLabel,
+                    downloadedTrackIds = downloadedTrackIds,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(rowBg)
+                        .then(bodyGesture),
+                )
+            }
+        } else {
+            QueueTrackBody(
+                track = track,
+                isPlaying = isPlaying,
+                dimmed = dimmed,
+                index = index,
+                queuedByLabel = queuedByLabel,
+                downloadedTrackIds = downloadedTrackIds,
+                modifier = Modifier.weight(1f).then(bodyGesture),
+            )
+        }
+        QueueTrackActionsMenu(
+            expanded = menuOpen && !selectionMode,
+            track = track,
+            downloaded = track.trackId != null && track.trackId in pinnedTrackIds,
+            onDismiss = { menuOpen = false },
+            onPlay = {
+                menuOpen = false
+                onPlayQueueItem(index)
+            },
+            onDownload = {
+                menuOpen = false
+                track.trackId?.let(onDownloadTrack)
+            },
+            onAddToPlaylist = {
+                menuOpen = false
+                track.trackId?.let(onSaveTrackIdToPlaylist)
+            },
+            onArtist = {
+                menuOpen = false
+                track.artistId?.let(onOpenArtist)
+            },
+            onAlbum = {
+                menuOpen = false
+                track.albumId?.let(onOpenAlbum)
+            },
+            onShare = {
+                menuOpen = false
+                val id = track.trackId ?: return@QueueTrackActionsMenu
+                onShareRow(id, track.title, track.artist)
+            },
+            onRemove = {
+                menuOpen = false
+                onRemoveFromQueue(index)
+            },
+        )
+        Spacer(Modifier.width(spacingXS()))
         if (selectionMode) {
             Checkbox(
                 checked = selected,
@@ -3593,12 +3856,105 @@ private fun QueueTrackRow(
                 tint = NavUnselected,
                 modifier = Modifier
                     .size(adp(48f))
-                    .padding(spacingS())
                     .then(dragHandleModifier)
+                    .padding(spacingS())
                     .testTag("queue_drag_handle"),
             )
         }
-        Spacer(Modifier.width(spacingXS()))
+    }
+}
+
+/** Left removes, right plays. Both commit only after 60% of the body width. */
+@Composable
+private fun RowScope.QueueTrackSwipe(
+    track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack,
+    enabled: Boolean,
+    swipeGate: QueueSheetGesture?,
+    restingColor: Color,
+    onPlay: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val dismissMeasure = remember { QueueDismissMeasure() }
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            val width = dismissMeasure.widthPx.toFloat()
+            val traveled = dismissMeasure.state?.let { state ->
+                runCatching { abs(state.requireOffset()) }.getOrNull()
+            } ?: 0f
+            val commits = queueSwipeCommits(traveled, width)
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    if (commits) onRemove()
+                    commits
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (commits) onPlay()
+                    false
+                }
+                else -> false
+            }
+        },
+        positionalThreshold = { distance -> distance * QUEUE_SWIPE_COMMIT_FRACTION },
+    )
+    dismissMeasure.state = dismissState
+    val swipeOffset = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
+    val swipeKey = queueRowKey(track)
+    SideEffect {
+        val gate = swipeGate ?: return@SideEffect
+        val active = enabled && abs(swipeOffset) > 1f
+        if (active) gate.swipeOwner = swipeKey
+        else if (gate.swipeOwner == swipeKey) gate.swipeOwner = null
+    }
+    val revealed = abs(swipeOffset) > 1f
+    val playSide = swipeOffset > 0f
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier.onSizeChanged { dismissMeasure.widthPx = it.width },
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        when {
+                            !revealed -> restingColor
+                            playSide -> BrandTeal
+                            else -> DestructiveRed
+                        },
+                    ),
+                contentAlignment = if (playSide) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                if (revealed) {
+                    Icon(
+                        if (playSide) Icons.Default.PlayArrow else Icons.Default.Delete,
+                        stringResource(if (playSide) R.string.player_play else R.string.player_remove),
+                        tint = Foreground,
+                        modifier = Modifier.padding(horizontal = spacingXL()),
+                    )
+                }
+            }
+        },
+        enableDismissFromStartToEnd = enabled,
+        enableDismissFromEndToStart = enabled,
+        content = content,
+    )
+}
+
+@Composable
+private fun RowScope.QueueTrackBody(
+    track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack,
+    isPlaying: Boolean,
+    dimmed: Boolean,
+    index: Int,
+    queuedByLabel: String?,
+    downloadedTrackIds: Set<String>,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(adp(40f)).clip(RoundedCornerShape(cornerS())), contentAlignment = Alignment.Center) {
             if (track.coverArtUrl != null) {
                 CoverArtImage(
@@ -3609,7 +3965,12 @@ private fun QueueTrackRow(
                 )
             } else {
                 Box(Modifier.fillMaxSize().background(Surface), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.MusicNote, null, tint = NavUnselected, modifier = Modifier.size(adp(16f)))
+                    Icon(
+                        Icons.Default.MusicNote,
+                        null,
+                        tint = NavUnselected,
+                        modifier = Modifier.size(adp(16f)),
+                    )
                 }
             }
             if (track.isCurrent && !dimmed && isPlaying) {
@@ -3649,9 +4010,7 @@ private fun QueueTrackRow(
                     fontSize = textLabelS(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("queue_track_queued_by"),
+                    modifier = Modifier.fillMaxWidth().testTag("queue_track_queued_by"),
                 )
             }
             if (track.durationMs > 0) {
@@ -3667,26 +4026,79 @@ private fun QueueTrackRow(
             DownloadDot("downloaded")
             Spacer(Modifier.width(spacingS()))
         }
-        if (!selectionMode) {
-            Box(
-                Modifier
-                    .size(adp(48f))
-                    .clickable { onRemoveFromQueue(index) }
-                    .testTag("queue_remove"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    stringResource(R.string.player_remove),
-                    tint = NavUnselected,
-                    modifier = Modifier.size(iconSmall()),
-                )
-            }
-        }
     }
 }
 
-/** Recently Played band row — no drag; tap / Play Next → PRIORITY insert. */
+@Composable
+private fun QueueTrackActionsMenu(
+    expanded: Boolean,
+    track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack,
+    downloaded: Boolean,
+    onDismiss: () -> Unit,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onArtist: () -> Unit,
+    onAlbum: () -> Unit,
+    onShare: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        OverflowMenuRow(
+            label = stringResource(R.string.player_play),
+            icon = Icons.Default.PlayArrow,
+            onClick = onPlay,
+            modifier = Modifier.testTag("queue_track_menu_play"),
+        )
+        if (!track.trackId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(
+                    if (downloaded) R.string.player_downloaded else R.string.player_download,
+                ),
+                icon = if (downloaded) Icons.Default.Check else Icons.Default.Download,
+                onClick = { if (downloaded) onDismiss() else onDownload() },
+                modifier = Modifier.testTag("queue_track_menu_download"),
+            )
+            OverflowMenuRow(
+                label = stringResource(R.string.player_add_to_playlist),
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                onClick = onAddToPlaylist,
+                modifier = Modifier.testTag("queue_track_menu_playlist"),
+            )
+            OverflowMenuRow(
+                label = stringResource(R.string.player_share_track),
+                icon = Icons.Default.Share,
+                onClick = onShare,
+                modifier = Modifier.testTag("queue_track_menu_share"),
+            )
+        }
+        if (!track.artistId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(R.string.player_go_to_artist),
+                icon = Icons.Default.Person,
+                onClick = onArtist,
+                modifier = Modifier.testTag("queue_track_menu_artist"),
+            )
+        }
+        if (!track.albumId.isNullOrBlank()) {
+            OverflowMenuRow(
+                label = stringResource(R.string.player_go_to_album),
+                icon = Icons.Default.Album,
+                onClick = onAlbum,
+                modifier = Modifier.testTag("queue_track_menu_album"),
+            )
+        }
+        OverflowMenuRow(
+            label = stringResource(R.string.player_remove),
+            icon = Icons.Default.Delete,
+            onClick = onRemove,
+            tint = DestructiveRed,
+            modifier = Modifier.testTag("queue_track_menu_remove"),
+        )
+    }
+}
+
+/** Recently Played band row — no drag. Play Next is the trailing icon only. */
 @Composable
 private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHistoryTrack, onPlayNext: () -> Unit) {
     val coverUrl = com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl(track.coverArtId, size = 80)
@@ -3694,7 +4106,6 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
         Modifier
             .fillMaxWidth()
             .background(QueueTrackRowIdleBackground)
-            .clickable(onClick = onPlayNext)
             .padding(vertical = adp(6f), horizontal = spacingS())
             .testTag("queue_history_row"),
         verticalAlignment = Alignment.CenterVertically,

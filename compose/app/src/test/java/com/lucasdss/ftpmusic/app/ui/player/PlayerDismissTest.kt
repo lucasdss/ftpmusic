@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
 import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +33,76 @@ class PlayerDismissTest {
     fun `sheet fraction at or above midpoint stays open`() {
         assertFalse(shouldCloseSheetFraction(0.5f))
         assertFalse(shouldCloseSheetFraction(1f))
+    }
+
+    @Test
+    fun `queue settle uses distance when the finger is slow`() {
+        assertEquals(0f, queueSheetSettle(0.34f, velocityY = 0f))
+        assertEquals(1f, queueSheetSettle(0.35f, velocityY = 0f))
+        assertEquals(1f, queueSheetSettle(1f, velocityY = 0f))
+    }
+
+    @Test
+    fun `queue settle fling beats distance`() {
+        assertEquals(1f, queueSheetSettle(0.1f, velocityY = -QUEUE_SHEET_FLING_PX_PER_SEC))
+        assertEquals(0f, queueSheetSettle(0.9f, velocityY = QUEUE_SHEET_FLING_PX_PER_SEC))
+        assertEquals(0f, queueSheetSettle(0.1f, velocityY = -100f))
+    }
+
+    @Test
+    fun `queue swipe commits only past sixty percent of the row`() {
+        assertFalse(queueSwipeCommits(offsetPx = 50f, widthPx = 100f))
+        assertTrue(queueSwipeCommits(offsetPx = 60f, widthPx = 100f))
+        assertFalse(queueSwipeCommits(offsetPx = 100f, widthPx = 0f))
+    }
+
+    @Test
+    fun `sheet ignores a sideways drag and a row that is already swiping`() {
+        assertFalse(
+            queueSheetOwnsVerticalDrag(
+                selectionMode = false,
+                fraction = 1f,
+                listAtTop = true,
+                totalX = 40f,
+                totalY = 8f,
+                touchSlop = 18f,
+                rowSwipeActive = false,
+            ),
+        )
+        assertTrue(
+            queueSheetOwnsVerticalDrag(
+                selectionMode = false,
+                fraction = 1f,
+                listAtTop = true,
+                totalX = 4f,
+                totalY = 40f,
+                touchSlop = 18f,
+                rowSwipeActive = false,
+            ),
+        )
+        assertFalse(
+            queueSheetOwnsVerticalDrag(
+                selectionMode = false,
+                fraction = 1f,
+                listAtTop = true,
+                totalX = 4f,
+                totalY = 40f,
+                touchSlop = 18f,
+                rowSwipeActive = true,
+            ),
+        )
+        assertNull(
+            shouldClaimVerticalDismiss(Offset(4f, 5f), touchSlop = 18f),
+        )
+    }
+
+    @Test
+    fun `list moves the sheet only while opening or pulling down at the top`() {
+        assertTrue(queueListMovesSheet(false, fraction = 0.4f, listAtTop = false, deltaY = -10f))
+        assertFalse(queueListMovesSheet(false, fraction = 1f, listAtTop = false, deltaY = -10f))
+        assertTrue(queueListMovesSheet(false, fraction = 1f, listAtTop = true, deltaY = 10f))
+        assertFalse(queueListMovesSheet(false, fraction = 1f, listAtTop = false, deltaY = 10f))
+        assertFalse(queueListMovesSheet(true, fraction = 1f, listAtTop = true, deltaY = 10f))
     }
 
     @Test
