@@ -343,6 +343,8 @@ class MediaServiceCastQueueTest {
         injectField(service, "partyHostCommander", party)
 
         service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+        verify(exactly = 1) { party.pause(4_000L) }
+        verify(exactly = 0) { party.play() }
         every { party.sessionIsPlaying() } returns false
         service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
 

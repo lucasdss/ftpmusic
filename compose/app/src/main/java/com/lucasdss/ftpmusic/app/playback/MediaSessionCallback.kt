@@ -175,6 +175,11 @@ class MediaSessionCallback(
         controller: MediaSession.ControllerInfo,
         playerCommand: Int,
     ): Int {
+        val party = partyHostCommander
+        if (party != null && party.isPartyActive() && playerCommand == Player.COMMAND_STOP) {
+            pausePartyForRemoteStop(session, party)
+            return SessionResult.RESULT_INFO_SKIPPED
+        }
         if (IgnoreRemoteStop.shouldRemapPlayerStop(ignoreRemoteStop(), playerCommand)) {
             session.player.pause()
             android.util.Log.i("ftpmusic-bt", "ignore remote STOP → pause (player command)")
@@ -195,9 +200,12 @@ class MediaSessionCallback(
         if (commander != null && commander.isPartyActive()) {
             val op = when (playerCommand) {
                 Player.COMMAND_PLAY_PAUSE -> {
-                    val playing = commander.sessionIsPlaying()
-                        ?: session.player.isPlaying
-                    if (playing) {
+                    val pause = shouldPausePartyPlayPause(
+                        casting = PlayerHolder.isCasting,
+                        sessionPlaying = commander.sessionIsPlaying(),
+                        playerIsPlaying = session.player.isPlaying,
+                    )
+                    if (pause) {
                         commander.pause(session.player.currentPosition.coerceAtLeast(0L))
                     } else {
                         commander.play()
@@ -237,6 +245,16 @@ class MediaSessionCallback(
         val event = mediaButtonKeyEvent(intent)
         if (event != null &&
             event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+        ) {
+            val party = partyHostCommander
+            if (party != null && party.isPartyActive()) {
+                pausePartyForRemoteStop(session, party)
+                return true
+            }
+        }
+        if (event != null &&
+            event.action == KeyEvent.ACTION_DOWN &&
             IgnoreRemoteStop.shouldRemapMediaStop(ignoreRemoteStop(), event.keyCode)
         ) {
             session.player.pause()
@@ -273,8 +291,12 @@ class MediaSessionCallback(
                         return true
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        val playing = commander.sessionIsPlaying() ?: session.player.isPlaying
-                        if (playing) {
+                        val pause = shouldPausePartyPlayPause(
+                            casting = PlayerHolder.isCasting,
+                            sessionPlaying = commander.sessionIsPlaying(),
+                            playerIsPlaying = session.player.isPlaying,
+                        )
+                        if (pause) {
                             commander.pause(session.player.currentPosition.coerceAtLeast(0L))
                         } else {
                             commander.play()
@@ -293,6 +315,24 @@ class MediaSessionCallback(
             }
         }
         return super.onMediaButtonEvent(session, controllerInfo, intent)
+    }
+
+    /**
+     * Car disconnect often sends STOP. While a party is live that must pause
+     * the seated player and the session, not [Player.stop], which leaves Exo
+     * idle so the next play() is silent. Runs even when Ignore remote stop is off.
+     */
+    private fun pausePartyForRemoteStop(
+        session: MediaSession,
+        commander: com.lucasdss.ftpmusic.app.party.PartyHostCommander,
+    ) {
+        val pos = session.player.currentPosition.coerceAtLeast(0L)
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "control op=pause via=remote_stop pos=$pos",
+        )
+        commander.pause(pos)
+        session.player.pause()
     }
 
     private fun noteMediaButtonTransport(action: String, session: MediaSession) {

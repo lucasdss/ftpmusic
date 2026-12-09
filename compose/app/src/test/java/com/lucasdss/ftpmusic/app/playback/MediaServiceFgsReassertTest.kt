@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
+import com.lucasdss.ftpmusic.app.party.PartyHostCommander
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -254,6 +256,7 @@ class MediaServiceFgsReassertTest {
         )
         verify { player.seekTo(1, 0L) }
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         assertEquals(1, cancelled)
     }
 
@@ -298,6 +301,7 @@ class MediaServiceFgsReassertTest {
         assertEquals(0, wiu)
         assertEquals(1, cancelled)
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         verify(exactly = 0) { player.pause() }
         verify(exactly = 0) { player.seekTo(any(), any()) }
         assertTrue(BtResumeEvents.recent().any { it.contains("autoplay") })
@@ -346,6 +350,7 @@ class MediaServiceFgsReassertTest {
         assertEquals(0, wiu)
         assertEquals(1, cancelled)
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         verify(exactly = 0) { player.pause() }
     }
 
@@ -366,6 +371,7 @@ class MediaServiceFgsReassertTest {
         assertEquals(0, wiu)
         assertEquals(1, cancelled)
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         verify(exactly = 0) { player.pause() }
         assertTrue(BtResumeEvents.recent().any { it.contains("autoplay") })
     }
@@ -387,6 +393,7 @@ class MediaServiceFgsReassertTest {
         assertEquals(1, cancelled)
         verify(exactly = 0) { player.pause() }
         verify(exactly = 0) { player.play() }
+        verify(exactly = 0) { player.prepare() }
         assertTrue(BtResumeEvents.recent().any { it.contains("skip_playing") && it.contains("a2dpOut=true") })
     }
 
@@ -406,6 +413,7 @@ class MediaServiceFgsReassertTest {
         )
         assertEquals(1, cancelled)
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         verify(exactly = 0) { player.pause() }
         assertTrue(
             BtResumeEvents.recent().any {
@@ -429,6 +437,7 @@ class MediaServiceFgsReassertTest {
         )
         assertEquals(1, cancelled)
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         verify(exactly = 0) { player.pause() }
         assertTrue(
             BtResumeEvents.recent().any {
@@ -485,7 +494,151 @@ class MediaServiceFgsReassertTest {
             a2dpOutputActive = false,
         )
         verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
         assertTrue(BtResumeEvents.recent().any { it.contains("autoplay") && !it.contains("rebind") })
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat idle with items prepares then plays`() {
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a", "b"))
+        every { player.isPlaying } returns false
+        every { player.playbackState } returns Player.STATE_IDLE
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+            btAutoplaySource = MediaServiceStartRequest.BT_SOURCE_WARM,
+        )
+        verify(exactly = 1) { player.prepare() }
+        verify(exactly = 1) { player.play() }
+        verifyOrder {
+            player.prepare()
+            player.play()
+        }
+        verify(exactly = 0) { player.seekTo(any<Long>()) }
+        verify(exactly = 0) { player.stop() }
+        verify(exactly = 0) { player.clearMediaItems() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat idle with no items does not prepare`() {
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = emptyList())
+        every { player.isPlaying } returns false
+        every { player.playbackState } returns Player.STATE_IDLE
+        every { player.mediaItemCount } returns 0
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+        )
+        verify { player.play() }
+        verify(exactly = 0) { player.prepare() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat party paused seat plays and cas plays`() {
+        val party = seatParty(active = true)
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns false
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+            btAutoplaySource = MediaServiceStartRequest.BT_SOURCE_WARM,
+        )
+        verify(exactly = 1) { player.play() }
+        verify(exactly = 0) { player.prepare() }
+        verify(exactly = 1) { party.play() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat party idle seat prepares then cas plays`() {
+        val party = seatParty(active = true)
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns false
+        every { player.playbackState } returns Player.STATE_IDLE
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+        )
+        verifyOrder {
+            player.prepare()
+            player.play()
+        }
+        verify(exactly = 1) { party.play() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat party already playing does not cas play`() {
+        val party = seatParty(active = true)
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns true
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+            btAutoplaySource = MediaServiceStartRequest.BT_SOURCE_WARM,
+        )
+        verify(exactly = 1) { player.play() }
+        verify(exactly = 0) { party.play() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat party inactive does not cas play`() {
+        val party = seatParty(active = false)
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns false
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+        )
+        verify(exactly = 1) { player.play() }
+        verify(exactly = 0) { party.play() }
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat party skip playing does not cas play`() {
+        val party = seatParty(active = true)
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns true
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = true,
+            btAutoplaySource = MediaServiceStartRequest.BT_SOURCE_COLD,
+        )
+        verify(exactly = 0) { player.play() }
+        verify(exactly = 0) { party.play() }
+    }
+
+    private fun seatParty(active: Boolean): PartyHostCommander {
+        val party = mockk<PartyHostCommander>(relaxed = true)
+        every { party.isPartyActive() } returns active
+        injectField(service, "partyHostCommander", party)
+        return party
     }
 
     private fun mockOfflineQueuePlayer(currentIndex: Int, ids: List<String>): Player {
@@ -495,6 +648,10 @@ class MediaServiceFgsReassertTest {
         ids.forEachIndexed { i, id ->
             every { player.getMediaItemAt(i) } returns MediaItem.Builder().setMediaId(id).build()
         }
+        // Player.STATE_IDLE is 1. A relaxed mock's playbackState is 0, so it
+        // would not take the idle prepare branch. Stub READY so a live seat
+        // fails if prepare() is called.
+        every { player.playbackState } returns Player.STATE_READY
         return player
     }
 

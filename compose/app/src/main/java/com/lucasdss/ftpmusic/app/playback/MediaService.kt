@@ -3478,7 +3478,17 @@ class MediaService : MediaLibraryService() {
                 BtResumeEvents.record("play_no_player", "sdk=$sdkInt")
                 return
             }
+            if (!player.isPlaying) {
+                player.prepareIfLocalIdle(casting = PlayerHolder.isCasting)
+            }
             player.play()
+            // Car STOP CAS-pauses the party and leaves Exo ready. Path B starts
+            // the speaker; without a matching play the session stays paused and
+            // the next apply pauses the music that just started. Already-playing
+            // rebind does not send another play.
+            if (!wasPlaying) {
+                playPartyForBtAutoplay()
+            }
             cancelResumeNotif(this)
             val resultToken = when {
                 userInitiated -> "tap_play"
@@ -3512,6 +3522,16 @@ class MediaService : MediaLibraryService() {
             )
             BtResumeEvents.record("play_gated", "sdk=$sdkInt")
         }
+    }
+
+    /** Session must follow a Bluetooth resume that starts a paused party seat. */
+    private fun playPartyForBtAutoplay() {
+        if (!::partyHostCommander.isInitialized || !partyHostCommander.isPartyActive()) return
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-party",
+            "control op=play via=bt",
+        )
+        partyHostCommander.play()
     }
 
     private fun armPlaySuppressionWatch(src: String) {
@@ -6102,9 +6122,14 @@ class MediaService : MediaLibraryService() {
         if (partyHostCommander.isPartyActive()) {
             when (control) {
                 PlaybackControl.PLAY_PAUSE -> {
-                    // Prefer session SoT when player disagrees (notif bypass / Cast lag).
+                    // Local: the icon is Exo isPlaying, so a silent session must play.
+                    // Cast: session first — a lagging Cast player must not flip the receiver.
                     val sessionPlaying = partyHostCommander.sessionIsPlaying()
-                    val shouldPause = sessionPlaying ?: player.isPlaying
+                    val shouldPause = shouldPausePartyPlayPause(
+                        casting = PlayerHolder.isCasting,
+                        sessionPlaying = sessionPlaying,
+                        playerIsPlaying = player.isPlaying,
+                    )
                     com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                         "ftpmusic-party",
                         "control op=${if (shouldPause) "pause" else "play"} via=np " +

@@ -52,13 +52,14 @@ class MediaServicePartyControlTest {
 
     @Test
     fun partyActive_routesTransportToCommander() {
+        // Play icon (not playing) starts, even when the session already says playing.
         every { party.sessionIsPlaying() } returns true
         every { player.isPlaying } returns false
 
         service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
 
-        verify(exactly = 1) { party.pause(8_000L) }
-        verify(exactly = 0) { party.play() }
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
         assertPlayerTransportUntouched()
 
         clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
@@ -70,8 +71,8 @@ class MediaServicePartyControlTest {
 
         service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
 
-        verify(exactly = 1) { party.play() }
-        verify(exactly = 0) { party.pause(any()) }
+        verify(exactly = 1) { party.pause(8_000L) }
+        verify(exactly = 0) { party.play() }
         assertPlayerTransportUntouched()
 
         clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
@@ -103,6 +104,126 @@ class MediaServicePartyControlTest {
     }
 
     @Test
+    fun partyPlayPause_localFollowsSpeaker_notSession() {
+        every { party.sessionIsPlaying() } returns true
+        every { player.isPlaying } returns true
+        every { player.playWhenReady } returns true
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.pause(8_000L) }
+        verify(exactly = 0) { party.play() }
+        assertPlayerTransportUntouched()
+
+        clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns false
+        every { player.isPlaying } returns false
+        every { player.playWhenReady } returns false
+        every { player.currentPosition } returns 8_000L
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
+        assertPlayerTransportUntouched()
+    }
+
+    @Test
+    fun partyPlayPause_bufferingOrIdleWithPlayWhenReady_stillPlays() {
+        // Icon is Play until isPlaying. playWhenReady left true by stop() must not pause.
+        every { party.sessionIsPlaying() } returns true
+        every { player.isPlaying } returns false
+        every { player.playWhenReady } returns true
+        every { player.playbackState } returns Player.STATE_BUFFERING
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
+        assertPlayerTransportUntouched()
+
+        clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns true
+        every { player.isPlaying } returns false
+        every { player.playWhenReady } returns true
+        every { player.playbackState } returns Player.STATE_IDLE
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
+        assertPlayerTransportUntouched()
+    }
+
+    @Test
+    fun partyPlayPause_castKeepsSessionFirst() {
+        PlayerHolder.isCasting = true
+        every { party.sessionIsPlaying() } returns true
+        every { player.isPlaying } returns false
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.pause(8_000L) }
+        verify(exactly = 0) { party.play() }
+        assertPlayerTransportUntouched()
+
+        clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns false
+        every { player.isPlaying } returns true
+        every { player.currentPosition } returns 8_000L
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
+        assertPlayerTransportUntouched()
+
+        clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns null
+        every { player.isPlaying } returns true
+        every { player.currentPosition } returns 8_000L
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.pause(8_000L) }
+        verify(exactly = 0) { party.play() }
+        assertPlayerTransportUntouched()
+    }
+
+    @Test
+    fun onPartyExternalPause_noisyCasPauses_userRequestDoesNot() {
+        service.onPartyExternalPause(
+            playWhenReady = false,
+            reason = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+        )
+        verify(exactly = 1) { party.pause(8_000L) }
+
+        clearMocks(party, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        service.onPartyExternalPause(
+            playWhenReady = false,
+            reason = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+        )
+        verify(exactly = 1) { party.pause(8_000L) }
+
+        clearMocks(party, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        service.onPartyExternalPause(
+            playWhenReady = true,
+            reason = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+        )
+        service.onPartyExternalPause(
+            playWhenReady = false,
+            reason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+        )
+        verify(exactly = 0) { party.pause(any()) }
+    }
+
+    @Test
     fun partyPlayPause_nullSessionPlaying_followsPlayer() {
         every { party.sessionIsPlaying() } returns null
         every { player.isPlaying } returns true
@@ -111,6 +232,17 @@ class MediaServicePartyControlTest {
 
         verify(exactly = 1) { party.pause(8_000L) }
         verify(exactly = 0) { party.play() }
+        assertPlayerTransportUntouched()
+
+        clearMocks(party, player, answers = false, recordedCalls = true, verificationMarks = true)
+        every { party.isPartyActive() } returns true
+        every { party.sessionIsPlaying() } returns null
+        every { player.isPlaying } returns false
+
+        service.handlePlaybackControl(PlaybackControl.PLAY_PAUSE)
+
+        verify(exactly = 1) { party.play() }
+        verify(exactly = 0) { party.pause(any()) }
         assertPlayerTransportUntouched()
     }
 

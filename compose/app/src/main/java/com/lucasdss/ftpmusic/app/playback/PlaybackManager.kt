@@ -1475,7 +1475,10 @@ class PlaybackManager @Inject constructor(
         val player = PlayerHolder.player
         if (player != null) {
             if (playing) {
-                if (!player.isPlaying) player.play()
+                if (!player.isPlaying) {
+                    player.prepareIfLocalIdle(casting = PlayerHolder.isCasting)
+                    player.play()
+                }
             } else {
                 player.pause()
             }

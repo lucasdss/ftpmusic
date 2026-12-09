@@ -27,6 +27,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -577,6 +578,118 @@ class PartyPlaybackApplyTest {
         every { mockPlayer.isPlaying } returns true
         m.applyPartyTransport(index = 1, playing = false, positionMs = 0L)
         verify { mockPlayer.pause() }
+    }
+
+    @Test
+    fun applyPartyTransport_idleWithItems_preparesThenPlays_withoutMovingSeat() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_IDLE, playing = false, positionMs = 88_778L)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 88_778L)
+        verify(exactly = 1) { mockPlayer.prepare() }
+        verify(exactly = 1) { mockPlayer.play() }
+        verifyOrder {
+            mockPlayer.prepare()
+            mockPlayer.play()
+        }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify(exactly = 0) { mockPlayer.stop() }
+        verify(exactly = 0) { mockPlayer.clearMediaItems() }
+    }
+
+    @Test
+    fun applyPartyTransport_readyPaused_playsWithoutPrepare() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_READY, playing = false)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 10_000L)
+        verify(exactly = 1) { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+        verify(exactly = 0) { mockPlayer.pause() }
+        verify(exactly = 0) { mockPlayer.stop() }
+        verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+        verify(exactly = 0) { mockPlayer.clearMediaItems() }
+    }
+
+    @Test
+    fun applyPartyTransport_alreadyPlaying_doesNotPrepareOrPlay() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_READY, playing = true)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 10_000L)
+        verify(exactly = 0) { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+        verify(exactly = 0) { mockPlayer.pause() }
+    }
+
+    @Test
+    fun applyPartyTransport_buffering_playsWithoutPrepare() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_BUFFERING, playing = false)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 10_000L)
+        verify(exactly = 1) { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+        verify(exactly = 0) { mockPlayer.pause() }
+        verify(exactly = 0) { mockPlayer.stop() }
+        verify(exactly = 0) { mockPlayer.clearMediaItems() }
+    }
+
+    @Test
+    fun applyPartyTransport_pause_doesNotPrepare() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_READY, playing = false)
+        m.applyPartyTransport(index = 0, playing = false, positionMs = 10_000L)
+        verify(exactly = 1) { mockPlayer.pause() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+        verify(exactly = 0) { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.stop() }
+        verify(exactly = 0) { mockPlayer.clearMediaItems() }
+    }
+
+    @Test
+    fun applyPartyTransport_castIdle_playsWithoutPrepare() {
+        val m = albumMgr()
+        PlayerHolder.isCasting = true
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_IDLE, playing = false)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 10_000L)
+        verify { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+    }
+
+    @Test
+    fun applyPartyTransport_idleWithNoItems_doesNotPrepare() {
+        val m = albumMgr()
+        clearMocks(mockPlayer, answers = false, recordedCalls = true, verificationMarks = true)
+        seatPlayer(state = Player.STATE_IDLE, playing = false, count = 0)
+        m.applyPartyTransport(index = 0, playing = true, positionMs = 10_000L)
+        verify { mockPlayer.play() }
+        verify(exactly = 0) { mockPlayer.prepare() }
+    }
+
+    private fun albumMgr(): PlaybackManager {
+        val m = mgr()
+        m.playAlbum(
+            listOf(track("a"), track("b")),
+            listOf(url("a"), url("b")),
+            skipPersistence = true,
+        )
+        return m
+    }
+
+    private fun seatPlayer(
+        state: Int,
+        playing: Boolean,
+        count: Int = 2,
+        positionMs: Long = 10_000L,
+    ) {
+        every { mockPlayer.playbackState } returns state
+        every { mockPlayer.isPlaying } returns playing
+        every { mockPlayer.mediaItemCount } returns count
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.currentPosition } returns positionMs
     }
 
     @Test
