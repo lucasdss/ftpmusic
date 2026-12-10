@@ -106,8 +106,8 @@ folder inside the standard library, not its own library.
 - Missing `public/` → `500`. The session does not create `public/`.
 
 **Username path segment.** The authenticated Subsonic username must match
-`[A-Za-z0-9._-]+`. Otherwise `400` `invalidFilename`. Do not slug or rewrite
-the username.
+`[A-Za-z0-9._-]+`, and `.` and `..` are rejected. Otherwise `400`
+`invalidUsername`. Do not slug or rewrite the username.
 
 **Same filesystem.** `public/`, `private/`, and `.spool` support `link(2)`
 between them. No copy fallback. `EXDEV` → `409`
@@ -221,9 +221,10 @@ Register the routes on the gateway mux **before** `/rest/` pass-through
 `{"error":"uploadDisabled"}` before the body is read.
 
 **Filename rules** (`400` `{"error":"invalidFilename"}`): empty, `.`, `..`,
-any `/` or `\`, or NUL. Basename only. The same rule applies to the share
-JSON field and the unshare path segment. The username path segment uses the
-charset above and the same error code.
+any `/` or `\`, or NUL, or a leading dot. Basename only. The same rule
+applies to the share JSON field and the unshare path segment. A username
+that fails its own charset is `400` `invalidUsername`, not
+`invalidFilename`.
 
 ### `POST /rest/ext/library/upload`
 
@@ -232,7 +233,7 @@ charset above and the same error code.
 
 1. Empty root → `501` (body not read).
 2. Auth → `401`.
-3. Username segment → `400` `invalidFilename`.
+3. Username segment → `400` `invalidUsername`.
 4. `private/{username}/` missing → `503` `privateLibraryNotProvisioned`
    (body not read; directory not created).
 5. Read the one file part, capped at `UPLOAD_MAX_BYTES` → `413`
@@ -254,7 +255,7 @@ JSON body `{"filename":"song.mp3"}`. Hard-link that private basename into
 `public/shared/{username}/`.
 
 1. Empty root → `501` before the body is read.
-2. Auth → `401`. Username → `400`.
+2. Auth → `401`. Username → `400` `invalidUsername`.
 3. Bad `filename` → `400` `invalidFilename`.
 4. `private/{username}/` missing → `503`.
 5. Private file missing → `404` `{"error":"notFound"}`.
@@ -279,7 +280,7 @@ Unlink only `public/shared/{username}/{filename}`. Private bytes stay.
 There is no delete-private endpoint.
 
 1. Empty root → `501`.
-2. Auth → `401`. Username or filename illegal → `400` `invalidFilename`.
+2. Auth → `401`. Username illegal → `400` `invalidUsername`. Filename illegal → `400` `invalidFilename`.
 3. `public/` missing → `500`.
 4. That public name is absent → `404` `notFound`.
 5. `204` with no body.
@@ -290,7 +291,7 @@ List basenames directly inside `public/shared/{username}/`. No recursion.
 No SQLite. Skip `.` and `..`.
 
 1. Empty root → `501`.
-2. Auth → `401`. Username illegal → `400`.
+2. Auth → `401`. Username illegal → `400` `invalidUsername`.
 3. `public/` missing → `500`.
 4. Share folder absent → `200` `[]`.
 5. Otherwise `200` with a JSON array:
@@ -318,8 +319,9 @@ There is no `403` admin gate on these routes.
 
 | HTTP | `error` | When |
 |------|---------|------|
-| 400 | `invalidFilename` | Username segment or basename rejected |
-| 400 | `unsupportedMediaType` | `validate` sniff is not audio |
+| 400 | `invalidFilename` | Basename rejected |
+| 400 | `invalidUsername` | Username segment rejected, including `.` and `..` |
+| 400 | `unsupportedMediaType` | `validate` sniff is not audio. No `step` field |
 | 401 | `unauthorized` | Subsonic auth failed; `memberToken` alone |
 | 404 | `notFound` | Share of a missing private file, or unshare of a missing public name |
 | 409 | `crossDeviceLink` | `link(2)` returned `EXDEV`. No copy |

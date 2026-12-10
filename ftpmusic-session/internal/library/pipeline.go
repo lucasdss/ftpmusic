@@ -117,7 +117,7 @@ func sniff(path string) (string, error) {
 	buf := make([]byte, 512)
 	n, err := f.Read(buf)
 	if n == 0 {
-		return "", errors.New("empty file")
+		return "", errEmptyFile
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
@@ -139,9 +139,14 @@ func sniff(path string) (string, error) {
 	case n >= 2 && b[0] == 0xFF && b[1]&0xE0 == 0xE0:
 		return "audio/mpeg", nil
 	default:
-		return "", errors.New("not audio")
+		return "", errNotAudio
 	}
 }
+
+var (
+	errEmptyFile = errors.New("empty file")
+	errNotAudio  = errors.New("not audio")
+)
 
 type scriptOutcome struct {
 	artifact string

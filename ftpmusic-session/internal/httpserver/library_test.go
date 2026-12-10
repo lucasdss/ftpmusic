@@ -131,6 +131,25 @@ func TestLibraryUploadRejectsUnsafeFilename(t *testing.T) {
 	}
 }
 
+func TestLibraryUploadRejectsNonAudio(t *testing.T) {
+	root := prepareLibraryRoot(t, "alice", true)
+	h := newLibraryHandler(t, libraryCfg(root, 1<<20), libraryUpstream(t))
+	rec := libraryUpload(t, h, "note.txt", []byte("hello"))
+	libraryWant(t, rec, http.StatusBadRequest)
+	var got libraryErrBody
+	libraryDecode(t, rec, &got)
+	if got.Error != "unsupportedMediaType" || got.Step != "" {
+		t.Fatalf("error %q step %q body %s", got.Error, got.Step, rec.Body.Bytes())
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "private", "alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("private/alice not empty: %v", entries)
+	}
+}
+
 func TestLibraryUploadShareAndUnshare(t *testing.T) {
 	root := prepareLibraryRoot(t, "alice", true)
 	h := newLibraryHandler(t, libraryCfg(root, 1<<20), libraryUpstream(t))

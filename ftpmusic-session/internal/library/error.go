@@ -6,6 +6,7 @@ const (
 	codeUploadDisabled  = "uploadDisabled"
 	codeInvalidFilename = "invalidFilename"
 	codeInvalidUsername = "invalidUsername"
+	codeUnsupported     = "unsupportedMediaType"
 	codeFileTooLarge    = "fileTooLarge"
 	codePipelineFailed  = "pipelineFailed"
 	codePrivateMissing  = "privateLibraryNotProvisioned"
@@ -50,4 +51,8 @@ func coded(code string, status int, err error) *Error {
 
 func stepFailed(step string, err error) *Error {
 	return &Error{Code: codePipelineFailed, Step: step, Status: 422, Err: err}
+}
+
+func mediaRejected(err error) *Error {
+	return &Error{Code: codeUnsupported, Status: 400, Err: err}
 }

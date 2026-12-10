@@ -205,7 +205,10 @@ func runPipeline(ctx context.Context, opt Options, steps []Step, username, clien
 		case "validate":
 			got, err := sniff(cur)
 			if err != nil {
-				return "", stepFailed("validate", err)
+				if errors.Is(err, errNotAudio) || errors.Is(err, errEmptyFile) {
+					return "", mediaRejected(err)
+				}
+				return "", coded(codeMisconfigured, 500, err)
 			}
 			mime = got
 		case "script":

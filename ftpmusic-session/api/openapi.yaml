@@ -539,7 +539,7 @@ paths:
                     type: string
                     example: queued for indexing
         "400":
-          description: '{"error":"invalidFilename"} or {"error":"unsupportedMediaType"}'
+          description: '{"error":"invalidFilename"}, {"error":"invalidUsername"}, or {"error":"unsupportedMediaType"}'
         "401":
           description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
         "409":
@@ -587,7 +587,7 @@ paths:
                 items: { type: string }
               example: ["song.mp3"]
         "400":
-          description: '{"error":"invalidFilename"}'
+          description: '{"error":"invalidFilename"} or {"error":"invalidUsername"}'
         "401":
           description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
         "500":
@@ -632,7 +632,7 @@ paths:
                     example: song.mp3
                   shared: { type: boolean, example: true }
         "400":
-          description: '{"error":"invalidFilename"}'
+          description: '{"error":"invalidFilename"} or {"error":"invalidUsername"}'
         "401":
           description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
         "404":
@@ -670,7 +670,7 @@ paths:
         "204":
           description: Unlinked. Private bytes stay.
         "400":
-          description: '{"error":"invalidFilename"}'
+          description: '{"error":"invalidFilename"} or {"error":"invalidUsername"}'
         "401":
           description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
         "404":

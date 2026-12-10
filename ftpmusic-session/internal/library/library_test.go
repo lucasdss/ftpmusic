@@ -69,7 +69,7 @@ func TestUploadRejectsTextAndMissingLibrary(t *testing.T) {
 
 	mkPrivate(t, root, "alice")
 	_, err = Upload(context.Background(), opt(root, nil, 1<<20), "alice", "note.txt", strings.NewReader("hello"))
-	if !errors.As(err, &le) || le.Code != codePipelineFailed || le.Step != "validate" {
+	if !errors.As(err, &le) || le.Code != codeUnsupported || le.Status != 400 || le.Step != "" {
 		t.Fatalf("%v", err)
 	}
 	assertEmptyDir(t, filepath.Join(root, "private", "alice"))
