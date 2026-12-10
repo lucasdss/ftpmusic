@@ -80,6 +80,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
 	s.mux.HandleFunc("GET /party/", s.handleSPAIndex)
 
+	s.mux.HandleFunc("POST /rest/ext/library/upload", s.handleLibraryUpload)
+	s.mux.HandleFunc("GET /rest/ext/library/shares", s.handleLibraryListShares)
+	s.mux.HandleFunc("POST /rest/ext/library/shares", s.handleLibraryShare)
+	s.mux.HandleFunc("DELETE /rest/ext/library/shares/{filename}", s.handleLibraryUnshare)
+
 	// Transparent Subsonic pass-through for everything else under /rest/
 	s.mux.HandleFunc("/rest/", s.handlePassThrough)
 }

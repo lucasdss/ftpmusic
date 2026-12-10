@@ -27,10 +27,18 @@ services:
       STATIC_DIR: /app/web/party/dist
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:4533}
       LISTEN_ADDR: ":8080"
+      # Private upload (ADR-0190). Leave commented; empty MUSIC_UPLOAD_ROOT keeps the feature off.
+      # MUSIC_UPLOAD_ROOT: /music
+      # UPLOAD_MAX_BYTES: "104857600"
+      # UPLOAD_PIPELINE: validate,publish
+      # UPLOAD_SCRIPTS_DIR: /opt/ftpmusic/pipeline
+      # UPLOAD_SCRIPT_TIMEOUT: 2m
+      # UPLOAD_PIPELINE: "validate,script:to-opus,publish"
     ports:
       - "4533:8080"
     volumes:
       - session-data:/data
+      # - ${MUSIC_DIR:-./music}:/music   # rw, same filesystem as Navidrome's music mount (ADR-0190). Leave commented.
     depends_on:
       - navidrome
     labels:

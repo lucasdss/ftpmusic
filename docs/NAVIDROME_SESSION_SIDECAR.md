@@ -57,7 +57,7 @@ flowchart LR
 | `/rest/ping`, `getLicense`, `search3`, `getAlbum`, `stream`, `download`, `getCoverArt`, `getPlaylist*`, `scrobble`, `savePlayQueue`, … | Gateway → ND | Streaming-safe reverse proxy; preserve query/body auth |
 | `/rest/ext/party/*` | Gateway | Session CRUD, queue, transport intent, library proxy, permissions (JSON) |
 | `/rest/ext/party/sessions/{id}/events` | Gateway | **SSE** push of `welcome` / `delta` / `heartbeat` / `ended` (v1) |
-| `/rest/ext/library/upload` | Gateway | Optional multipart write into shared music volume ([ADR-0186](adr/0186-library-upload-session-multilib.md); §10.1) |
+| `/rest/ext/library/upload`, `/rest/ext/library/shares` | Gateway | Private upload and hard-link share ([ADR-0190](adr/0190-private-upload-hardlink-share.md); §10.1). Subsonic auth. Off unless `MUSIC_UPLOAD_ROOT` is set. |
 | `/ws/party` | Gateway | Optional Phase-2 push-only WS (same payloads as SSE) |
 | `/party/{joinCode}` (+ `/party/assets/*`) | Gateway | Mobile-first Web Jam SPA (static) |
 | `/app`, ND web UI | Prefer **direct to ND** (or separate vhost) | Avoid coupling ND admin UI to gateway |
@@ -784,13 +784,17 @@ services:
       PARTY_MAX_DURATION: 6h
       MAX_GUESTS: 24
       PARTY_MAX_GUESTS: 8
-      # Optional library upload (ADR-0186) — omit MUSIC_UPLOAD_ROOT to keep off
+      # Optional private upload (ADR-0190) — leave commented to keep the feature off
       # MUSIC_UPLOAD_ROOT: /music
       # UPLOAD_MAX_BYTES: "104857600"
+      # UPLOAD_PIPELINE: validate,publish
+      # UPLOAD_SCRIPTS_DIR: /opt/ftpmusic/pipeline
+      # UPLOAD_SCRIPT_TIMEOUT: 2m
+      # UPLOAD_PIPELINE: validate,script:to-opus,publish
     ports: [ "4533:8080" ]           # clients see classic ND port or 443 via TLS terminator
     volumes:
       - session-data:/data
-      # - music:/music   # rw when enabling POST /rest/ext/library/upload
+      # - music:/music   # rw, same filesystem, when enabling library upload
 ```
 
 TLS: terminate at Caddy/nginx in front of gateway; gateway may speak HTTP to
@@ -804,7 +808,7 @@ ftpmusic-session/
   internal/proxy/
   internal/auth/
   internal/party/
-  internal/upload/      # ADR-0186 multipart library write (optional)
+  internal/library/     # ADR-0190 private upload + hard-link share (optional)
   internal/kv/
   internal/sse/
   internal/ws/          # Phase-2 optional
@@ -812,19 +816,23 @@ ftpmusic-session/
   api/openapi.yaml
 ```
 
-### 10.1 Library upload (ADR-0186)
+### 10.1 Library upload (ADR-0190)
 
-Design contract: [ADR-0186](adr/0186-library-upload-session-multilib.md),
-[library-upload-spec.md](../specs/library-upload-spec.md),
-operator steps in [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-library-upload-volumes-and-private-libraries-adr-0186).
+Design contract: [ADR-0190](adr/0190-private-upload-hardlink-share.md)
+supersedes ADR-0186’s public-scope upload only. Multi-library, watcher-only
+indexing, and no ND admin credentials still stand.
+[library-upload-spec.md](../specs/library-upload-spec.md).
+Operator steps: [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-private-upload-and-hard-link-share-adr-0190).
 
 | Item | Rule |
 |------|------|
-| Public route | `POST /rest/ext/library/upload` on gateway (not ND pass-through) |
-| Auth | Subsonic user creds; `scope=public` requires `adminRole`; `scope=private` → `private/{username}/` |
-| FS | `{MUSIC_UPLOAD_ROOT}/public` and `…/private/{username}`; ops-provision ND multi-libraries + ACLs |
-| Indexing | ND filesystem watcher only — no session `startScan` / ND admin secrets |
-| Off by default | Empty `MUSIC_UPLOAD_ROOT` → `501` |
+| Routes | Gateway, not ND pass-through. `POST /rest/ext/library/upload` (one file part, no `scope`) → `202` `{"filename","message":"queued for indexing"}`. `POST /rest/ext/library/shares` JSON `{"filename":"song.mp3"}` → `202` `{"filename","shared":true}` (same inode already linked returns the existing public name). `DELETE /rest/ext/library/shares/{filename}` unlinks only that public name → `204`. `GET /rest/ext/library/shares` returns a JSON array of basenames. No SQLite. |
+| Auth | Subsonic `u` with `t`+`s` or `p`. Party `memberToken` alone is `401`. Username segment `[A-Za-z0-9._-]+` else `400`. No admin public upload. |
+| FS | `public/` standard library; `public/shared/{username}/` hard links (mkdir allowed when `public/` exists); `private/{username}/` ops-provisioned ND library (session does not mkdir it; missing → `503` `privateLibraryNotProvisioned`); `.spool/` temp, not a library. Same filesystem for `link(2)`. `EXDEV` → `409` `crossDeviceLink`. No copy fallback. |
+| Pipeline | `UPLOAD_PIPELINE` default `validate,publish`. `validate` sniffs magic bytes before any script. `publish` is last and links into `private/{username}/`. `script:<basename>` execs `UPLOAD_SCRIPTS_DIR/basename` with no shell. Boot fails on an invalid pipeline. Script failure → `422` `{"error":"pipelineFailed","step":"<name>"}`, temp dir removed, private library unchanged. Opus (`script:to-opus`) is operator-mounted, not shipped. |
+| Indexing | ND filesystem watcher only. Two catalog rows, one inode, when a file is shared. No session `startScan`, no ND admin secrets, no auto-provision. |
+| Android | Unchanged. `getArtists` / `getAlbumList2` send no `musicFolderId`, so private tracks mix into Artists and Albums. `getArtist` ignores `musicFolderId` (navidrome issue 5539). |
+| Off by default | Empty `MUSIC_UPLOAD_ROOT` → `501` `{"error":"uploadDisabled"}` before the body is read |
 
 ---
 

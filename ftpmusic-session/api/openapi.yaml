@@ -505,6 +505,188 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResolveResponse"
 
+  /rest/ext/library/upload:
+    post:
+      summary: Upload one audio file into the caller's private library
+      description: |
+        Multipart, exactly one file part. No scope field. Empty
+        MUSIC_UPLOAD_ROOT returns 501 uploadDisabled before the body is read.
+        ADR-0190. Party memberToken alone is 401.
+      security: [{ subsonicAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Single file part. No scope field.
+      responses:
+        "202":
+          description: Queued for indexing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [filename, message]
+                properties:
+                  filename: { type: string, example: song.mp3 }
+                  message:
+                    type: string
+                    example: queued for indexing
+        "400":
+          description: '{"error":"invalidFilename"} or {"error":"unsupportedMediaType"}'
+        "401":
+          description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
+        "409":
+          description: '{"error":"crossDeviceLink"}. link(2) EXDEV; no copy fallback.'
+        "413":
+          description: '{"error":"fileTooLarge"}'
+        "422":
+          description: Script step failed. Temp dir removed; private library unchanged.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, step]
+                properties:
+                  error: { type: string, example: pipelineFailed }
+                  step: { type: string, example: "script:to-opus" }
+        "500":
+          description: public/ missing or other I/O
+        "501":
+          description: Feature off, before the body is read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, example: uploadDisabled }
+        "503":
+          description: '{"error":"privateLibraryNotProvisioned"}'
+
+  /rest/ext/library/shares:
+    get:
+      summary: List published share basenames
+      description: |
+        JSON array of basenames under public/shared/{username}. No SQLite.
+        Empty array when the share folder does not exist yet. ADR-0190.
+      security: [{ subsonicAuth: [] }]
+      responses:
+        "200":
+          description: Basenames
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+              example: ["song.mp3"]
+        "400":
+          description: '{"error":"invalidFilename"}'
+        "401":
+          description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
+        "500":
+          description: public/ missing or other I/O
+        "501":
+          description: Feature off
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, example: uploadDisabled }
+    post:
+      summary: Hard-link a private file into the public share folder
+      description: |
+        Links private/{username}/{filename} into public/shared/{username}/.
+        The same inode already linked returns the existing public name.
+        ADR-0190.
+      security: [{ subsonicAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename]
+              properties:
+                filename: { type: string, example: song.mp3 }
+      responses:
+        "202":
+          description: Shared. filename is the public basename.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [filename, shared]
+                properties:
+                  filename:
+                    type: string
+                    description: Public basename. Same inode already linked returns the existing public name.
+                    example: song.mp3
+                  shared: { type: boolean, example: true }
+        "400":
+          description: '{"error":"invalidFilename"}'
+        "401":
+          description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
+        "404":
+          description: '{"error":"notFound"}. Private file is missing.'
+        "409":
+          description: '{"error":"crossDeviceLink"}'
+        "500":
+          description: public/ missing, destination name is a different inode, or other I/O
+        "501":
+          description: Feature off, before the body is read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, example: uploadDisabled }
+        "503":
+          description: '{"error":"privateLibraryNotProvisioned"}'
+
+  /rest/ext/library/shares/{filename}:
+    delete:
+      summary: Unlink one published name
+      description: |
+        Unlinks only public/shared/{username}/{filename}. Private bytes stay.
+        ADR-0190.
+      security: [{ subsonicAuth: [] }]
+      parameters:
+        - in: path
+          name: filename
+          required: true
+          schema: { type: string }
+          description: Basename under public/shared/{username}
+      responses:
+        "204":
+          description: Unlinked. Private bytes stay.
+        "400":
+          description: '{"error":"invalidFilename"}'
+        "401":
+          description: '{"error":"unauthorized"}. Party memberToken alone is not accepted.'
+        "404":
+          description: '{"error":"notFound"}. Published name is missing.'
+        "500":
+          description: public/ missing or other I/O
+        "501":
+          description: Feature off
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, example: uploadDisabled }
+
 components:
   securitySchemes:
     subsonicAuth:

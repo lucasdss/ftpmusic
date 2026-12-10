@@ -1,7 +1,8 @@
 # ADR-0186: Session library upload + Navidrome multi-library
 
 Date: 2026-12-05  
-Status: Accepted (design; implementation pending)  
+Status: Accepted; public-scope upload superseded by ADR-0190 (design; implementation in progress).  
+Public-scope upload in this ADR is superseded by [ADR-0190](0190-private-upload-hardlink-share.md); multi-library, watcher-only indexing, and no ND admin credentials still stand.  
 Related: [ADR-0180](0180-local-device-audio-and-read-media.md),
 [ADR-0151](0151-server-radio-crud-admin.md),
 [specs/library-upload-spec.md](../../specs/library-upload-spec.md),

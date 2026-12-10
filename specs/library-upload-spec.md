@@ -1,72 +1,82 @@
 # Spec: Library upload (device → session → Navidrome)
 
-See [ADR-0186](../docs/adr/0186-library-upload-session-multilib.md),
-[ADR-0180](../docs/adr/0180-local-device-audio-and-read-media.md),
-[local-device-audio-spec.md](local-device-audio-spec.md).
+See [ADR-0190](../docs/adr/0190-private-upload-hardlink-share.md),
+[ADR-0186](../docs/adr/0186-library-upload-session-multilib.md),
+[ADR-0180](../docs/adr/0180-local-device-audio-and-read-media.md).
 
-**Status:** Design accepted; implementation pending (after ADR-0180 play/browse).
+**Status:** ADR-0190 accepted (2026-12-09). Public-scope upload from ADR-0186
+is superseded. Android UI is a follow-up, not this slice.
 
 ## Problem
 
-Users can (will) browse audio on the phone via ADR-0180, but cannot push a
-chosen file into the Navidrome library from FTP Music. Navidrome has no upload
-API. Shared vs personal collections need real privacy (multi-library ACLs), not
-a folder name under one library.
+Authenticated users need a path from FTP Music into the server library.
+Navidrome has no upload API. The file must land in that user’s private
+Navidrome library. Publishing it to the standard library is a separate hard
+link, not an admin upload scope.
 
 ## Goals
 
-1. Authenticated host users upload **one** audio file at a time through
-   `ftpmusic-session` into a shared volume Navidrome watches.
-2. **Public** scope: admins only → `{MUSIC_UPLOAD_ROOT}/public/`.
-3. **Private** scope: each user → `{MUSIC_UPLOAD_ROOT}/private/{username}/`
-   backed by a Navidrome library ACL for that user.
-4. Android entry: Library → **On this device** → Upload to server (ADR-0180).
-5. Clear errors when private library was never provisioned; feature off when
-   `MUSIC_UPLOAD_ROOT` is unset.
+1. One authenticated Subsonic user uploads one audio file into
+   `{MUSIC_UPLOAD_ROOT}/private/{username}/`.
+2. That user can hard-link a private basename into
+   `{MUSIC_UPLOAD_ROOT}/public/shared/{username}/`, list those names, and
+   unlink one public name without deleting the private bytes.
+3. A process-wide pipeline sniffs magic bytes before any operator script and
+   publishes with `link(2)`.
+4. Empty `MUSIC_UPLOAD_ROOT` leaves the feature off (`501` before the body
+   is read). A missing private directory is a clear `503`.
 
-## Non-goals (v1)
+## Non-goals
 
-- Capabilities / preflight GET endpoint.
-- Folder pattern / artist-album path engine.
-- Auto-provision of ND libraries via Native API.
-- Session-held ND admin credentials or `startScan` after write.
-- Scan-status polling UI.
-- Open-with → upload (Open-with remains play-only).
-- Multi-file batch upload.
-- Party guest upload.
-- Merging `local:` rows into Room as Subsonic entities before ND indexes them.
+- Admin upload into `public/`, a `scope` field, and an approval queue.
+- `startScan`, Navidrome admin credentials, and auto-provision of libraries
+  or `private/{username}/`.
+- Per-user quota and a delete-private endpoint.
+- Copy fallback when `link(2)` returns `EXDEV`.
+- SQLite (or any other) index of shares.
+- A bundled Opus converter or a catalog scanner. `script:to-opus` is
+  operator-mounted. The script does the search.
+- Party guest upload. Party `memberToken` is not upload auth.
 - Honoring Subsonic `uploadRole`.
+- Android changes, including a library switcher (see below).
 
 ## Sequencing
 
-1. Implement ADR-0180 (permissions, `local:`, DEVICE tab, playLocal).
-2. Implement session upload + Android sheet on device rows.
-3. Do not expose upload UI if the server returns `501` (feature disabled).
+1. ADR-0186’s multi-library, watcher-only indexing, and refusal to hold
+   Navidrome admin credentials remain.
+2. This contract is the session implementation: private upload, pipeline,
+   hard-link share.
+3. Android UI, including any library switcher, is a later change. This slice
+   does not change the app.
 
 ---
 
 ## Architecture
 
 ```text
-On this device (MediaStore / local:)
-        │
-        ▼
 FTP Music  ──POST multipart──►  ftpmusic-session
                                       │
                                       ▼
-                         {MUSIC_UPLOAD_ROOT}/public/
-                         {MUSIC_UPLOAD_ROOT}/private/{user}/
+                               {root}/.spool/     (temp, not a library)
+                                      │  validate, optional scripts, publish
+                                      ▼
+                               {root}/private/{username}/
+                                      │  POST .../shares  (link)
+                                      ▼
+                               {root}/public/shared/{username}/
                                       │
                                       ▼
-                         Navidrome FS watcher → index
+                         Navidrome FS watcher indexes both names
 ```
 
 | Layer | Role |
 |-------|------|
-| Android | Pick `local:` URI, scope sheet, Subsonic auth on POST |
-| Session | AuthZ, sanitize, size/MIME, atomic write |
-| Volume | Shared music tree |
-| Navidrome | Multi-library ACL + watcher (no upload API) |
+| Session | Subsonic AuthZ, pipeline, `link(2)` into the private library, share/unshare |
+| Volume | One filesystem for `public/`, `private/`, and `.spool` |
+| Navidrome | Multi-library ACL + watcher. No upload API. No session `startScan` |
+| Android | Unchanged in this slice |
+
+Package: `ftpmusic-session/internal/library`.
 
 ---
 
@@ -74,20 +84,38 @@ FTP Music  ──POST multipart──►  ftpmusic-session
 
 ```text
 {MUSIC_UPLOAD_ROOT}/
-  public/                 # ND default / shared library path
-  private/
-    {username}/           # one ND library per user; ACL = that user (+ admins)
+  public/                         # standard / default ND library
+    shared/{username}/            # hard links this user published
+  private/{username}/             # one ND library; ACL = that user (+ admins)
+  .spool/                         # temp; not a library
 ```
 
-**Username path segment:** use the Subsonic authenticated username after
-sanitizing to a safe directory name: allow `[A-Za-z0-9._-]+` only; reject empty
-or other characters with `400`. Do not create parent dirs for private on the
-fly — operator must have created `private/{username}/` already.
+**Privacy.** A bare directory is not private. Privacy is the Navidrome
+library ACL. Admins see all libraries. `public/shared/{username}/` is a
+folder inside the standard library, not its own library.
 
-**Volumes (Compose intent):**
+**Who creates directories.**
 
-- Session: mount music volume **rw**; `MUSIC_UPLOAD_ROOT=/music` (or equivalent).
-- Navidrome: same tree **`:ro`** is fine; watcher observes sibling writes.
+- The session does not create a Navidrome library.
+- The session does not mkdir `private/{username}/`. Missing → `503`
+  `{"error":"privateLibraryNotProvisioned"}`.
+- The session may mkdir `public/shared/{username}/` when `public/` already
+  exists (first share).
+- The session may mkdir `.spool/` as temp workspace. It removes the per-upload
+  temp dir after success and after failure.
+- Missing `public/` → `500`. The session does not create `public/`.
+
+**Username path segment.** The authenticated Subsonic username must match
+`[A-Za-z0-9._-]+`. Otherwise `400` `invalidFilename`. Do not slug or rewrite
+the username.
+
+**Same filesystem.** `public/`, `private/`, and `.spool` support `link(2)`
+between them. No copy fallback. `EXDEV` → `409`
+`{"error":"crossDeviceLink"}`.
+
+**Two names, one inode.** Navidrome indexes the private library path and the
+shared path. Listeners of both libraries see two catalog rows. Disk blocks
+are not duplicated.
 
 ---
 
@@ -95,213 +123,263 @@ fly — operator must have created `private/{username}/` already.
 
 | Env | Default | Meaning |
 |-----|---------|---------|
-| `MUSIC_UPLOAD_ROOT` | empty | Empty → upload disabled (`501`) |
-| `UPLOAD_MAX_BYTES` | `104857600` (100 MiB) | Hard cap on body / file |
+| `MUSIC_UPLOAD_ROOT` | empty | Empty → every library route returns `501` `uploadDisabled` before the body is read. Process still boots. |
+| `UPLOAD_MAX_BYTES` | `104857600` | Max upload size (100 MiB) |
+| `UPLOAD_PIPELINE` | `validate,publish` | Process-wide step list. Not per user. |
+| `UPLOAD_SCRIPTS_DIR` | empty | Required when any step is `script:<basename>` |
+| `UPLOAD_SCRIPT_TIMEOUT` | `2m` | Per script step. `10m` and `30s` are valid overrides. |
+
+Unset `UPLOAD_PIPELINE` means `validate,publish`. A set but empty value is
+invalid.
+
+**Startup refuses to boot** when any of these hold:
+
+- The pipeline is empty, or a step is not `validate`, `publish`, or
+  `script:<basename>` with basename `[A-Za-z0-9._-]+`.
+- `publish` is missing or is not the last step.
+- `validate` is missing, or any `script:` step appears before `validate`.
+- A `script:` step is present and `UPLOAD_SCRIPTS_DIR` is unset, or
+  `UPLOAD_SCRIPTS_DIR/basename` is missing or not executable.
+- `UPLOAD_SCRIPT_TIMEOUT` is set and does not parse as a duration.
+
+The timeout applies to each script step on its own. It is not a hidden
+shorter cap. `validate` and `publish` are not under that timer.
+
+A stock process with upload env unset uses the default pipeline (no scripts)
+and boots. Library routes then return `501` until `MUSIC_UPLOAD_ROOT` is set.
+
+---
+
+## Pipeline
+
+`UPLOAD_PIPELINE` is one process-wide list.
+
+1. **`validate` (builtin).** Magic-byte sniff of the artifact. Reject
+   non-audio with `400` `{"error":"unsupportedMediaType"}`. Do not trust
+   `Content-Type`. This step runs before every script.
+2. **`script:<basename>`.** `exec` `UPLOAD_SCRIPTS_DIR/basename` directly.
+   No shell. Basename `[A-Za-z0-9._-]+` only.
+3. **`publish` (builtin, last).** `link(2)` the current artifact into
+   `private/{username}/` under its basename. Do not overwrite a different
+   inode already at that name (`500`, existing bytes kept). On success the
+   temp dir is removed; the private name holds the inode.
+
+`script:to-opus` is an operator-mounted example. This phase does not ship
+that script or a scanner.
+
+### Script contract
+
+- `argv[1]` is the artifact path inside the temp dir.
+- The child environment is only:
+  - `PATH`
+  - `FTPMUSIC_UPLOAD_USER` — Subsonic username
+  - `FTPMUSIC_UPLOAD_FILENAME` — sanitized client basename
+  - `FTPMUSIC_UPLOAD_MIME` — sniffed type, not the client `Content-Type`
+  - `FTPMUSIC_UPLOAD_DIR` — this upload’s temp dir
+  - `FTPMUSIC_PUBLIC_ROOT` — `{MUSIC_UPLOAD_ROOT}/public`
+- No Subsonic password, token, salt, or other parent environment.
+
+The script may:
+
+- replace the artifact in place, or
+- print one line `artifact:<basename>` naming a regular file that stays in
+  the temp dir, or
+- print one line `source:<relative path under the public root>`.
+
+`source` must not contain `..`, must not be absolute, and must be a regular
+file. Do not follow symlinks. The session hard-links that public file into
+the private library and discards the temp bytes. The script performs any
+search. Any other stdout, a non-zero exit, or a `source` / `artifact` line
+that fails those rules fails the step.
+
+**Failure.** A failed script step returns
+
+```json
+{"error":"pipelineFailed","step":"script:to-opus"}
+```
+
+`step` is the pipeline token. The temp dir is removed. Nothing new is left
+in the private library.
+
+`publish` does not use `pipelineFailed` for link errors: missing private dir
+is `503` (checked before the pipeline), `EXDEV` is `409`, other I/O is
+`500`. Those paths also remove the temp dir and leave the private library
+unchanged.
 
 ---
 
 ## API contract
 
+Register the routes on the gateway mux **before** `/rest/` pass-through
+(same pattern as `/rest/ext/party/*`).
+
+**Auth (all four methods):** Subsonic query `u` plus `t`+`s` or `p` (and
+`v`, `c`), via existing `auth.Validate`. Party `memberToken` alone → `401`
+`{"error":"unauthorized"}`.
+
+**Off:** `MUSIC_UPLOAD_ROOT` empty or unset → `501`
+`{"error":"uploadDisabled"}` before the body is read.
+
+**Filename rules** (`400` `{"error":"invalidFilename"}`): empty, `.`, `..`,
+any `/` or `\`, or NUL. Basename only. The same rule applies to the share
+JSON field and the unshare path segment. The username path segment uses the
+charset above and the same error code.
+
 ### `POST /rest/ext/library/upload`
 
-Register on the gateway mux **before** `/rest/` pass-through (same pattern as
-`/rest/ext/party/*`).
+`multipart/form-data`, exactly one file part (`file`). No `scope` field. A
+`scope` part does not select a destination.
 
-**Auth:** Subsonic query or form fields (`u`, `t`+`s` or `p`, `c`, `v`), validated
-with existing `auth.Validate` (ND `getUser` / `ping` cache).
-
-**Content-Type:** `multipart/form-data`
-
-| Part / param | Required | Notes |
-|--------------|----------|-------|
-| `file` | yes | Single file part |
-| `scope` | yes | `public` or `private` (query or form field) |
-
-**Handler steps (normative):**
-
-1. `MUSIC_UPLOAD_ROOT` empty → `501`
-2. Extract + validate Subsonic creds → `401` on failure
-3. Parse `scope`; invalid/missing → `400`
-4. If `scope=public`: require `adminRole` from `getUser` → else `403`
-5. Parse multipart; enforce `UPLOAD_MAX_BYTES` via `LimitReader` → `413`
-6. Allowlist MIME (declared + sniff first 512 bytes) → `400` on reject
-7. `sanitizeFilename` on client filename → `400` if empty/unsafe
-8. Resolve dest dir:
-   - public → `{root}/public/`
-   - private → `{root}/private/{username}/`
-9. `Stat` dest dir: missing private → `503` `{ "error": "privateLibraryNotProvisioned" }`;
-   missing public → `500` (misconfiguration)
-10. Write `{dest}/.tmp_{uuid}{ext}` then `Rename` to final name; on failure
-    best-effort remove tmp
-11. Respond **`202 Accepted`**
-
-**Success body (JSON):**
+1. Empty root → `501` (body not read).
+2. Auth → `401`.
+3. Username segment → `400` `invalidFilename`.
+4. `private/{username}/` missing → `503` `privateLibraryNotProvisioned`
+   (body not read; directory not created).
+5. Read the one file part, capped at `UPLOAD_MAX_BYTES` → `413`
+   `{"error":"fileTooLarge"}`.
+6. Sanitize the client filename → `400` `invalidFilename`.
+7. Write the bytes under `.spool/` and run the pipeline.
+8. `202 Accepted`:
 
 ```json
-{
-  "scope": "private",
-  "filename": "song.mp3",
-  "message": "queued for indexing"
-}
+{"filename":"song.mp3","message":"queued for indexing"}
 ```
 
-No library IDs, no scan job id.
+`filename` is the basename linked into `private/{username}/`. No library id
+and no scan job id. Indexing is the Navidrome watcher.
+
+### `POST /rest/ext/library/shares`
+
+JSON body `{"filename":"song.mp3"}`. Hard-link that private basename into
+`public/shared/{username}/`.
+
+1. Empty root → `501` before the body is read.
+2. Auth → `401`. Username → `400`.
+3. Bad `filename` → `400` `invalidFilename`.
+4. `private/{username}/` missing → `503`.
+5. Private file missing → `404` `{"error":"notFound"}`.
+6. `public/` missing → `500`.
+7. mkdir `public/shared/{username}/` if needed.
+8. If any name in that share folder is already the same inode, do not add
+   another link. `202` with that existing public basename.
+9. If the destination basename exists as a different inode, do not replace
+   it → `500`.
+10. `link(2)`. `EXDEV` → `409` `crossDeviceLink`. Other I/O → `500`.
+11. `202`:
+
+```json
+{"filename":"song.mp3","shared":true}
+```
+
+`filename` is the public basename. `shared` is true.
+
+### `DELETE /rest/ext/library/shares/{filename}`
+
+Unlink only `public/shared/{username}/{filename}`. Private bytes stay.
+There is no delete-private endpoint.
+
+1. Empty root → `501`.
+2. Auth → `401`. Username or filename illegal → `400` `invalidFilename`.
+3. `public/` missing → `500`.
+4. That public name is absent → `404` `notFound`.
+5. `204` with no body.
+
+### `GET /rest/ext/library/shares`
+
+List basenames directly inside `public/shared/{username}/`. No recursion.
+No SQLite. Skip `.` and `..`.
+
+1. Empty root → `501`.
+2. Auth → `401`. Username illegal → `400`.
+3. `public/` missing → `500`.
+4. Share folder absent → `200` `[]`.
+5. Otherwise `200` with a JSON array:
+
+```json
+["song.mp3"]
+```
 
 ### AuthZ matrix
 
-| scope | Caller | Dest exists | Result |
-|-------|--------|-------------|--------|
-| public | admin | yes | `202` write `public/` |
-| public | non-admin | — | `403` |
-| private | auth user | yes | `202` write `private/{user}/` |
-| private | auth user | no | `503 privateLibraryNotProvisioned` |
-| * | invalid/missing auth | — | `401` |
-| * | feature off | — | `501` |
-| * | party member token only | — | `401` (Subsonic required) |
+| Caller | Route | Condition | Result |
+|--------|-------|-----------|--------|
+| Subsonic user | `POST …/upload` | private dir exists, pipeline ok | `202` into `private/{username}/` |
+| Subsonic user | `POST …/shares` | private file exists | `202` hard link, or existing public name |
+| Subsonic user | `DELETE …/shares/{filename}` | public name exists | `204`; private bytes stay |
+| Subsonic user | `GET …/shares` | `public/` exists | `200` array of basenames |
+| Subsonic user | upload or share | private dir missing | `503 privateLibraryNotProvisioned` |
+| Any | any | `memberToken` only, or bad Subsonic auth | `401` |
+| Any | any | empty `MUSIC_UPLOAD_ROOT` | `501 uploadDisabled` |
+| Admin | any | — | Same as that user. No public-scope write. |
 
-### Filename sanitization
-
-- Reject empty name.
-- Strip path separators (`/`, `\`), NUL, and `..` components.
-- Reject leading `.` (no hidden / tmp collision with `.tmp_`).
-- Preserve a simple extension if present (e.g. `.mp3`, `.flac`, `.m4a`, `.opus`,
-  `.ogg`, `.wav`, `.aac`).
-- If the sanitized final path already exists, append a short suffix before the
-  extension (e.g. `song-2.mp3`) rather than overwrite.
-
-### MIME allowlist (v1)
-
-Accept when declared type **or** sniffed type is in:
-
-- `audio/mpeg`, `audio/mp4`, `audio/m4a`, `audio/aac`
-- `audio/flac`, `audio/x-flac`
-- `audio/ogg`, `audio/opus`, `application/ogg`
-- `audio/wav`, `audio/x-wav`, `audio/wave`
-
-Reject `application/octet-stream` unless sniff clearly matches an allowlisted
-audio type. Reject images, video, archives, executables.
+There is no `403` admin gate on these routes.
 
 ### Error responses
 
-| HTTP | `error` code (JSON when body present) | Meaning |
-|------|----------------------------------------|---------|
-| 400 | `invalidScope` / `invalidFilename` / `unsupportedMediaType` | Bad input |
-| 401 | `unauthorized` | Auth failed |
-| 403 | `adminRequired` | Public without admin |
+| HTTP | `error` | When |
+|------|---------|------|
+| 400 | `invalidFilename` | Username segment or basename rejected |
+| 400 | `unsupportedMediaType` | `validate` sniff is not audio |
+| 401 | `unauthorized` | Subsonic auth failed; `memberToken` alone |
+| 404 | `notFound` | Share of a missing private file, or unshare of a missing public name |
+| 409 | `crossDeviceLink` | `link(2)` returned `EXDEV`. No copy |
 | 413 | `fileTooLarge` | Over `UPLOAD_MAX_BYTES` |
-| 501 | `uploadDisabled` | Empty `MUSIC_UPLOAD_ROOT` |
-| 503 | `privateLibraryNotProvisioned` | Private dir missing |
-| 500 | — | Public dir missing or I/O failure |
+| 422 | `pipelineFailed` | Script step failed. Body includes `step`. Temp dir removed. Private library unchanged |
+| 500 | — | `public/` missing, destination name is a different inode, or other I/O |
+| 501 | `uploadDisabled` | Empty `MUSIC_UPLOAD_ROOT`, before the body is read |
+| 503 | `privateLibraryNotProvisioned` | `private/{username}/` missing. Not created |
 
 ---
 
-## UI/UX design
+## Android (follow-up, not this slice)
 
-### Hero and one job
+This slice does not change the Android app.
 
-**Surface:** Library → **On this device**  
-**Job:** Upload one device track to the server library (choose public vs private
-when allowed).
+The app calls `getArtists` and `getAlbumList2` with no `musicFolderId` and
+has no library column. After the watcher indexes a private upload, those
+tracks mix into the existing Artists and Albums lists. Listeners who can
+see both the standard library and the private library also see two catalog
+rows when a file has been shared (two names, one inode).
 
-No secondary chrome: no folder browser, batch bar, scan timeline, or capability
-chips.
+A library switcher is a later app change. `getArtist` does not honor
+`musicFolderId` (navidrome issue 5539), so a future switcher cannot use that
+parameter to filter an artist.
 
-### Prerequisite (ADR-0180)
-
-- `LibraryTab.DEVICE` / `library?tab=device`
-- Runtime `READ_MEDIA_AUDIO` (or legacy storage ≤32)
-- Rows with `mediaId = local:…` and resolvable content URI
-- Existing `getUser` → `isAdmin` / `adminRole` (radio CRUD pattern)
-
-### Entry (single)
-
-| Allowed | Not in v1 |
-|---------|-----------|
-| Device track overflow menu or long-press → **Upload to server** | Open-with / share intent |
-| | Subsonic / cached server rows |
-| | Party guest UI |
-| | Multi-select batch |
-
-If upload is disabled (`501`) or server unreachable for a probe at first open,
-hide or disable the action with a short reason (optional: only discover on tap).
-
-### Sheet wireframe
-
-```text
-┌─────────────────────────────────────┐
-│ Upload to server                    │
-│                                     │
-│  ( ) My private library             │  ← default selected
-│  ( ) Public library                 │  ← only if adminRole
-│                                     │
-│         [ Cancel ]    [ Upload ]    │
-└─────────────────────────────────────┘
-```
-
-Non-admin: omit Public row entirely (do not show disabled).
-
-### States
-
-| State | UI |
-|-------|-----|
-| Idle | Sheet with radios + Cancel / Upload |
-| Uploading | Indeterminate progress; buttons disabled; Announce “Uploading” |
-| Success | Dismiss sheet; snackbar/toast: **Uploaded. May take a moment to appear.** |
-| Error 403 | Keep sheet or snackbar: **You need admin access to upload to the public library.** |
-| Error 413 | **File too large (max 100 MB).** |
-| Error 400 MIME | **Only audio files can be uploaded.** |
-| Error 503 provision | **Your private library hasn't been set up yet. Contact your server admin.** |
-| Error 501 | **Uploading isn't enabled on this server.** |
-| Network | **Upload failed. Check your connection.** |
-
-No `getScanStatus` spinner. Success copy sets watcher expectation.
-
-### Accessibility
-
-- Modal bottom sheet: focus moves into sheet; Escape / system back = Cancel.
-- Radios: clear labels; Public omitted from a11y tree when hidden.
-- Progress: `progressBar` semantics or live region “Uploading”.
-- Errors: snackbar or inline text associated with the sheet (TalkBack readable).
-- Touch targets ≥ 48 dp for Cancel / Upload / radios.
-
-### Copy rules
-
-- Prefer short sentences; no “seamless indexing” marketing.
-- Do not promise instantaneous library appearance.
-- Do not mention Navidrome multi-library jargon in UI; “private library” /
-  “public library” is enough.
+Device browse and play stay on ADR-0180. No upload sheet ships with this
+contract.
 
 ---
 
 ## Ops (summary)
 
-Full checklist lives in
+Full checklist:
 [WEB_JAM_NAVIDROME_INTEGRATION.md](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md)
-and [NAVIDROME_SESSION_SIDECAR.md](../docs/NAVIDROME_SESSION_SIDECAR.md).
+§3.6 and
+[NAVIDROME_SESSION_SIDECAR.md](../docs/NAVIDROME_SESSION_SIDECAR.md) §10.1.
 
-1. Share music volume with session (rw) and ND (ro or rw).
-2. Ensure `/music/public` exists and is the ND default library path.
-3. Per user: mkdir `private/{username}` → ND create library → assign ACL →
-   verify `getMusicFolders`.
-4. Set `MUSIC_UPLOAD_ROOT`; leave unset to keep upload off.
-5. Rely on ND watcher; do not configure session admin scan credentials.
+1. One music volume, mounted rw on the session. Navidrome may stay `:ro`.
+   `public/`, `private/`, and `.spool` must be the same filesystem.
+2. `public/` is the default Navidrome library path. Do not point a library
+   at the volume root, at `public/shared`, or at `.spool`.
+3. Per user: mkdir `private/{username}`, create the Navidrome library, assign
+   the ACL, verify `getMusicFolders`. Admins see all libraries.
+4. Leave `MUSIC_UPLOAD_ROOT` unset to keep routes at `501`. Set the pipeline
+   env only when enabling. Default pipeline is `validate,publish`.
+5. Watcher only. No session admin credentials and no `startScan`.
 
 ---
 
-## Acceptance (design gate — 2026-12-05)
+## Doc history
 
-- [x] AuthZ matrix matches ADR-0186 (admin public / user private).
-- [x] Watcher-only; no startScan client.
-- [x] `privateLibraryNotProvisioned` documented and mapped in UI.
-- [x] ADR-0180 sequencing respected.
-- [x] UI sheet + toast + errors cover the table above.
-- [x] Ops provisioning steps copy-pasteable in runbooks.
-- [x] v1 non-goals list includes challenge cuts (capabilities, auto-provision,
-      batch, Open-with upload, folder patterns, scan poll).
+- 2026-12-05: ADR-0186 design gate (admin `scope=public` and private scope).
+- 2026-12-09: ADR-0190. This spec is the private-upload and hard-link-share
+  contract. The public-scope API, AuthZ, and Android sheet from the 2026-12-05
+  text are withdrawn. Android remains a follow-up.
 
-## Implementation foreshadow (out of scope for this doc round)
+## Implementation
 
-- Go: `internal/upload`, route in `httpserver`, config fields, OpenAPI,
-  compose volume env.
-- Android: `LibraryUploadRepository`, sheet on DEVICE rows, reuse `isAdmin`.
-- Tests: sanitize, AuthZ, MIME/size, destDir missing, Android error mapping.
+- Go: `internal/library` (not `internal/upload`), gateway routes, config,
+  OpenAPI. No Navidrome admin client.
+- Deploy: commented examples in `deploy/docker-compose.yml` and
+  `.env.example` until an operator enables the feature.
+- Android: not this slice.
