@@ -35,18 +35,22 @@ WorkManager is already in the app (`work-runtime-ktx` 2.9.1, Hilt worker factory
 
 ### 2.1 User-facing behavior
 
-Off until the user turns the switch on. Turning it off cancels the unique work and leaves the files.
+Off until the user turns the switch on. Turning it off cancels the unique work and leaves the files. The Automatic card states whether backup is on or off. Off says nothing new is scheduled and that the settings below are saved until the switch is turned on. On says the next copies use the settings below. Those lines read the live schedule fields. There is no second snapshot.
 
-- **Keep for N days.** Default 14. Clamp 1–90. Delete other matching files older than N days. The file with the greatest epoch is never deleted.
+- **When.** About once a day while charging, with the screen not in use, when battery and storage are not low. There is no clock time.
+- **Keep for N days.** Default 14. Clamp 1–90. The stepper shows the current count. Delete other matching files older than N days. The file with the greatest epoch is never deleted.
+- **Where.** On this phone, or on this phone and then copied to the chosen folder if that app can run. One tree, persisted. Clearing the folder releases the grant.
+- **Secrets.** Not included. The server password, Last.fm key, custom headers, and party tokens stay on the device.
+- **Passphrase.** The passphrase under Export is not used. The automatic job never stores one.
+- **Contents.** Settings, library database, cover art, server address, and listening history. Audio is not included. Uninstall deletes the phone copies.
 - **Last run.** The last success time, or “Not yet” before the first success. One stored timestamp. No per-reason status.
-- **Restore.** List the local files, and keep “open a zip” through the existing picker. Both call `restoreFromUri`. The existing confirm gains one clause: a backup without secrets clears the server password on this device. No automatic restore.
+- **Copies on this phone.** Count and total size, or “No copies yet.” Each automatic zip shows its time, file size, and that secrets were left out. The list does not open the zip. Restore on a row calls `restoreFromUri`. The open-a-zip picker stays on Restore. Both use the existing confirm: a backup without secrets clears the server password on this device. No automatic restore.
 
-Manual export and its passphrase stay as they are. The automatic job never includes secrets and never stores a passphrase.
+Manual export and its passphrase stay as they are. The export field is labeled for that export only. The automatic job never includes secrets and never stores a passphrase.
 
-- **Folder.** Optional. One tree, persisted. The screen names the folder and says a cloud copy depends on that app being able to run, and that the zip includes the server address and listening history but not the password. Clearing the folder releases the grant.
 - **Folder copy failed.** One line when the phone copy succeeded and the folder copy did not.
 
-There is no frequency picker, no Wi-Fi switch, and no notification.
+There is no frequency picker, no Wi-Fi switch, no notification, no skip-reason log, and no generation ledger.
 
 ### 2.2 When the job runs
 

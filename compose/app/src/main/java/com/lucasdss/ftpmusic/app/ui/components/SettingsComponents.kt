@@ -170,13 +170,15 @@ fun SectionToggleRow(
                 fontSize = textHeadingS(),
                 minFontSize = textMicro(),
             )
-            FittingText(
-                text = subtitle,
-                color = Dimmed,
-                fontSize = textLabelM(),
-                minFontSize = textMicro(),
-                maxLines = 2,
-            )
+            if (subtitle.isNotBlank()) {
+                FittingText(
+                    text = subtitle,
+                    color = Dimmed,
+                    fontSize = textLabelM(),
+                    minFontSize = textMicro(),
+                    maxLines = 2,
+                )
+            }
         }
         Switch(
             checked = checked,

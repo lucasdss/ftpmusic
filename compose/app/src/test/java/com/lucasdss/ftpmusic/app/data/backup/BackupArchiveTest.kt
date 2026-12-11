@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,6 +90,70 @@ class BackupArchiveTest {
         assertTrue(BackupRunPolicy.shouldSkip(true, false, false))
         assertTrue(BackupRunPolicy.shouldSkip(false, true, false))
         assertTrue(BackupRunPolicy.shouldSkip(false, false, true))
+    }
+
+    @Test
+    fun `copies lists epoch files newest first with their lengths`() {
+        val dir = archive.backupsDir()
+        File(dir, "ftpmusic-backup-1000000000000.zip").writeBytes(ByteArray(4))
+        File(dir, "ftpmusic-backup-1000000003000.zip").writeBytes(ByteArray(9))
+        File(dir, "ftpmusic-backup-20261204-120000.zip").writeBytes(ByteArray(20))
+        File(dir, "torn.partial").writeBytes(ByteArray(7))
+
+        assertEquals(
+            listOf(
+                LocalBackupCopy(1_000_000_003_000L, 9L),
+                LocalBackupCopy(1_000_000_000_000L, 4L),
+            ),
+            archive.copies(),
+        )
+    }
+
+    @Test
+    fun `copies skips directories partial names and non positive epochs`() {
+        val dir = archive.backupsDir()
+        File(dir, "ftpmusic-backup-1700000002000.zip").mkdirs()
+        File(dir, "ftpmusic-backup-0000000000.zip").writeBytes(ByteArray(2))
+        File(dir, "ftpmusic-backup-1700000003000.zip").writeBytes(ByteArray(0))
+
+        assertEquals(null, archive.fileForEpoch(0L))
+        assertEquals(null, archive.fileForEpoch(-1L))
+        assertEquals(null, archive.fileForEpoch(1_700_000_002_000L))
+        assertEquals(
+            listOf(LocalBackupCopy(1_700_000_003_000L, 0L)),
+            archive.copies(),
+        )
+    }
+
+    @Test
+    fun `copies orders epochs numerically when the digit lengths differ`() {
+        val dir = archive.backupsDir()
+        File(dir, "ftpmusic-backup-9999999999.zip").writeBytes(ByteArray(1))
+        File(dir, "ftpmusic-backup-10000000000.zip").writeBytes(ByteArray(2))
+
+        assertEquals(
+            listOf(
+                LocalBackupCopy(10_000_000_000L, 2L),
+                LocalBackupCopy(9_999_999_999L, 1L),
+            ),
+            archive.copies(),
+        )
+    }
+
+    @Test
+    fun `copies omits a symlink that resolves outside the backup directory`() {
+        val dir = archive.backupsDir()
+        val real = File(dir, "ftpmusic-backup-1700000000000.zip")
+        real.writeBytes(ByteArray(3))
+        val outside = File(context.cacheDir, "escape-backup.zip")
+        outside.writeBytes(ByteArray(8))
+        val linkEpoch = 1_700_000_001_000L
+        val link = File(dir, "ftpmusic-backup-$linkEpoch.zip")
+        Files.createSymbolicLink(link.toPath(), outside.toPath())
+
+        assertTrue(link.isFile)
+        assertEquals(null, archive.fileForEpoch(linkEpoch))
+        assertEquals(listOf(LocalBackupCopy(1_700_000_000_000L, 3L)), archive.copies())
     }
 
     @Test

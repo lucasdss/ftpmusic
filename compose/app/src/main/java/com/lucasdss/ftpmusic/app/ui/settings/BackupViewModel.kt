@@ -12,6 +12,7 @@ import com.lucasdss.ftpmusic.app.data.backup.BackupScheduleStore
 import com.lucasdss.ftpmusic.app.data.backup.BackupScheduler
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
 import com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
+import com.lucasdss.ftpmusic.app.data.backup.LocalBackupCopy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ data class BackupUiState(
     val folderLabel: String? = null,
     val lastSuccessAt: Long = 0L,
     val folderCopyFailed: Boolean = false,
-    val localEpochs: List<Long> = emptyList(),
+    val localCopies: List<LocalBackupCopy> = emptyList(),
 )
 
 @HiltViewModel
@@ -68,7 +69,7 @@ class BackupViewModel @Inject constructor(
                 folderLabel = schedule.folderLabel(),
                 lastSuccessAt = schedule.lastSuccessAt(),
                 folderCopyFailed = schedule.folderCopyFailed(),
-                localEpochs = archive.epochs(),
+                localCopies = archive.copies(),
             )
         }
     }
@@ -87,7 +88,7 @@ class BackupViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             schedule.setRetentionDays(clamped)
             archive.pruneLocal()
-            _state.update { it.copy(localEpochs = archive.epochs()) }
+            _state.update { it.copy(localCopies = archive.copies()) }
         }
     }
 
@@ -112,6 +113,11 @@ class BackupViewModel @Inject constructor(
     }
 
     fun uriForLocal(epoch: Long): Uri? = archive.fileForEpoch(epoch)?.let { BackupArchive.uriFor(it) }
+
+    fun reportMissingLocalCopy(message: String) {
+        refresh()
+        emitToast(message)
+    }
 
     fun setIncludeSecrets(value: Boolean) {
         _state.update {

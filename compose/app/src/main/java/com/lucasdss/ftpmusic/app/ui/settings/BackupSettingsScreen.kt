@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,8 +50,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.backup.BackupRetention
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
+import com.lucasdss.ftpmusic.app.data.backup.LocalBackupCopy
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.Dimmed
+import com.lucasdss.ftpmusic.app.ui.Foreground
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionLabel
@@ -72,6 +76,7 @@ fun BackupSettingsScreen(
     val context = LocalContext.current
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingRestoreWhen by remember { mutableStateOf<String?>(null) }
     var showExportPassphrase by remember { mutableStateOf(false) }
     var showRestorePassphrase by remember { mutableStateOf(false) }
 
@@ -99,6 +104,7 @@ fun BackupSettingsScreen(
     ) { uri ->
         if (uri != null) {
             pendingRestoreUri = uri
+            pendingRestoreWhen = null
             showRestoreConfirm = true
         }
     }
@@ -117,36 +123,35 @@ fun BackupSettingsScreen(
                 Column(Modifier.padding(bottom = 8.dp)) {
                     SectionToggleRow(
                         label = stringResource(R.string.settings_backup_auto_title),
-                        subtitle = stringResource(R.string.settings_backup_auto_sub),
+                        subtitle = "",
                         checked = state.automaticEnabled,
                         onToggle = viewModel::setAutomaticEnabled,
                         testTagId = "settings_backup_auto",
                     )
-                    val lastLabel = if (state.lastSuccessAt <= 0L) {
-                        stringResource(R.string.settings_backup_last_never)
-                    } else {
-                        val formatted = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                            .format(Date(state.lastSuccessAt))
-                        stringResource(R.string.settings_backup_last_run, formatted)
-                    }
                     Text(
-                        lastLabel,
-                        color = Dimmed,
+                        stringResource(
+                            if (state.automaticEnabled) {
+                                R.string.settings_backup_auto_status_on
+                            } else {
+                                R.string.settings_backup_auto_status_off
+                            },
+                        ),
+                        color = Foreground,
                         fontSize = textLabelM(),
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
-                            .testTag("settings_backup_last"),
+                            .testTag("settings_backup_auto_status"),
                     )
-                    if (state.folderCopyFailed) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.settings_backup_folder_failed),
-                            color = Dimmed,
-                            fontSize = textLabelS(),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
+                    BackupSettingLine(
+                        label = stringResource(R.string.settings_backup_when_label),
+                        value = stringResource(R.string.settings_backup_when_value),
+                    )
+                    Text(
+                        stringResource(R.string.settings_backup_keep_label),
+                        color = Dimmed,
+                        fontSize = textLabelS(),
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
+                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -182,17 +187,21 @@ fun BackupSettingsScreen(
                             Text("+", color = BrandTeal)
                         }
                     }
-                    Text(
-                        state.folderLabel ?: stringResource(R.string.settings_backup_folder_none),
-                        color = Dimmed,
-                        fontSize = textLabelM(),
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                    val folderLabel = state.folderLabel
+                    val whereValue = if (folderLabel == null) {
+                        stringResource(R.string.settings_backup_where_phone)
+                    } else {
+                        stringResource(R.string.settings_backup_where_folder, folderLabel)
+                    }
+                    BackupSettingLine(
+                        label = stringResource(R.string.settings_backup_where_label),
+                        value = whereValue,
                     )
                     Text(
                         stringResource(R.string.settings_backup_folder_hint),
                         color = Dimmed,
                         fontSize = textLabelS(),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Row(Modifier.padding(horizontal = 8.dp)) {
                         TextButton(
@@ -218,6 +227,89 @@ fun BackupSettingsScreen(
                                     color = BrandTeal,
                                 )
                             }
+                        }
+                    }
+                    BackupSettingLine(
+                        label = stringResource(R.string.settings_backup_secrets_label),
+                        value = stringResource(R.string.settings_backup_secrets_value),
+                    )
+                    BackupSettingLine(
+                        label = stringResource(R.string.settings_backup_passphrase_unused_label),
+                        value = stringResource(R.string.settings_backup_passphrase_unused),
+                    )
+                    BackupSettingLine(
+                        label = stringResource(R.string.settings_backup_contents_label),
+                        value = stringResource(R.string.settings_backup_contents_value),
+                    )
+                    val lastLabel = if (state.lastSuccessAt <= 0L) {
+                        stringResource(R.string.settings_backup_last_never)
+                    } else {
+                        stringResource(R.string.settings_backup_last_run, formatBackupWhen(state.lastSuccessAt))
+                    }
+                    Text(
+                        lastLabel,
+                        color = Dimmed,
+                        fontSize = textLabelM(),
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("settings_backup_last"),
+                    )
+                    if (state.folderCopyFailed) {
+                        Text(
+                            stringResource(R.string.settings_backup_folder_failed),
+                            color = Dimmed,
+                            fontSize = textLabelS(),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(spacingS()))
+            SectionLabel(stringResource(R.string.settings_backup_section_copies))
+            SectionCard {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    val copies = state.localCopies
+                    if (copies.isEmpty()) {
+                        Text(
+                            stringResource(R.string.settings_backup_copies_empty),
+                            color = Dimmed,
+                            fontSize = textLabelM(),
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("settings_backup_copies_summary"),
+                        )
+                    } else {
+                        val totalBytes = copies.sumOf { it.bytes }
+                        Text(
+                            pluralStringResource(
+                                R.plurals.settings_backup_copies_summary,
+                                copies.size,
+                                copies.size,
+                                Formatter.formatFileSize(context, totalBytes),
+                            ),
+                            color = Foreground,
+                            fontSize = textLabelM(),
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("settings_backup_copies_summary"),
+                        )
+                        val missingCopy = stringResource(R.string.settings_backup_copy_missing)
+                        copies.forEach { copy ->
+                            PhoneCopyRow(
+                                copy = copy,
+                                enabled = !state.busy,
+                                onRestore = {
+                                    val uri = viewModel.uriForLocal(copy.epoch)
+                                    if (uri != null) {
+                                        pendingRestoreUri = uri
+                                        pendingRestoreWhen = formatBackupWhen(copy.epoch)
+                                        showRestoreConfirm = true
+                                    } else {
+                                        viewModel.reportMissingLocalCopy(missingCopy)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -286,31 +378,6 @@ fun BackupSettingsScreen(
                         color = Color(0xFF888888),
                         fontSize = textLabelS(),
                     )
-                    if (state.localEpochs.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        state.localEpochs.forEach { epoch ->
-                            val whenLabel = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                                .format(Date(epoch))
-                            TextButton(
-                                onClick = {
-                                    val uri = viewModel.uriForLocal(epoch)
-                                    if (uri != null) {
-                                        pendingRestoreUri = uri
-                                        showRestoreConfirm = true
-                                    }
-                                },
-                                enabled = !state.busy,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.settings_backup_restore_local, whenLabel),
-                                    color = BrandTeal,
-                                )
-                            }
-                        }
-                    }
                     Spacer(Modifier.height(12.dp))
                     PassphraseFields(
                         passphrase = state.restorePassphrase,
@@ -368,19 +435,26 @@ fun BackupSettingsScreen(
     }
 
     if (showRestoreConfirm) {
+        val restoreWhen = pendingRestoreWhen
         ConfirmationSheet(
-            title = stringResource(R.string.settings_backup_restore_confirm_title),
+            title = if (restoreWhen == null) {
+                stringResource(R.string.settings_backup_restore_confirm_title)
+            } else {
+                stringResource(R.string.settings_backup_restore_confirm_title_dated, restoreWhen)
+            },
             message = stringResource(R.string.settings_backup_restore_confirm_body),
             confirmLabel = stringResource(R.string.settings_backup_restore),
             onConfirm = {
                 showRestoreConfirm = false
                 val uri = pendingRestoreUri
                 pendingRestoreUri = null
+                pendingRestoreWhen = null
                 if (uri != null) viewModel.restoreFrom(uri)
             },
             onDismiss = {
                 showRestoreConfirm = false
                 pendingRestoreUri = null
+                pendingRestoreWhen = null
             },
         )
     }
@@ -447,3 +521,50 @@ private fun PassphraseFields(
         )
     }
 }
+
+@Composable
+private fun BackupSettingLine(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(label, color = Dimmed, fontSize = textLabelS())
+        Text(value, color = Foreground, fontSize = textLabelM())
+    }
+}
+
+@Composable
+private fun PhoneCopyRow(
+    copy: LocalBackupCopy,
+    enabled: Boolean,
+    onRestore: () -> Unit,
+) {
+    val whenLabel = formatBackupWhen(copy.epoch)
+    val sizeLabel = Formatter.formatFileSize(LocalContext.current, copy.bytes)
+    val restoreLabel = stringResource(R.string.settings_backup_restore_local, whenLabel)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            Text(whenLabel, color = Foreground, fontSize = textLabelM())
+            Text(
+                stringResource(R.string.settings_backup_copy_details, sizeLabel),
+                color = Dimmed,
+                fontSize = textLabelS(),
+            )
+        }
+        TextButton(
+            onClick = onRestore,
+            enabled = enabled,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .semantics { contentDescription = restoreLabel }
+                .testTag("settings_backup_copy_${copy.epoch}"),
+        ) {
+            Text(stringResource(R.string.settings_backup_copy_restore), color = BrandTeal)
+        }
+    }
+}
+
+private fun formatBackupWhen(epoch: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epoch))

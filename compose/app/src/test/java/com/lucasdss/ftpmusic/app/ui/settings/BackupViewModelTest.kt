@@ -5,17 +5,22 @@ import com.lucasdss.ftpmusic.app.data.backup.BackupArchive
 import com.lucasdss.ftpmusic.app.data.backup.BackupExportResult
 import com.lucasdss.ftpmusic.app.data.backup.BackupFolderCopy
 import com.lucasdss.ftpmusic.app.data.backup.BackupRestoreResult
+import com.lucasdss.ftpmusic.app.data.backup.BackupRetention
 import com.lucasdss.ftpmusic.app.data.backup.BackupScheduleStore
 import com.lucasdss.ftpmusic.app.data.backup.BackupScheduler
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
 import com.lucasdss.ftpmusic.app.data.backup.ConfigRestoreService
+import com.lucasdss.ftpmusic.app.data.backup.LocalBackupCopy
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -42,7 +47,7 @@ class BackupViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         every { backupService.suggestedFileName() } returns "ftpmusic-backup-20260101.zip"
-        every { archive.epochs() } returns emptyList()
+        every { archive.copies() } returns emptyList()
         viewModel = BackupViewModel(
             backupService,
             restoreService,
@@ -56,6 +61,52 @@ class BackupViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `refresh loads local copies`() = runTest(testDispatcher) {
+        val copies = listOf(LocalBackupCopy(20L, 100L), LocalBackupCopy(10L, 40L))
+        every { archive.copies() } returns copies
+        viewModel.refresh()
+        assertEquals(copies, viewModel.state.value.localCopies)
+    }
+
+    @Test
+    fun `missing local copy refreshes the list and toasts`() = runTest(testDispatcher) {
+        val copies = listOf(LocalBackupCopy(3L, 9L))
+        every { archive.copies() } returns copies
+        val toasts = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.toastEvents.collect { toasts.add(it) }
+        }
+        viewModel.reportMissingLocalCopy("gone")
+        assertEquals(copies, viewModel.state.value.localCopies)
+        assertEquals(listOf("gone"), toasts)
+        job.cancel()
+    }
+
+    @Test
+    fun `setRetentionDays clamps on the caller thread`() = runTest(testDispatcher) {
+        viewModel.setRetentionDays(0)
+        assertEquals(BackupRetention.MIN_DAYS, viewModel.state.value.retentionDays)
+        viewModel.setRetentionDays(91)
+        assertEquals(BackupRetention.MAX_DAYS, viewModel.state.value.retentionDays)
+    }
+
+    @Test
+    fun `setRetentionDays reloads copies after prune`() = runTest(testDispatcher) {
+        val after = listOf(LocalBackupCopy(20L, 8L))
+        every { archive.pruneLocal(any(), any()) } answers {
+            every { archive.copies() } returns after
+        }
+        viewModel.setRetentionDays(7)
+        assertEquals(7, viewModel.state.value.retentionDays)
+        verify(timeout = 2_000) { archive.pruneLocal(any(), any()) }
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (viewModel.state.value.localCopies != after && System.nanoTime() < deadline) {
+            Thread.sleep(15)
+        }
+        assertEquals(after, viewModel.state.value.localCopies)
     }
 
     @Test

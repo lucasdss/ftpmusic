@@ -52,6 +52,33 @@ class SettingsComponentsTest {
     }
 
     @Test
+    fun `section toggle hides a blank subtitle`() {
+        composeRule.setContent {
+            SectionToggleRow(
+                label = "Automatic backup",
+                subtitle = " ",
+                checked = false,
+                onToggle = {},
+            )
+        }
+        composeRule.onNodeWithText("Automatic backup").assertIsDisplayed()
+        composeRule.onNodeWithText(" ").assertDoesNotExist()
+    }
+
+    @Test
+    fun `section toggle shows a real subtitle`() {
+        composeRule.setContent {
+            SectionToggleRow(
+                label = "Include secrets",
+                subtitle = "encrypted with your passphrase",
+                checked = false,
+                onToggle = {},
+            )
+        }
+        composeRule.onNodeWithText("encrypted with your passphrase").assertIsDisplayed()
+    }
+
+    @Test
     fun `explicit testTagId overrides label tag`() {
         composeRule.setContent {
             SectionToggleRow(

@@ -17,6 +17,12 @@ sealed class AutomaticBackupResult {
     data object Failed : AutomaticBackupResult()
 }
 
+/** One automatic zip under `filesDir/backups`. Secrets are never in these files. */
+data class LocalBackupCopy(
+    val epoch: Long,
+    val bytes: Long,
+)
+
 @Singleton
 class BackupArchive @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -28,6 +34,11 @@ class BackupArchive @Inject constructor(
 
     fun epochs(): List<Long> =
         backupsDir().list()?.mapNotNull { BackupRetention.epochOf(it) }?.sortedDescending().orEmpty()
+
+    fun copies(): List<LocalBackupCopy> =
+        epochs().mapNotNull { epoch ->
+            fileForEpoch(epoch)?.let { LocalBackupCopy(epoch, it.length()) }
+        }
 
     fun fileForEpoch(epoch: Long): File? {
         if (epoch <= 0L) return null
