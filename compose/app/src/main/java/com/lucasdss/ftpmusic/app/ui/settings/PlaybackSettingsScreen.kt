@@ -188,6 +188,13 @@ fun PlaybackSettingsScreen(
                     onToggle = { viewModel.setContinuousPlayEnabled(it) },
                     testTagId = "settings_toggle_continuous_play",
                 )
+                SectionToggleRow(
+                    label = stringResource(R.string.settings_playback_dislike_skip),
+                    subtitle = stringResource(R.string.settings_playback_dislike_skip_sub),
+                    checked = state.dislikeSkipCurrent,
+                    onToggle = { viewModel.setDislikeSkipCurrent(it) },
+                    testTagId = "settings_toggle_dislike_skip",
+                )
             }
 
             Spacer(

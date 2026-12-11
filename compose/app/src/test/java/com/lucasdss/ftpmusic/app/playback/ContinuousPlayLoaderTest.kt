@@ -29,6 +29,53 @@ class ContinuousPlayLoaderTest {
     }
 
     @Test
+    fun `similar songs without ids drop a disliked artist name`() {
+        assertTrue(
+            ContinuousPlayLoader.isSimilarExcluded(
+                trackId = "new",
+                albumId = null,
+                artistId = null,
+                artistName = "Ada",
+                knownInRoom = false,
+                inCurrentQueue = false,
+                dislikedArtistNames = setOf("ada"),
+            ),
+        )
+        assertTrue(
+            ContinuousPlayLoader.isSimilarExcluded(
+                trackId = "new",
+                albumId = null,
+                artistId = null,
+                artistName = "Ada",
+                knownInRoom = true,
+                inCurrentQueue = false,
+                dislikedArtistNames = setOf("Ada"),
+            ),
+        )
+        assertTrue(
+            ContinuousPlayLoader.isSimilarExcluded(
+                trackId = "queued",
+                albumId = null,
+                artistId = null,
+                artistName = "Other",
+                knownInRoom = false,
+                inCurrentQueue = true,
+            ),
+        )
+        assertFalse(
+            ContinuousPlayLoader.isSimilarExcluded(
+                trackId = "new",
+                albumId = null,
+                artistId = "ar",
+                artistName = "Ada",
+                knownInRoom = false,
+                inCurrentQueue = false,
+                dislikedArtistNames = setOf("Ada"),
+            ),
+        )
+    }
+
+    @Test
     fun `resolve excludes disliked tracks albums and artists`() {
         val db = mapOf(
             "track" to entity("track").copy(isDisliked = true),

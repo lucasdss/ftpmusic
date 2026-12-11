@@ -27,6 +27,7 @@ object BackupKeys {
         SecureStorage.KEY_USERNAME,
         SecureStorage.KEY_QUEUE_JOURNAL_CAP,
         SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED,
+        SecureStorage.KEY_DISLIKE_SKIP_CURRENT,
         SecureStorage.KEY_SESSION_AUTOPLAY_ENABLED,
         SecureStorage.KEY_COVER_ART_QUOTA_MB,
         SecureStorage.KEY_COVER_STYLE_PACK,

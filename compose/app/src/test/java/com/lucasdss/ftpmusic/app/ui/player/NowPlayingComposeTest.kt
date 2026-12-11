@@ -238,6 +238,30 @@ class NowPlayingComposeTest {
     }
 
     @Test
+    fun `dislike long press bans the artist and does not toggle the track`() {
+        var toggled = false
+        var artist = false
+        composeRule.setContent {
+            PlayerBar(
+                state = fullState(),
+                onToggleDislike = { toggled = true },
+                onDislikeArtist = { artist = true },
+            )
+        }
+        composeRule.onNodeWithTag("now_playing_dislike").performTouchInput { longClick() }
+        assertTrue(artist)
+        assertFalse(toggled)
+    }
+
+    @Test
+    fun `radio now playing hides dislike`() {
+        composeRule.setContent {
+            PlayerBar(state = fullState().copy(mediaType = "radio", trackId = "radio:1"))
+        }
+        composeRule.onNodeWithTag("now_playing_dislike").assertDoesNotExist()
+    }
+
+    @Test
     fun `rating tap invokes onRate`() {
         var rated = -1
         composeRule.setContent {

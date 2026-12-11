@@ -25,6 +25,7 @@ class FavoriteRepository @Inject constructor(
     private val trackDao: com.lucasdss.ftpmusic.app.data.db.TrackDao,
     private val metadataDao: com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao,
     private val radioFavoriteDao: com.lucasdss.ftpmusic.app.data.db.RadioFavoriteDao,
+    private val dislikeFollowUp: com.lucasdss.ftpmusic.app.playback.DislikeFollowUp? = null,
 ) {
     private val auth = SubsonicAuthHelper()
 
@@ -87,8 +88,9 @@ class FavoriteRepository @Inject constructor(
     }
 
     /** Thumbs down: local-only dislike. Clears like (star) — best-effort server unstar. */
-    suspend fun dislikeTrack(trackId: String) {
+    suspend fun dislikeTrack(trackId: String, announce: Boolean = true) {
         trackDao.ensureTrackRow(trackId)
+        val clearedStar = trackDao.isTrackStarred(trackId)
         val now = System.currentTimeMillis()
         trackDao.clearStarAndMarkPendingUnstar(trackId, now)
         trackDao.setDisliked(trackId, true, at = now)
@@ -96,6 +98,11 @@ class FavoriteRepository @Inject constructor(
             android.util.Log.w("ftpmusic-fav", "dislikeTrack local miss — skip server: $trackId")
             return
         }
+        dislikeFollowUp?.after(
+            com.lucasdss.ftpmusic.app.playback.DislikeBan.Track(trackId),
+            clearedStar = clearedStar,
+            announce = announce,
+        )
         mirrorStar { api.unstar(authParams(), id = trackId) }
     }
 
@@ -157,8 +164,9 @@ class FavoriteRepository @Inject constructor(
     }
 
     /** Thumbs down on an album: local-only, clears like with best-effort server unstar. */
-    suspend fun dislikeAlbum(albumId: String) {
+    suspend fun dislikeAlbum(albumId: String, announce: Boolean = true) {
         metadataDao.ensureAlbumLedgerRow(albumId)
+        val clearedStar = metadataDao.isAlbumStarred(albumId)
         val now = System.currentTimeMillis()
         metadataDao.clearAlbumStarAndMarkPendingUnstar(albumId, now)
         metadataDao.setAlbumDisliked(albumId, true, at = now)
@@ -166,6 +174,11 @@ class FavoriteRepository @Inject constructor(
             android.util.Log.w("ftpmusic-fav", "dislikeAlbum local miss — skip server: $albumId")
             return
         }
+        dislikeFollowUp?.after(
+            com.lucasdss.ftpmusic.app.playback.DislikeBan.Album(albumId),
+            clearedStar = clearedStar,
+            announce = announce,
+        )
         mirrorStar { api.unstar(authParams(), albumId = albumId) }
     }
 
@@ -192,8 +205,16 @@ class FavoriteRepository @Inject constructor(
     }
 
     /** Thumbs down on an artist: local-only, clears like with best-effort server unstar. */
-    suspend fun dislikeArtist(artistId: String) {
+    suspend fun dislikeArtist(artistId: String, announce: Boolean = true, displayName: String? = null) {
         metadataDao.ensureArtistLedgerRow(artistId)
+        if (metadataDao.getArtistLedgerName(artistId) == null) {
+            val cached = metadataDao.getArtistById(artistId)?.name
+            val name = displayName?.takeIf { it.isNotBlank() }
+                ?: cached?.takeIf { it.isNotBlank() }
+                ?: artistId
+            metadataDao.insertArtistLedgerIfAbsent(artistId, name)
+        }
+        val clearedStar = metadataDao.isArtistStarred(artistId)
         val now = System.currentTimeMillis()
         metadataDao.clearArtistStarAndMarkPendingUnstar(artistId, now)
         metadataDao.setArtistDisliked(artistId, true, at = now)
@@ -201,6 +222,11 @@ class FavoriteRepository @Inject constructor(
             android.util.Log.w("ftpmusic-fav", "dislikeArtist local miss — skip server: $artistId")
             return
         }
+        dislikeFollowUp?.after(
+            com.lucasdss.ftpmusic.app.playback.DislikeBan.Artist(artistId),
+            clearedStar = clearedStar,
+            announce = announce,
+        )
         mirrorStar { api.unstar(authParams(), artistId = artistId) }
     }
 

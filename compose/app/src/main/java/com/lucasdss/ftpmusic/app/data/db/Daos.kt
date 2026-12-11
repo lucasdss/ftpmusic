@@ -1704,6 +1704,10 @@ interface CachedMetadataDao {
     )
     suspend fun ensureArtistLedgerRow(artistId: String)
 
+    /** Ledger row when the artist is not in cached_artists yet (Now Playing long-press). */
+    @Query("INSERT OR IGNORE INTO artists (id, server_id, name) VALUES (:artistId, '', :name)")
+    suspend fun insertArtistLedgerIfAbsent(artistId: String, name: String)
+
     @Query("SELECT COUNT(*) FROM albums")
     suspend fun ledgerAlbumCount(): Int
 
@@ -1760,6 +1764,9 @@ interface CachedMetadataDao {
 
     @Query("SELECT COUNT(*) > 0 FROM artists WHERE id = :artistId AND is_disliked = 1")
     suspend fun isArtistDisliked(artistId: String): Boolean
+
+    @Query("SELECT name FROM artists WHERE id = :artistId")
+    suspend fun getArtistLedgerName(artistId: String): String?
 
     /** v43/v55: local dislike for an album + disliked_at. */
     @Query(

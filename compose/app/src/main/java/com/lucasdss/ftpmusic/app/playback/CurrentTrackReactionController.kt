@@ -81,7 +81,11 @@ class CurrentTrackReactionController @Inject constructor(
      * pre-toggle state; otherwise reads Room.
      * Emits to [reactions] once at the end only.
      */
-    suspend fun toggleDislike(trackId: String, wasDisliked: Boolean? = null): Snapshot = mutex(trackId).withLock {
+    suspend fun toggleDislike(
+        trackId: String,
+        wasDisliked: Boolean? = null,
+        announce: Boolean = true,
+    ): Snapshot = mutex(trackId).withLock {
         val current = readSnapshot(trackId)
         val disliked = wasDisliked ?: current.isDisliked
         if (disliked) {
@@ -93,7 +97,7 @@ class CurrentTrackReactionController @Inject constructor(
                 trackRating = current.trackRating,
             )
         } else {
-            favoriteRepository.dislikeTrack(trackId)
+            favoriteRepository.dislikeTrack(trackId, announce = announce)
             Snapshot(
                 trackId = trackId,
                 isStarred = false,

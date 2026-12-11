@@ -87,6 +87,10 @@
     <string name="player_unlike">Unlike</string>
     <string name="player_dislike">Dislike</string>
     <string name="player_remove_dislike">Remove dislike</string>
+    <string name="player_dislike_artist">Dislike artist</string>
+    <string name="player_dislike_undo">Undo</string>
+    <string name="player_dislike_mixes">Won\'t play in mixes</string>
+    <string name="player_dislike_artist_mixes">Won\'t play this artist in mixes</string>
     <string name="player_download">Download</string>
     <string name="player_downloaded">Downloaded</string>
     <string name="player_download_queued">Download queued</string>

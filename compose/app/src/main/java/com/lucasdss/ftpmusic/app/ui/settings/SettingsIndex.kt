@@ -85,12 +85,14 @@ object SettingsIndex {
             groupRes = R.string.settings_group_playback,
             route = SettingsRoutes.PLAYBACK,
             icon = Icons.Default.QueueMusic,
-            keywords = listOf("queue", "autoplay", "continuous", "overwrite", "play all", "journal"),
+            keywords = listOf("queue", "autoplay", "continuous", "overwrite", "play all", "journal", "dislike", "skip"),
             testTag = "settings_nav_playback",
             defaultAnchor = SettingsAnchors.CONTINUOUS_PLAY,
             keywordAnchors = mapOf(
                 "continuous" to SettingsAnchors.CONTINUOUS_PLAY,
                 "overwrite" to SettingsAnchors.CONTINUOUS_PLAY,
+                "dislike" to SettingsAnchors.CONTINUOUS_PLAY,
+                "skip" to SettingsAnchors.CONTINUOUS_PLAY,
             ),
             summaryProvider = { state, ctx ->
                 val overwrite = when (state.overwriteBehavior) {

@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.playback
 
+import com.lucasdss.ftpmusic.app.data.ArtistNameDislike
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.model.Track
 
@@ -26,6 +27,41 @@ object ContinuousPlayLoader {
     ): Boolean = trackId in excludedTrackIds ||
         (albumId != null && albumId in excludedAlbumIds) ||
         (artistId != null && artistId in excludedArtistIds)
+
+    /**
+     * Similar-songs drop. Id ledgers first. A row that is not in Room and has
+     * no album or artist id is dropped when its artist display name is disliked.
+     */
+    fun isSimilarExcluded(
+        trackId: String,
+        albumId: String?,
+        artistId: String?,
+        artistName: String?,
+        knownInRoom: Boolean,
+        inCurrentQueue: Boolean,
+        excludedTrackIds: Set<String> = emptySet(),
+        excludedAlbumIds: Set<String> = emptySet(),
+        excludedArtistIds: Set<String> = emptySet(),
+        dislikedArtistNames: Set<String> = emptySet(),
+    ): Boolean {
+        if (inCurrentQueue) return true
+        if (isExcluded(
+                trackId,
+                albumId,
+                artistId,
+                excludedTrackIds,
+                excludedAlbumIds,
+                excludedArtistIds,
+            )
+        ) {
+            return true
+        }
+        // Id missing: same ignore-case name rule as Daily Mix, including Room rows.
+        if (artistId == null && ArtistNameDislike.matches(artistName, dislikedArtistNames)) {
+            return true
+        }
+        return false
+    }
 
     /**
      * @param selectedIds journal-picked IDs (already de-duped vs current queue)

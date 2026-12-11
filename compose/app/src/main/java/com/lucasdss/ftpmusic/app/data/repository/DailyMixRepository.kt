@@ -862,7 +862,7 @@ class DailyMixRepository @Inject constructor(
                 .flatMap { chunk -> metadataDao.getArtistsByIds(chunk).map { it.name } }
             val names = (explicitNames + favoriteArtists.map { it.name })
                 .distinct()
-                .filter { it !in caches.dislikedArtistNames }
+                .filter { !com.lucasdss.ftpmusic.app.data.ArtistNameDislike.matches(it, caches.dislikedArtistNames) }
             names.chunked(SQL_CHUNK).forEach { ids += trackDao.getMixTrackIdsByArtistNames(it) }
             dimensions += ids
         }
@@ -882,8 +882,10 @@ class DailyMixRepository @Inject constructor(
             // Name-only tracks: no artist_id → SQL artist join misses them.
             .filter { track ->
                 track.artistId != null ||
-                    track.artist == null ||
-                    track.artist !in caches.dislikedArtistNames
+                    !com.lucasdss.ftpmusic.app.data.ArtistNameDislike.matches(
+                        track.artist,
+                        caches.dislikedArtistNames,
+                    )
             }
             .map { it.toSongInfo() }
     }

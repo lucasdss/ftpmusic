@@ -883,6 +883,22 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `dislike skip defaults on and persists off`() {
+        assertTrue(viewModel.state.value.dislikeSkipCurrent)
+        viewModel.setDislikeSkipCurrent(false)
+        assertFalse(viewModel.state.value.dislikeSkipCurrent)
+        verify { storage.put(SecureStorage.KEY_DISLIKE_SKIP_CURRENT, "false") }
+    }
+
+    @Test
+    fun `stored dislike skip false stays off and garbage stays on`() {
+        every { storage.get(SecureStorage.KEY_DISLIKE_SKIP_CURRENT) } returns "false"
+        assertFalse(createViewModel().state.value.dislikeSkipCurrent)
+        every { storage.get(SecureStorage.KEY_DISLIKE_SKIP_CURRENT) } returns "garbage"
+        assertTrue(createViewModel().state.value.dislikeSkipCurrent)
+    }
+
+    @Test
     fun `setContinuousPlayEnabled updates playback manager`() {
         viewModel.setContinuousPlayEnabled(false)
         assertFalse(viewModel.state.value.continuousPlayEnabled)

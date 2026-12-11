@@ -61,7 +61,10 @@ class PlaybackViewModel @Inject constructor(
     private val cacheService: CacheService? = null,
     private val downloadManager: DownloadManager? = null,
     private val metadataDao: CachedMetadataDao? = null,
+    private val dislikeNoticeBus: DislikeNoticeBus = DislikeNoticeBus(),
 ) : ViewModel() {
+
+    val dislikeNotices: kotlinx.coroutines.flow.SharedFlow<DislikeNotice> = dislikeNoticeBus.notices
     /** Override in JVM tests so export work stays on the test scheduler. */
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
@@ -80,6 +83,7 @@ class PlaybackViewModel @Inject constructor(
         cacheService: CacheService? = null,
         downloadManager: DownloadManager? = null,
         metadataDao: CachedMetadataDao? = null,
+        dislikeNoticeBus: DislikeNoticeBus = DislikeNoticeBus(),
     ) : this(
         provider,
         playbackManager,
@@ -94,6 +98,7 @@ class PlaybackViewModel @Inject constructor(
         cacheService,
         downloadManager,
         metadataDao,
+        dislikeNoticeBus,
     ) {
         this.ioDispatcher = ioDispatcher
     }
@@ -539,8 +544,75 @@ class PlaybackViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Long-press on Now Playing dislike. Bans the current track's artist.
+     * Skip and Undo follow the same rules as a track dislike.
+     */
+    fun dislikeCurrentArtist() {
+        if (isRadioNow()) return
+        val state = provider.playbackState.value
+        val trackId = state.currentTrackId ?: return
+        val stateArtistId = state.artistId
+        val displayName = state.artist
+        viewModelScope.launch(ioDispatcher) {
+            val entity = trackDao.getTrack(trackId)
+            val artistId = stateArtistId?.takeIf { it.isNotBlank() } ?: entity?.artistId
+            if (artistId.isNullOrBlank()) return@launch
+            favoriteRepository.dislikeArtist(
+                artistId,
+                displayName = displayName?.takeIf { it.isNotBlank() } ?: entity?.artist,
+            )
+        }
+    }
+
+    /** Snackbar Undo. Restores a star only when this dislike cleared one. Does not seek. */
+    fun undoDislike(undo: DislikeUndo) {
+        viewModelScope.launch(ioDispatcher) {
+            when (undo) {
+                is DislikeUndo.Track -> if (undo.restoreStar) {
+                    favoriteRepository.likeTrack(undo.id)
+                } else {
+                    favoriteRepository.clearDislikeTrack(undo.id)
+                }
+                is DislikeUndo.Album -> if (undo.restoreStar) {
+                    favoriteRepository.likeAlbum(undo.id)
+                } else {
+                    favoriteRepository.clearDislikeAlbum(undo.id)
+                }
+                is DislikeUndo.Artist -> if (undo.restoreStar) {
+                    favoriteRepository.likeArtist(undo.id)
+                } else {
+                    favoriteRepository.clearDislikeArtist(undo.id)
+                }
+            }
+            if (undo is DislikeUndo.Track &&
+                undo.id == provider.playbackState.value.currentTrackId
+            ) {
+                _isDisliked.value = false
+                if (undo.restoreStar) _isStarred.value = true
+                reactionController.publish(
+                    CurrentTrackReactionController.Snapshot(
+                        trackId = undo.id,
+                        isStarred = _isStarred.value,
+                        isDisliked = false,
+                        trackRating = _trackRating.value,
+                    ),
+                )
+                syncExtraState()
+            }
+        }
+    }
+
+    private fun isRadioNow(): Boolean {
+        val state = provider.playbackState.value
+        if (state.mediaType == "radio") return true
+        val id = state.currentTrackId ?: return false
+        return AutoBrowseIds.isRadioMediaId(id)
+    }
+
     /** Toggle thumbs-down (dislike). Local-only; clears like (star) on server best-effort. */
     fun toggleDislike() {
+        if (isRadioNow()) return
         val mutationTrackId = provider.playbackState.value.currentTrackId ?: return
         val isStarred = _isStarred.value
         val isDisliked = _isDisliked.value

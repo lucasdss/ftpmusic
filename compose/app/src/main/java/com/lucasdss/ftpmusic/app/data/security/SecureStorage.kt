@@ -145,6 +145,9 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         const val KEY_QUEUE_JOURNAL_CAP = "queue_journal_cap"
         const val KEY_CONTINUOUS_PLAY_ENABLED = "continuous_play_enabled"
 
+        /** Dislike of the current song skips to the next one. Missing key means on. */
+        const val KEY_DISLIKE_SKIP_CURRENT = "dislike_skip_current"
+
         /**
          * Session Autoplay for the current queue (Queue kill switch).
          * Re-inits from [KEY_CONTINUOUS_PLAY_ENABLED] on each new context start.

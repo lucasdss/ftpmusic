@@ -1629,6 +1629,60 @@ class PlaybackManager @Inject constructor(
     }
 
     /**
+     * Drop later autoplay rows covered by a new dislike. The current row stays
+     * until skip moves off it. User-queued rows stay. Party queue is untouched.
+     */
+    fun removeLaterAutoplayMatches(ban: DislikeBan, banArtistName: String?) {
+        val merged = dualQueue.getMerged()
+        val current = currentCanonicalIndex()
+        val rows = merged.mapIndexed { index, item ->
+            val extras = item.mediaMetadata.extras
+            QueueDislikeRow(
+                index = index,
+                mediaId = item.mediaId,
+                albumId = extras?.getString("albumId")?.takeIf { it.isNotBlank() },
+                artistId = extras?.getString("artistId")?.takeIf { it.isNotBlank() },
+                artistName = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() },
+                autoplay = item.isAutoplay(),
+            )
+        }
+        val indices = dislikeTrimIndices(
+            partyBlocks = partyBlocksNative(),
+            rows = rows,
+            currentIndex = current,
+            ban = ban,
+            banArtistName = banArtistName,
+        )
+        if (indices.isEmpty()) return
+        // Cast batch remove otherwise reloads the receiver at 0:00 and races queueNext.
+        if (PlayerHolder.isCasting) {
+            removeCastEntriesWithoutReload(indices)
+        } else {
+            removeFromQueueBatch(indices)
+        }
+    }
+
+    /** Receiver queueRemoveItems for later rows. Leaves the playhead and position. */
+    private fun removeCastEntriesWithoutReload(indices: Collection<Int>) {
+        val sorted = indices.sortedDescending()
+        val (removed, _) = optimist.removeBatchOptimistic(sorted)
+        if (removed.isEmpty()) return
+        syncDualQueueToPlayer()
+        val (tracks, urls) = buildQueueStateFromDual()
+        if (tracks.isEmpty()) {
+            scope.launch { persistenceManager.clear() }
+        } else {
+            persistenceSave(tracks, urls, currentCanonicalIndex().coerceAtLeast(0))
+        }
+        val entryIds = removed.map { it.queueEntryId() }.filter { it > 0 }
+        if (entryIds.isNotEmpty()) {
+            castQueueListener?.invoke(CastQueueAction.RemoveAll(entryIds))
+        } else {
+            optimist.commit()
+        }
+    }
+
+    /**
      * Trim upcoming items after the current track (keep Now Playing).
      * Cast: ClearAndPlay remaining Dual. Persist Dual (ADR 0067); clear Room only
      * when nothing remains.

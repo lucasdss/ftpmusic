@@ -98,6 +98,7 @@ import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.playback.AutoBrowseIds
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.ui.*
@@ -158,6 +159,7 @@ fun PlayerBar(
     onShuffleToggle: () -> Unit = {},
     onToggleLike: () -> Unit = {},
     onToggleDislike: () -> Unit = {},
+    onDislikeArtist: () -> Unit = {},
     onDownload: () -> Unit = {},
     onRate: (Int) -> Unit = {},
     onArtistClick: () -> Unit = {},
@@ -370,6 +372,7 @@ fun PlayerBar(
                             onShuffleToggle = onShuffleToggle,
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
+                            onDislikeArtist = onDislikeArtist,
                             onDownload = onDownload,
                             queueOpen = showQueue,
                             queueFraction = queueFraction,
@@ -1121,6 +1124,7 @@ private fun ColumnScope.PlayerMainBody(
     onShuffleToggle: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
+    onDislikeArtist: () -> Unit,
     onDownload: () -> Unit,
     onSaveTrackToPlaylist: () -> Unit = {},
     onShareTrack: () -> Unit = {},
@@ -1301,6 +1305,9 @@ private fun ColumnScope.PlayerMainBody(
                 isDownloaded = isCurrentTrackDownloaded,
                 onToggleLike = onToggleLike,
                 onToggleDislike = onToggleDislike,
+                onDislikeArtist = onDislikeArtist,
+                isRadio = state.mediaType == "radio" ||
+                    (state.trackId?.let { AutoBrowseIds.isRadioMediaId(it) } == true),
                 onShowLyrics = onShowLyrics,
                 onDownload = onDownload,
                 partyAvailable = partyAvailable,
@@ -3016,6 +3023,8 @@ data class PlayerBarState(
     val expanded: Boolean = false,
     val colors: PlayerBarColors = PlayerBarColors(),
     val trackId: String? = null,
+    /** "radio" hides like/dislike. Session commands already reject radio. */
+    val mediaType: String = "music",
     val lyricsText: String? = null,
     val lyricLines: List<LyricLine> = emptyList(),
     val lyricsLoading: Boolean = false,
@@ -3341,6 +3350,8 @@ private fun NowPlayingActionBar(
     isDownloaded: Boolean,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
+    onDislikeArtist: () -> Unit,
+    isRadio: Boolean = false,
     onShowLyrics: () -> Unit,
     onDownload: () -> Unit,
     partyAvailable: Boolean,
@@ -3353,6 +3364,7 @@ private fun NowPlayingActionBar(
     onOpenPartySuggestions: () -> Unit,
 ) {
     val chrome = LocalPlayerChromePrefs.current
+    val dislikeArtistLabel = stringResource(R.string.player_dislike_artist)
     val likeDescription = stringResource(if (isStarred) R.string.player_unlike else R.string.player_like)
     val dislikeDescription = stringResource(
         if (isDisliked) R.string.player_remove_dislike else R.string.player_dislike,
@@ -3367,7 +3379,7 @@ private fun NowPlayingActionBar(
         horizontalArrangement = Arrangement.spacedBy(spacingXS(), Alignment.CenterHorizontally),
         verticalAlignment = Alignment.Top,
     ) {
-        if (chrome.showReactionsAndRating) {
+        if (chrome.showReactionsAndRating && !isRadio) {
             NpNamedAction(
                 icon = Icons.Filled.ThumbUp,
                 label = stringResource(R.string.player_like),
@@ -3383,6 +3395,8 @@ private fun NowPlayingActionBar(
                 tint = if (isDisliked) DestructiveRed else NpReactionChrome.idleIcon,
                 tag = "now_playing_dislike",
                 onClick = onToggleDislike,
+                onLongClick = onDislikeArtist,
+                longClickLabel = dislikeArtistLabel,
             )
         }
         if (partyAvailable || partyActive || partyStarting) {
@@ -3419,6 +3433,7 @@ private fun NowPlayingActionBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RowScope.NpNamedAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -3427,12 +3442,25 @@ private fun RowScope.NpNamedAction(
     tint: Color,
     tag: String,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
 ) {
+    val gesture = if (onLongClick != null) {
+            Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = longClickLabel,
+            role = Role.Button,
+            hapticFeedbackEnabled = false,
+        )
+    } else {
+        Modifier.clickable(onClick = onClick, role = Role.Button)
+    }
     Column(
         Modifier
             .weight(1f)
             .heightIn(min = adp(48f))
-            .clickable(onClick = onClick, role = Role.Button)
+            .then(gesture)
             .semantics { contentDescription = spoken }
             .testTag(tag)
             .padding(vertical = spacingXS()),

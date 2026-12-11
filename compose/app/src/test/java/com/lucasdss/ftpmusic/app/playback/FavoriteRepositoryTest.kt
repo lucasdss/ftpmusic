@@ -171,6 +171,47 @@ class FavoriteRepositoryTest {
     }
 
     @Test
+    fun `dislikeTrack runs follow-up before the server unstar`() = runTest {
+        val api = mockk<SubsonicApi>(relaxed = true)
+        val follow = mockk<DislikeFollowUp>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val storage = mockk<SecureStorage>(relaxed = true)
+        every { storage.get(SecureStorage.KEY_USERNAME) } returns "user"
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
+        coEvery { trackDao.isTrackStarred(any()) } returns true
+        coEvery { trackDao.isTrackDisliked(any()) } returns true
+        val r = FavoriteRepository(
+            api,
+            storage,
+            mockk(relaxed = true),
+            trackDao,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            follow,
+        )
+
+        r.dislikeTrack("t1", announce = false)
+
+        coVerifyOrder {
+            follow.after(DislikeBan.Track("t1"), clearedStar = true, announce = false)
+            api.unstar(any(), id = "t1")
+        }
+    }
+
+    @Test
+    fun `dislikeArtist inserts a ledger row when the cache has none`() = runTest {
+        val metadataDao = mockk<com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao>(relaxed = true)
+        coEvery { metadataDao.getArtistLedgerName("ar-1") } returns null
+        coEvery { metadataDao.getArtistById("ar-1") } returns null
+        coEvery { metadataDao.isArtistDisliked("ar-1") } returns true
+        val r = repo(metadataDao = metadataDao)
+
+        r.dislikeArtist("ar-1", displayName = "Ada")
+
+        coVerify { metadataDao.insertArtistLedgerIfAbsent("ar-1", "Ada") }
+    }
+
+    @Test
     fun `clearDislikeTrack clears the local flag`() = runTest {
         val trackDao = mockk<TrackDao>(relaxed = true)
         val r = repo(trackDao = trackDao)

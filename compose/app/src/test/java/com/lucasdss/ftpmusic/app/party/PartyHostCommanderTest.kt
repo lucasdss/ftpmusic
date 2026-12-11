@@ -13,6 +13,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -340,13 +343,20 @@ class PartyHostCommanderTest {
         val commander = PartyHostCommander(api, mirror, fence)
         every {
             api.resolveSuggestion("s1", "token", "sug-1", PartySuggestionAction.PlayNow, 1)
-        } returns PartyCasResult.Err("transport failed")
-
-        commander.resolveSuggestion("sug-1", PartySuggestionAction.PlayNow)
-        awaitVerify {
-            assertEquals(1, mirror.pendingSuggestions.value.size)
-            assertEquals("sug-1", mirror.pendingSuggestions.value.first().id)
+        } answers {
+            // The inbox can drop the row while the request is in flight.
+            mirror.removeSuggestion("sug-1")
+            PartyCasResult.Err("transport failed")
         }
+
+        val ok = resolveAndAwait(commander, "sug-1", PartySuggestionAction.PlayNow)
+
+        assertFalse(ok)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-1", PartySuggestionAction.PlayNow, 1)
+        }
+        assertEquals(listOf("sug-1"), mirror.pendingSuggestions.value.map { it.id })
+        assertTrue(mirror.resolvedSuggestions.value.none { it.id == "sug-1" })
     }
 
     @Test
@@ -369,13 +379,159 @@ class PartyHostCommanderTest {
             api.resolveSuggestion("s1", "token", "sug-2", PartySuggestionAction.Add, 1)
         } returns PartyCasResult.Ok(session(2))
 
-        commander.resolveSuggestion("sug-2", PartySuggestionAction.Add)
-        awaitVerify {
-            assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-2" })
-            val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-2" }
-            assertEquals("accepted", resolved.status)
-            assertEquals("add", resolved.action)
+        val ok = resolveAndAwait(commander, "sug-2", PartySuggestionAction.Add)
+
+        assertTrue(ok)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-2", PartySuggestionAction.Add, 1)
         }
+        assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-2" })
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-2" }
+        assertEquals("accepted", resolved.status)
+        assertEquals("add", resolved.action)
+    }
+
+    @Test
+    fun resolveSuggestion_playNow_acceptsTrackSuggestion() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-d",
+                trackId = "t9",
+                artist = "Artist Name",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-d", PartySuggestionAction.PlayNow, 1)
+        } returns PartyCasResult.Ok(session(2))
+
+        val ok = resolveAndAwait(commander, "sug-d", PartySuggestionAction.PlayNow)
+
+        assertTrue(ok)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-d", PartySuggestionAction.PlayNow, 1)
+        }
+        assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-d" })
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-d" }
+        assertEquals("accepted", resolved.status)
+        assertEquals("play_now", resolved.action)
+    }
+
+    @Test
+    fun resolveSuggestion_playNow_acceptsAlbumSuggestion() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-album",
+                trackId = "",
+                kind = "album",
+                albumId = "alb-1",
+                artist = "Album Artist",
+                title = "Album",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-album", PartySuggestionAction.PlayNow, 1)
+        } returns PartyCasResult.Ok(session(2))
+
+        val ok = resolveAndAwait(commander, "sug-album", PartySuggestionAction.PlayNow)
+
+        assertTrue(ok)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-album", PartySuggestionAction.PlayNow, 1)
+        }
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-album" }
+        assertEquals("accepted", resolved.status)
+        assertEquals("play_now", resolved.action)
+        assertEquals("alb-1", resolved.albumId)
+    }
+
+    @Test
+    fun resolveSuggestion_decline_marksDeclinedAndSkipsApplier() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-dec",
+                trackId = "t9",
+                artist = "Artist Name",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-dec", PartySuggestionAction.Decline, 1)
+        } returns PartyCasResult.Ok(session(2))
+        var applied = 0
+        commander.localTransportApplier = { applied++ }
+
+        val ok = resolveAndAwait(commander, "sug-dec", PartySuggestionAction.Decline)
+
+        assertTrue(ok)
+        assertEquals(0, applied)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-dec", PartySuggestionAction.Decline, 1)
+        }
+        assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-dec" })
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-dec" }
+        assertEquals("declined", resolved.status)
+        assertEquals("decline", resolved.action)
+    }
+
+    @Test
+    fun resolveSuggestion_retriesConflictThenAccepts() {
+        val api = mockk<PartyApiClient>()
+        val mirror = PartySessionMirror()
+        mirror.setCreds("s1", "token")
+        mirror.updateSession(session(1))
+        mirror.offerSuggestion(
+            PartySuggestion(
+                id = "sug-c",
+                trackId = "t9",
+                status = "pending",
+                suggestedByMemberId = "g1",
+            ),
+        )
+        val fence = PartyActiveFence().also { it.setActive(true) }
+        val commander = PartyHostCommander(api, mirror, fence)
+        every {
+            api.resolveSuggestion("s1", "token", "sug-c", PartySuggestionAction.PlayNow, 1)
+        } returns PartyCasResult.Conflict(session(2))
+        every {
+            api.resolveSuggestion("s1", "token", "sug-c", PartySuggestionAction.PlayNow, 2)
+        } returns PartyCasResult.Ok(session(3))
+
+        val ok = resolveAndAwait(commander, "sug-c", PartySuggestionAction.PlayNow)
+
+        assertTrue(ok)
+        assertEquals(3L, mirror.revision())
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-c", PartySuggestionAction.PlayNow, 1)
+        }
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-c", PartySuggestionAction.PlayNow, 2)
+        }
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-c" }
+        assertEquals("accepted", resolved.status)
+        assertEquals("play_now", resolved.action)
     }
 
     @Test
@@ -557,13 +713,33 @@ class PartyHostCommanderTest {
         val applied = mutableListOf<PartySessionDocument>()
         commander.localTransportApplier = { applied += it }
 
-        commander.resolveSuggestion("sug-3", PartySuggestionAction.PlayNext)
-        awaitVerify {
-            assertEquals(1, applied.size)
-            assertEquals(listOf("t1", "t9", "t2"), applied.first().queue.map { it.trackId })
-            assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-3" })
-            assertEquals("accepted", mirror.resolvedSuggestions.value.first { it.id == "sug-3" }.status)
+        val ok = resolveAndAwait(commander, "sug-3", PartySuggestionAction.PlayNext)
+
+        assertTrue(ok)
+        verify(exactly = 1) {
+            api.resolveSuggestion("s1", "token", "sug-3", PartySuggestionAction.PlayNext, 1)
         }
+        assertEquals(1, applied.size)
+        assertEquals(listOf("t1", "t9", "t2"), applied.first().queue.map { it.trackId })
+        assertTrue(mirror.pendingSuggestions.value.none { it.id == "sug-3" })
+        val resolved = mirror.resolvedSuggestions.value.first { it.id == "sug-3" }
+        assertEquals("accepted", resolved.status)
+        assertEquals("play_next", resolved.action)
+    }
+
+    private fun resolveAndAwait(
+        commander: PartyHostCommander,
+        suggestionId: String,
+        action: PartySuggestionAction,
+    ): Boolean {
+        val latch = CountDownLatch(1)
+        val ok = AtomicBoolean(false)
+        commander.resolveSuggestion(suggestionId, action) { result ->
+            ok.set(result)
+            latch.countDown()
+        }
+        assertTrue("resolve did not finish", latch.await(2, TimeUnit.SECONDS))
+        return ok.get()
     }
 
     private fun awaitVerify(timeoutMs: Long = 2_000L, block: () -> Unit) {

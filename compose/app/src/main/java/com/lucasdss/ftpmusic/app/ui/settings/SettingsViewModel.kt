@@ -76,6 +76,8 @@ data class SettingsUiState(
     val isTesting: Boolean = false,
     val journalCap: Int = 100,
     val continuousPlayEnabled: Boolean = true,
+    /** Dislike of the current song skips. Missing pref means on. */
+    val dislikeSkipCurrent: Boolean = true,
     /** ADR-0135: Add to Queue placement (Apple/Spotify vs YTM). */
     val addToQueuePlacement: com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement =
         com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement.MANUAL_END,
@@ -270,6 +272,8 @@ class SettingsViewModel @Inject constructor(
             password = storage.get(SecureStorage.KEY_PASSWORD) ?: "",
             journalCap = resolvedJournalCap,
             continuousPlayEnabled = resolvedContinuousPlay,
+            dislikeSkipCurrent = storage.get(SecureStorage.KEY_DISLIKE_SKIP_CURRENT)
+                ?.toBooleanStrictOrNull() ?: true,
             addToQueuePlacement = com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement.fromKey(
                 storage.get(SecureStorage.KEY_ADD_TO_QUEUE_PLACEMENT),
             ),
@@ -798,6 +802,12 @@ class SettingsViewModel @Inject constructor(
         playbackManager.setContinuousPlayEnabled(enabled)
         _state.value = _state.value.copy(continuousPlayEnabled = enabled)
         storage.put(SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED, enabled.toString())
+    }
+
+    /** Skip the song that is playing when it is disliked. Default on. */
+    fun setDislikeSkipCurrent(enabled: Boolean) {
+        _state.value = _state.value.copy(dislikeSkipCurrent = enabled)
+        storage.put(SecureStorage.KEY_DISLIKE_SKIP_CURRENT, enabled.toString())
     }
 
     /** User-selected overwrite behavior when starting a context with a non-empty priority queue. */

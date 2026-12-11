@@ -1218,7 +1218,7 @@ class MediaSessionCallback(
                 // session buttons / ThumbRating / notification (ADR-0118).
                 when (action) {
                     MediaSessionReactionCommands.ACTION_LIKE -> controllerRef.toggleLike(trackId)
-                    else -> controllerRef.toggleDislike(trackId)
+                    else -> controllerRef.toggleDislike(trackId, announce = false)
                 }
                 SessionResult(SessionResult.RESULT_SUCCESS)
             } catch (e: Exception) {
@@ -1313,7 +1313,8 @@ class MediaSessionCallback(
                     !rating.isRated -> {
                         when {
                             current.isStarred -> controllerRef.toggleLike(trackId, wasStarred = true)
-                            current.isDisliked -> controllerRef.toggleDislike(trackId, wasDisliked = true)
+                            current.isDisliked ->
+                                controllerRef.toggleDislike(trackId, wasDisliked = true, announce = false)
                             else -> Unit
                         }
                     }
@@ -1326,7 +1327,7 @@ class MediaSessionCallback(
 
                     else -> {
                         if (!current.isDisliked) {
-                            controllerRef.toggleDislike(trackId, wasDisliked = false)
+                            controllerRef.toggleDislike(trackId, wasDisliked = false, announce = false)
                         }
                     }
                 }

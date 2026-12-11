@@ -455,7 +455,29 @@ fun FtpmusicNavHost() {
         }
     }
 
+    val dislikeSnackbar = remember { SnackbarHostState() }
+    val dislikeUndo = stringResource(R.string.player_dislike_undo)
+    val dislikeMixes = stringResource(R.string.player_dislike_mixes)
+    val dislikeArtistMixes = stringResource(R.string.player_dislike_artist_mixes)
+    LaunchedEffect(playbackViewModel, dislikeUndo, dislikeMixes, dislikeArtistMixes) {
+        playbackViewModel.dislikeNotices.collect { notice ->
+            val message = when (notice.kind) {
+                com.lucasdss.ftpmusic.app.playback.DislikeNoticeKind.Mixes -> dislikeMixes
+                com.lucasdss.ftpmusic.app.playback.DislikeNoticeKind.Artist -> dislikeArtistMixes
+            }
+            val result = dislikeSnackbar.showSnackbar(
+                message = message,
+                actionLabel = if (notice.undo != null) dislikeUndo else null,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                notice.undo?.let { playbackViewModel.undoDislike(it) }
+            }
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(dislikeSnackbar) },
         bottomBar = {
             Column(Modifier.navigationBarsPadding()) {
                 // ADR-0070 / ADR-0187: idle mini stays out of this bar. Overlay +
@@ -1411,6 +1433,7 @@ fun FtpmusicNavHost() {
                                 colors = nowPlayingPlayerColors,
                                 expanded = true,
                                 trackId = playbackState.currentTrackId,
+                                mediaType = playbackState.mediaType,
                                 lyricsText = lyricsText,
                                 lyricLines = lyricLines,
                                 lyricsLoading = lyricsLoading,
@@ -1432,6 +1455,7 @@ fun FtpmusicNavHost() {
                             onShuffleToggle = onShuffleToggle,
                             onToggleLike = onToggleLike,
                             onToggleDislike = onToggleDislike,
+                            onDislikeArtist = { playbackViewModel.dislikeCurrentArtist() },
                             onDownload = onDownload,
                             onDownloadTrack = { id -> playbackViewModel.downloadTrack(id, appContext) },
                             onSaveTrackToPlaylist = {

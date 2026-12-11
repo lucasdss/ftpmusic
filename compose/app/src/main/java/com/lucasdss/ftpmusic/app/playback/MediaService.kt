@@ -3875,20 +3875,26 @@ class MediaService : MediaLibraryService() {
                             .toSet()
                         val dislikedAlbumIds = metadataDao.getDislikedAlbumIds().toSet()
                         val dislikedArtistIds = metadataDao.getDislikedArtistIds().toSet()
+                        val dislikedArtistNames = metadataDao.getDislikedArtistNames().toSet()
                         val similar = fetched.filter { track ->
-                            if (track.id in currentTrackIds) return@filter false
+                            val known = knownById[track.id]
                             // Some servers omit albumId/artistId on
                             // similar-songs payloads; fall back to Room so an
-                            // album/artist dislike cannot leak.
-                            val albumId = track.albumId ?: knownById[track.id]?.albumId
-                            val artistId = track.artistId ?: knownById[track.id]?.artistId
-                            !ContinuousPlayLoader.isExcluded(
+                            // album/artist dislike cannot leak. Name-only rows
+                            // that are not in Room still honor artist dislikes.
+                            val albumId = track.albumId ?: known?.albumId
+                            val artistId = track.artistId ?: known?.artistId
+                            !ContinuousPlayLoader.isSimilarExcluded(
                                 trackId = track.id,
                                 albumId = albumId,
                                 artistId = artistId,
+                                artistName = track.artist,
+                                knownInRoom = known != null,
+                                inCurrentQueue = track.id in currentTrackIds,
                                 excludedTrackIds = dislikedTrackIds,
                                 excludedAlbumIds = dislikedAlbumIds,
                                 excludedArtistIds = dislikedArtistIds,
+                                dislikedArtistNames = dislikedArtistNames,
                             )
                         }
                         if (similar.isNotEmpty()) {

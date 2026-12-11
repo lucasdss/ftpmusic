@@ -195,6 +195,74 @@ class FavoriteTest {
     }
 
     @Test
+    fun `undo restores a star this dislike cleared and does not restar otherwise`() = runTest {
+        val favoriteRepo = mockk<FavoriteRepository>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val (viewModel, _) = vm(favoriteRepo, trackDao)
+
+        viewModel.undoDislike(DislikeUndo.Track("t-star", restoreStar = true))
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify { favoriteRepo.likeTrack("t-star") }
+        coVerify(exactly = 0) { favoriteRepo.clearDislikeTrack("t-star") }
+
+        viewModel.undoDislike(DislikeUndo.Track("t-plain", restoreStar = false))
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify { favoriteRepo.clearDislikeTrack("t-plain") }
+        coVerify(exactly = 0) { favoriteRepo.likeTrack("t-plain") }
+    }
+
+    @Test
+    fun `dislikeCurrentArtist bans the playing artist`() = runTest {
+        val favoriteRepo = mockk<FavoriteRepository>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        coEvery { trackDao.getTrack("track-a") } returns TrackEntity(id = "track-a", title = "T", artistId = "ar-1")
+        val (viewModel, provider) = vm(favoriteRepo, trackDao)
+        provider.emit(PlaybackState(currentTrackId = "track-a", artistId = "ar-1"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.dislikeCurrentArtist()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify { favoriteRepo.dislikeArtist("ar-1", displayName = any()) }
+    }
+
+    @Test
+    fun `undo does not skip and album and artist undo use the matching clear`() = runTest {
+        val favoriteRepo = mockk<FavoriteRepository>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val (viewModel, provider) = vm(favoriteRepo, trackDao)
+        provider.emit(PlaybackState(currentTrackId = "t-stay"))
+
+        viewModel.undoDislike(DislikeUndo.Track("t-stay", restoreStar = true))
+        viewModel.undoDislike(DislikeUndo.Album("al-1", restoreStar = true))
+        viewModel.undoDislike(DislikeUndo.Artist("ar-1", restoreStar = false))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify { favoriteRepo.likeTrack("t-stay") }
+        coVerify { favoriteRepo.likeAlbum("al-1") }
+        coVerify { favoriteRepo.clearDislikeArtist("ar-1") }
+        assertFalse(provider.skipNextCalled)
+        assertEquals(-1f, provider.lastSeekFraction)
+        assertTrue(provider.updateExtraStateCalled)
+    }
+
+    @Test
+    fun `radio dislike does not write a track ban`() = runTest {
+        val favoriteRepo = mockk<FavoriteRepository>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val (viewModel, provider) = vm(favoriteRepo, trackDao)
+        provider.emit(PlaybackState(currentTrackId = "radio:1", mediaType = "radio"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleDislike()
+        viewModel.dislikeCurrentArtist()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { favoriteRepo.dislikeTrack(any(), any()) }
+        coVerify(exactly = 0) { favoriteRepo.dislikeArtist(any(), any(), any()) }
+    }
+
+    @Test
     fun `rateCurrent writes local rating then syncs best effort`() = runTest {
         val favoriteRepo = mockk<FavoriteRepository>(relaxed = true)
         val trackDao = mockk<TrackDao>(relaxed = true)
