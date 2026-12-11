@@ -176,6 +176,9 @@ class BtConnectionReceiver : BroadcastReceiver() {
                 "policy=allow mode=$mode sdk=$sdkInt $sourceTag",
             )
             BtResumeEvents.record("allow", "mode=$mode sdk=$sdkInt $sourceTag")
+            // Warm and cold connects both reach this allow branch. Clear the
+            // unplug hold before play so focus-gain does not pause the car.
+            A2dpSpeakerHold.clear()
             MediaServiceStartRequest.btAutoplaySource = source
             val result = starter(context)
             android.util.Log.i(

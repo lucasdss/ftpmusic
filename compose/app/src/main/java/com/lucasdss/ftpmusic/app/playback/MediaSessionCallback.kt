@@ -180,6 +180,19 @@ class MediaSessionCallback(
             pausePartyForRemoteStop(session, party)
             return SessionResult.RESULT_INFO_SKIPPED
         }
+        if (playerCommand == Player.COMMAND_STOP && A2dpSpeakerHold.held && !PlayerHolder.isCasting) {
+            pauseForCarUnplug(session, "command_stop")
+            return SessionResult.RESULT_INFO_SKIPPED
+        }
+        if ((party == null || !party.isPartyActive()) &&
+            playerCommand == Player.COMMAND_PLAY_PAUSE &&
+            A2dpSpeakerHold.held &&
+            !PlayerHolder.isCasting &&
+            !sessionPlayerIsPlaying(session)
+        ) {
+            pauseForCarUnplug(session, "command_play")
+            return SessionResult.RESULT_INFO_SKIPPED
+        }
         if (IgnoreRemoteStop.shouldRemapPlayerStop(ignoreRemoteStop(), playerCommand)) {
             session.player.pause()
             android.util.Log.i("ftpmusic-bt", "ignore remote STOP → pause (player command)")
@@ -205,9 +218,13 @@ class MediaSessionCallback(
                         sessionPlaying = commander.sessionIsPlaying(),
                         playerIsPlaying = session.player.isPlaying,
                     )
-                    if (pause) {
+                    if (pause || A2dpSpeakerHold.held) {
+                        if (!pause && A2dpSpeakerHold.held) {
+                            pauseForCarUnplug(session, "command_play")
+                        }
                         commander.pause(session.player.currentPosition.coerceAtLeast(0L))
                     } else {
+                        A2dpSpeakerHold.clear()
                         commander.play()
                     }
                     "play_pause"
@@ -234,7 +251,32 @@ class MediaSessionCallback(
                 return SessionResult.RESULT_INFO_SKIPPED
             }
         }
+        if (playerCommand == Player.COMMAND_PLAY_PAUSE &&
+            !sessionPlayerIsPlaying(session) &&
+            !A2dpSpeakerHold.held
+        ) {
+            A2dpSpeakerHold.clear()
+        }
         return SessionResult.RESULT_SUCCESS
+    }
+
+    /** Car unplug must not start the phone speaker or idle the queue via STOP. */
+    private fun pauseForCarUnplug(session: MediaSession, via: String) {
+        try {
+            session.player.pause()
+        } catch (_: Exception) {
+        }
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-bt",
+            "result=speaker_resume_blocked via=$via",
+        )
+        BtResumeEvents.record("speaker_resume_blocked", "via=$via")
+    }
+
+    private fun sessionPlayerIsPlaying(session: MediaSession): Boolean = try {
+        session.player.isPlaying
+    } catch (_: Exception) {
+        false
     }
 
     override fun onMediaButtonEvent(
@@ -252,6 +294,15 @@ class MediaSessionCallback(
                 pausePartyForRemoteStop(session, party)
                 return true
             }
+        }
+        if (event != null &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP &&
+            A2dpSpeakerHold.held &&
+            !PlayerHolder.isCasting
+        ) {
+            pauseForCarUnplug(session, "media_stop")
+            return true
         }
         if (event != null &&
             event.action == KeyEvent.ACTION_DOWN &&
@@ -283,7 +334,13 @@ class MediaSessionCallback(
                         return true
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        commander.play()
+                        if (A2dpSpeakerHold.held) {
+                            pauseForCarUnplug(session, "media_play")
+                            commander.pause(session.player.currentPosition.coerceAtLeast(0L))
+                        } else {
+                            A2dpSpeakerHold.clear()
+                            commander.play()
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> {
@@ -296,9 +353,13 @@ class MediaSessionCallback(
                             sessionPlaying = commander.sessionIsPlaying(),
                             playerIsPlaying = session.player.isPlaying,
                         )
-                        if (pause) {
+                        if (pause || A2dpSpeakerHold.held) {
+                            if (!pause && A2dpSpeakerHold.held) {
+                                pauseForCarUnplug(session, "media_play")
+                            }
                             commander.pause(session.player.currentPosition.coerceAtLeast(0L))
                         } else {
+                            A2dpSpeakerHold.clear()
                             commander.play()
                         }
                         return true
@@ -313,6 +374,16 @@ class MediaSessionCallback(
             if (action != null) {
                 noteMediaButtonTransport(action, session)
             }
+            val willPlay = when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY -> true
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> !sessionPlayerIsPlaying(session)
+                else -> false
+            }
+            if (willPlay && A2dpSpeakerHold.held && !PlayerHolder.isCasting) {
+                pauseForCarUnplug(session, "media_play")
+                return true
+            }
+            if (willPlay) A2dpSpeakerHold.clear()
         }
         return super.onMediaButtonEvent(session, controllerInfo, intent)
     }
@@ -1267,6 +1338,7 @@ class MediaSessionCallback(
                     }
                     if (wasEmpty && player.mediaItemCount > 0) {
                         player.prepare()
+                        A2dpSpeakerHold.clear()
                         player.play()
                     }
                 }

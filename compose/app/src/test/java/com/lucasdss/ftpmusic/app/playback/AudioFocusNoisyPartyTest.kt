@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -33,6 +34,7 @@ class AudioFocusNoisyPartyTest {
         injectField(service, "partyHostCommander", party)
         PlayerHolder.player = player
         PlayerHolder.isCasting = false
+        A2dpSpeakerHold.resetForTests()
         listener = playerListener(service)
     }
 
@@ -40,6 +42,7 @@ class AudioFocusNoisyPartyTest {
     fun tearDown() {
         PlayerHolder.player = null
         PlayerHolder.isCasting = false
+        A2dpSpeakerHold.resetForTests()
     }
 
     @Test
@@ -86,6 +89,40 @@ class AudioFocusNoisyPartyTest {
         )
 
         verify(exactly = 0) { party.pause(any()) }
+    }
+
+    @Test
+    fun focusGainWhileUnpluggedPausesPhoneSpeaker() {
+        BtResumeEvents.resetForTests()
+        A2dpSpeakerHold.hold()
+        every { party.isPartyActive() } returns false
+
+        listener.onPlayWhenReadyChanged(
+            true,
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+        )
+
+        verify(exactly = 1) { player.pause() }
+        assertTrue(BtResumeEvents.recent().any { it.contains("speaker_resume_blocked") })
+    }
+
+    @Test
+    fun becomingNoisyHoldsSoLaterFocusGainPauses() {
+        BtResumeEvents.resetForTests()
+        A2dpSpeakerHold.resetForTests()
+        every { party.isPartyActive() } returns false
+
+        listener.onPlayWhenReadyChanged(
+            false,
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+        )
+        assertTrue(A2dpSpeakerHold.held)
+
+        listener.onPlayWhenReadyChanged(
+            true,
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+        )
+        verify(exactly = 1) { player.pause() }
     }
 
     private fun playerListener(service: MediaService): Player.Listener {

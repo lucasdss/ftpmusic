@@ -11,6 +11,7 @@ import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +23,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class MediaSessionCallbackIgnoreRemoteStopTest {
+
+    @After
+    fun tearDown() {
+        A2dpSpeakerHold.resetForTests()
+        BtResumeEvents.resetForTests()
+    }
 
     @Test
     fun stopRemapsToPause() {
@@ -66,6 +73,30 @@ class MediaSessionCallbackIgnoreRemoteStopTest {
         )
         verify(exactly = 0) { player.pause() }
         verify(exactly = 0) { player.stop() }
+    }
+
+    @Test
+    fun stopAndPlayWhileUnpluggedStayPaused() {
+        A2dpSpeakerHold.hold()
+        val player = mockk<Player>(relaxed = true)
+        every { player.isPlaying } returns false
+        val session = mockk<MediaSession>(relaxed = true)
+        every { session.player } returns player
+        val disabled = callback(ignore = false)
+        val controller = mockk<MediaSession.ControllerInfo>(relaxed = true)
+
+        assertEquals(
+            SessionResult.RESULT_INFO_SKIPPED,
+            disabled.onPlayerCommandRequest(session, controller, Player.COMMAND_STOP),
+        )
+        assertEquals(
+            SessionResult.RESULT_INFO_SKIPPED,
+            disabled.onPlayerCommandRequest(session, controller, Player.COMMAND_PLAY_PAUSE),
+        )
+        assertTrue(A2dpSpeakerHold.held)
+        verify(exactly = 2) { player.pause() }
+        verify(exactly = 0) { player.stop() }
+        verify(exactly = 0) { player.play() }
     }
 
     private fun mediaStop(action: Int): Intent =

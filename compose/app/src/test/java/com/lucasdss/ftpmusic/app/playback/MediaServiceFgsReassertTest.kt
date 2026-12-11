@@ -37,6 +37,7 @@ class MediaServiceFgsReassertTest {
     @Before
     fun setUp() {
         BtResumeEvents.clear()
+        A2dpSpeakerHold.resetForTests()
         service = spyk(MediaService())
         // startForeground is final on Service (not interceptable on Robolectric
         // android.jar classes) — stub the internal indirection instead.
@@ -57,6 +58,7 @@ class MediaServiceFgsReassertTest {
     @After
     fun tearDown() {
         PlayerHolder.isCasting = false
+        A2dpSpeakerHold.resetForTests()
         BtResumeEvents.clear()
     }
 
@@ -496,6 +498,23 @@ class MediaServiceFgsReassertTest {
         verify { player.play() }
         verify(exactly = 0) { player.prepare() }
         assertTrue(BtResumeEvents.recent().any { it.contains("autoplay") && !it.contains("rebind") })
+    }
+
+    @Test
+    fun `applyBtPlayAfterSeat plays when unplug hold is set and A2DP is not the output yet`() {
+        A2dpSpeakerHold.hold()
+        val player = mockOfflineQueuePlayer(currentIndex = 0, ids = listOf("a"))
+        every { player.isPlaying } returns false
+        service.applyBtPlayAfterSeat(
+            player = player,
+            sdkInt = 37,
+            userInitiated = false,
+            networkBlocked = false,
+            cancelResumeNotif = {},
+            a2dpOutputActive = false,
+        )
+        verify { player.play() }
+        assertTrue(A2dpSpeakerHold.held)
     }
 
     @Test

@@ -69,7 +69,12 @@ class MediaActionReceiver : BroadcastReceiver() {
     internal fun dispatchCommand(player: Player, commandCode: Long) {
         when (commandCode) {
             Player.COMMAND_PLAY_PAUSE.toLong() -> {
-                if (player.isPlaying) player.pause() else player.play()
+                if (player.isPlaying) {
+                    player.pause()
+                } else {
+                    A2dpSpeakerHold.clear()
+                    player.play()
+                }
             }
 
             Player.COMMAND_SEEK_TO_NEXT.toLong() -> {

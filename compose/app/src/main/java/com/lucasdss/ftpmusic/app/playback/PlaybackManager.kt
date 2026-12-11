@@ -2274,6 +2274,7 @@ class PlaybackManager @Inject constructor(
         startIndex: Int,
         positionMs: Long = 0L,
     ) {
+        A2dpSpeakerHold.clear()
         if (!PlayerHolder.isCasting) {
             queueManager.playAll(merged, startIndex, positionMs)
             return

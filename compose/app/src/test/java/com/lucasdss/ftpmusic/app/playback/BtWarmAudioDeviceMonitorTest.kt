@@ -75,6 +75,7 @@ class BtWarmAudioDeviceMonitorTest {
         every { ctx.applicationContext } returns ctx
         val storage = mockk<SecureStorage>(relaxed = true)
         val am = mockk<AudioManager>(relaxed = true)
+        every { am.getDevices(any()) } returns emptyArray()
         val handler = Handler(Looper.getMainLooper())
         var dispatched = 0
         val monitor = BtWarmAudioDeviceMonitor(
@@ -103,6 +104,7 @@ class BtWarmAudioDeviceMonitorTest {
         every { ctx.applicationContext } returns ctx
         val storage = mockk<SecureStorage>(relaxed = true)
         val am = mockk<AudioManager>(relaxed = true)
+        every { am.getDevices(any()) } returns emptyArray()
         val callbackSlot = slot<AudioDeviceCallback>()
         every { am.registerAudioDeviceCallback(any(), any()) } answers {
             callbackSlot.captured = firstArg()
@@ -142,5 +144,59 @@ class BtWarmAudioDeviceMonitorTest {
         assertEquals(1, castingReads)
         assertTrue(BtResumeEvents.recent().any { it.contains("warm_a2dp") && it.contains("macPresent=true") })
         assertEquals(1, BtResumeEvents.recent().size)
+    }
+
+    @Test
+    fun removedA2dpNotifiesAndIgnoresSpeaker() {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        val am = mockk<AudioManager>(relaxed = true)
+        every { am.getDevices(any()) } returns emptyArray()
+        val callbackSlot = slot<AudioDeviceCallback>()
+        every { am.registerAudioDeviceCallback(any(), any()) } answers {
+            callbackSlot.captured = firstArg()
+        }
+        var removed = 0
+        val monitor = BtWarmAudioDeviceMonitor(
+            context = ctx,
+            storage = mockk(relaxed = true),
+            audioManager = am,
+            mainHandler = Handler(Looper.getMainLooper()),
+            onA2dpRemoved = { removed++ },
+        )
+        monitor.start()
+        val speaker = mockk<AudioDeviceInfo>()
+        every { speaker.type } returns AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val a2dp = mockk<AudioDeviceInfo>()
+        every { a2dp.type } returns AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        callbackSlot.captured.onAudioDevicesRemoved(arrayOf(speaker, a2dp))
+        assertEquals(1, removed)
+    }
+
+    @Test
+    fun startDispatchesAlreadyConnectedA2dpAndIgnoresSpeaker() {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        val am = mockk<AudioManager>(relaxed = true)
+        val speaker = mockk<AudioDeviceInfo>()
+        every { speaker.type } returns AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        every { speaker.address } returns "11:22:33:44:55:66"
+        val a2dp = mockk<AudioDeviceInfo>()
+        every { a2dp.type } returns AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        every { a2dp.address } returns "AA:BB:CC:DD:EE:FF"
+        every { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) } returns arrayOf(speaker, a2dp)
+        val macs = mutableListOf<String?>()
+        val monitor = BtWarmAudioDeviceMonitor(
+            context = ctx,
+            storage = mockk(relaxed = true),
+            audioManager = am,
+            mainHandler = Handler(Looper.getMainLooper()),
+            dispatch = { _, _, mac, _ ->
+                macs += mac
+                true
+            },
+        )
+        monitor.start()
+        assertEquals(listOf("AA:BB:CC:DD:EE:FF"), macs)
     }
 }

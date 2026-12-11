@@ -33,24 +33,22 @@ class BtWarmAudioDeviceMonitor(
             source = BtConnectionReceiver.SOURCE_WARM,
         )
     },
+    private val onA2dpRemoved: () -> Unit = {
+        A2dpSpeakerHold.noteRemoved(casting = casting())
+    },
 ) {
     private var registered = false
 
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            for (device in addedDevices) {
+            dispatchAdded(addedDevices)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            for (device in removedDevices) {
                 if (!isBluetoothA2dp(device)) continue
-                val mac = deviceAddressOrNull(device)
-                android.util.Log.i(
-                    "ftpmusic-bt",
-                    "warm AudioDeviceCallback A2DP added macPresent=${mac != null}",
-                )
-                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
-                    "ftpmusic-bt",
-                    "warm_a2dp macPresent=${mac != null}",
-                )
-                BtResumeEvents.record("warm_a2dp", "macPresent=${mac != null}")
-                dispatch(context.applicationContext, storage, mac, casting())
+                android.util.Log.i("ftpmusic-bt", "warm AudioDeviceCallback A2DP removed")
+                onA2dpRemoved()
             }
         }
     }
@@ -61,6 +59,8 @@ class BtWarmAudioDeviceMonitor(
             audioManager.registerAudioDeviceCallback(callback, mainHandler)
             registered = true
             android.util.Log.i("ftpmusic-bt", "warm AudioDeviceCallback registered")
+            // The callback does not replay devices that are already connected.
+            dispatchAdded(currentOutputDevices())
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-bt", "warm AudioDeviceCallback register failed: ${e.message}")
         }
@@ -73,6 +73,30 @@ class BtWarmAudioDeviceMonitor(
         } catch (_: Exception) {
         }
         registered = false
+    }
+
+    private fun currentOutputDevices(): Array<out AudioDeviceInfo>? = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun dispatchAdded(devices: Array<out AudioDeviceInfo>?) {
+        if (devices == null) return
+        for (device in devices) {
+            if (!isBluetoothA2dp(device)) continue
+            val mac = deviceAddressOrNull(device)
+            android.util.Log.i(
+                "ftpmusic-bt",
+                "warm AudioDeviceCallback A2DP added macPresent=${mac != null}",
+            )
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-bt",
+                "warm_a2dp macPresent=${mac != null}",
+            )
+            BtResumeEvents.record("warm_a2dp", "macPresent=${mac != null}")
+            dispatch(context.applicationContext, storage, mac, casting())
+        }
     }
 
     companion object {

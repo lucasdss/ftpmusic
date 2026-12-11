@@ -18,6 +18,7 @@ class BtConnectionReceiverTest {
         BtConnectionReceiver.debounceMap.clear()
         BtResumeEvents.resetForTests()
         BtAutoplayTip.resetPendingForTests()
+        A2dpSpeakerHold.resetForTests()
     }
 
     @After
@@ -25,6 +26,7 @@ class BtConnectionReceiverTest {
         BtConnectionReceiver.debounceMap.clear()
         BtResumeEvents.resetForTests()
         BtAutoplayTip.resetPendingForTests()
+        A2dpSpeakerHold.resetForTests()
     }
 
     /** Tip already shown so discoverability path does not touch unstubbed keys. */
@@ -66,6 +68,48 @@ class BtConnectionReceiverTest {
     }
 
     @Test
+    fun `dispatch allow clears unplug hold before start`() {
+        A2dpSpeakerHold.hold()
+        val storage = mockk<SecureStorage>()
+        stubBtKeys(storage, enabled = "true", mode = "any")
+        val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>()
+        every { starter.invoke(any()) } returns BtAutoplayStarter.StartResult.Started
+        assertTrue(
+            BtConnectionReceiver.dispatchBtConnect(
+                context = mockk(relaxed = true),
+                storage = storage,
+                deviceMac = "AA:BB:CC:DD:EE:FF",
+                casting = false,
+                nowMs = 60_000,
+                starter = starter,
+                source = BtConnectionReceiver.SOURCE_WARM,
+            ),
+        )
+        assertFalse(A2dpSpeakerHold.held)
+        verify(exactly = 1) { starter.invoke(any()) }
+    }
+
+    @Test
+    fun `dispatch skip leaves unplug hold`() {
+        A2dpSpeakerHold.hold()
+        val storage = mockk<SecureStorage>()
+        stubBtKeys(storage, enabled = "false", mode = "any")
+        val starter = mockk<(Context) -> BtAutoplayStarter.StartResult>(relaxed = true)
+        assertFalse(
+            BtConnectionReceiver.dispatchBtConnect(
+                context = mockk(relaxed = true),
+                storage = storage,
+                deviceMac = "AA:BB:CC:DD:EE:FF",
+                casting = false,
+                nowMs = 70_000,
+                starter = starter,
+            ),
+        )
+        assertTrue(A2dpSpeakerHold.held)
+        verify(exactly = 0) { starter.invoke(any()) }
+    }
+
+    @Test
     fun `dispatch mode any starts without allowlist`() {
         val storage = mockk<SecureStorage>()
         stubBtKeys(storage, enabled = "true", mode = "any")
@@ -82,6 +126,7 @@ class BtConnectionReceiverTest {
             ),
         )
         verify(exactly = 1) { starter.invoke(any()) }
+        assertFalse(A2dpSpeakerHold.held)
         val events = BtResumeEvents.recent().joinToString("\n")
         assertTrue(events.contains("allow"))
         assertTrue(events.contains("Started"))

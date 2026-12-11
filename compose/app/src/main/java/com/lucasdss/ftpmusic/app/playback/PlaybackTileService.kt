@@ -72,7 +72,12 @@ class PlaybackTileService : TileService() {
             // wrong tile state on the transition frame. The listener update on
             // the next player event keeps the tile honest afterwards.
             val wasPlaying = player.isPlaying
-            if (wasPlaying) player.pause() else player.play()
+            if (wasPlaying) {
+                player.pause()
+            } else {
+                A2dpSpeakerHold.clear()
+                player.play()
+            }
             qsTile?.state = if (wasPlaying) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
             qsTile?.updateTile()
         } else {

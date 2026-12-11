@@ -1087,6 +1087,23 @@ class MediaService : MediaLibraryService() {
             ) {
                 autoSkipLeftIdle = false
             }
+            // Headset unplug. Hold even if the A2DP-removed callback is late, so a
+            // later focus gain cannot start the phone speaker. Do not trust
+            // isBluetoothA2dpOn here: it stays true after the car is gone.
+            if (!playWhenReady &&
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY &&
+                !PlayerHolder.isCasting
+            ) {
+                A2dpSpeakerHold.hold()
+            }
+            if (playWhenReady && A2dpSpeakerHold.held && !PlayerHolder.isCasting) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-bt",
+                    "result=speaker_resume_blocked via=focus",
+                )
+                BtResumeEvents.record("speaker_resume_blocked", "via=focus")
+                PlayerHolder.player?.pause()
+            }
             // Exo pauses itself on focus loss / headset unplug. Party session
             // must CAS the same pause or the heartbeat resumes playback.
             onPartyExternalPause(playWhenReady, reason)
@@ -3096,10 +3113,16 @@ class MediaService : MediaLibraryService() {
      *  Bounded sync (<= lastChancePersistBoundMs each) — the process may be killed
      *  right after this returns. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // N7: distinguishes a process kill from a network outage in the export.
+        val player = PlayerHolder.player
+        val items = player?.mediaItemCount
+        val playing = player?.isPlaying == true
+        val keep = shouldKeepSessionOnTaskRemoved(items)
+        // Media3 stops the service when playback is not ongoing. A paused queue
+        // still has to stay registered so the car sees media after a recents swipe.
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-service",
-            "service teardown reason=task_removed pid=${android.os.Process.myPid()}",
+            "task_removed action=${if (keep) "keep" else "stop"} " +
+                "items=${items ?: 0} playing=$playing pid=${android.os.Process.myPid()}",
         )
         persistPlaybackState(waitBoundedMs = lastChancePersistBoundMs)
         saveQueueStateSync(waitBoundedMs = lastChancePersistBoundMs)
@@ -3107,10 +3130,16 @@ class MediaService : MediaLibraryService() {
         // foreground service survives task removal — removing the listener would
         // kill Cast session lifecycle handling (network-drop recovery, session-end
         // cleanup) while the service keeps running. onDestroy handles real teardown.
-        super.onTaskRemoved(rootIntent)
+        if (!keep) {
+            super.onTaskRemoved(rootIntent)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-service",
+            "service start pid=${android.os.Process.myPid()} action=${intent?.action ?: "-"}",
+        )
         super.onStartCommand(intent, flags, startId)
         if (isBtAutoplayAction(intent?.action)) {
             MediaServiceStartRequest.btAutoplayRequested = true
@@ -3408,6 +3437,9 @@ class MediaService : MediaLibraryService() {
     ) {
         val a2dpOut = a2dpOutputActive ?: BtAudioRoute.isA2dpOutputActive(audioManager)
         val warmWake = btAutoplaySource == MediaServiceStartRequest.BT_SOURCE_WARM
+        // A connect clears the hold before this runs. A Resume-notif tap is a
+        // user play and must not be undone by the focus-gain pause.
+        if (userInitiated) A2dpSpeakerHold.clear()
         if (player != null && networkBlocked && player.mediaItemCount > 0) {
             val cachedIdx = resolveOfflineStartIndex(
                 fromIndex = player.currentMediaItemIndex.coerceAtLeast(0),
@@ -3495,18 +3527,18 @@ class MediaService : MediaLibraryService() {
                 rebind -> "autoplay_rebind"
                 else -> "autoplay"
             }
+            val seatCrumb =
+                "sdk=$sdkInt isPlaying=$wasPlaying a2dpOut=$a2dpOut " +
+                    "items=${player.mediaItemCount} state=${player.playbackState}"
             android.util.Log.i(
                 "ftpmusic",
-                "[MediaService] BT $resultToken — play() after restore sdk=$sdkInt a2dpOut=$a2dpOut",
+                "[MediaService] BT $resultToken — play() after restore $seatCrumb",
             )
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-bt",
-                "result=$resultToken sdk=$sdkInt isPlaying=$wasPlaying a2dpOut=$a2dpOut",
+                "result=$resultToken $seatCrumb",
             )
-            BtResumeEvents.record(
-                resultToken,
-                "sdk=$sdkInt isPlaying=$wasPlaying a2dpOut=$a2dpOut",
-            )
+            BtResumeEvents.record(resultToken, seatCrumb)
             armPlaySuppressionWatch(resultToken)
         } else {
             // ADR-0154: shouldPlayAfterBtSeat is always true; defensive seat if gate changes.
@@ -3676,6 +3708,7 @@ class MediaService : MediaLibraryService() {
         player.clearMediaItems()
         player.setMediaItems(items)
         player.prepare()
+        A2dpSpeakerHold.clear()
         player.play()
         // ADR-0132: voice/Auto search seats the player without Dual — adopt so
         // BT resume / process death persist what just started.
@@ -6144,6 +6177,7 @@ class MediaService : MediaLibraryService() {
                     if (shouldPause) {
                         partyHostCommander.pause(player.currentPosition.coerceAtLeast(0L))
                     } else {
+                        A2dpSpeakerHold.clear()
                         partyHostCommander.play()
                     }
                     return
@@ -6185,6 +6219,7 @@ class MediaService : MediaLibraryService() {
         }
         when (control) {
             PlaybackControl.PLAY_PAUSE -> {
+                if (!player.isPlaying) A2dpSpeakerHold.clear()
                 android.util.Log.d(
                     "ftpmusic",
                     "[PLAY_PAUSE] player=${player::class.simpleName} isPlaying=${player.isPlaying} state=${player.playbackState} casting=${PlayerHolder.isCasting}",
