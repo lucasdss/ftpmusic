@@ -669,4 +669,103 @@ class CustomDailyMixesViewModelTest {
         assertTrue(model.state.value.editor!!.artistResults.isEmpty())
         assertFalse(model.state.value.editor!!.artistResultsExhausted)
     }
+
+    @Test
+    fun `clean editor back returns to the list without a prompt`() = runTest(testDispatcher) {
+        val model = vm()
+        advanceUntilIdle()
+        model.openNew()
+
+        assertFalse(model.isEditorDirty())
+        assertFalse(model.requestLeave(MixLeaveTarget.List))
+        assertNull(model.state.value.editor)
+        assertNull(model.state.value.pendingLeave)
+    }
+
+    @Test
+    fun `search and tab changes do not dirty the recipe`() = runTest(testDispatcher) {
+        val model = vm()
+        advanceUntilIdle()
+        model.openEditor(mix())
+        model.setActiveTab(DailyMixRepository.KIND_DECADES)
+        model.setArtistQuery("abc")
+
+        assertFalse(model.isEditorDirty())
+    }
+
+    @Test
+    fun `dirty leave prompts and ignore discards`() = runTest(testDispatcher) {
+        val model = vm()
+        advanceUntilIdle()
+        model.openNew()
+        model.setName("Night")
+
+        assertTrue(model.isEditorDirty())
+        assertFalse(model.requestLeave(MixLeaveTarget.List))
+        assertEquals(MixLeaveTarget.List, model.state.value.pendingLeave)
+        assertEquals("Night", model.state.value.editor?.name)
+
+        model.stay()
+        assertNull(model.state.value.pendingLeave)
+        assertEquals("Night", model.state.value.editor?.name)
+
+        model.requestLeave(MixLeaveTarget.Settings)
+        var popped = false
+        model.ignorePendingLeave { popped = true }
+        assertTrue(popped)
+        assertNull(model.state.value.editor)
+    }
+
+    @Test
+    fun `commit leave saves then returns to the list`() = runTest(testDispatcher) {
+        val model = vm()
+        advanceUntilIdle()
+        model.openNew()
+        model.setName("Night")
+        model.toggleGenre("Rock")
+        model.requestLeave(MixLeaveTarget.List)
+
+        var popped = false
+        model.commitPendingLeave { popped = true }
+        advanceUntilIdle()
+
+        assertFalse(popped)
+        assertNull(model.state.value.editor)
+        coVerify {
+            repository.addMix("Night", MixFilters(genres = listOf("Rock")), false, false)
+        }
+    }
+
+    @Test
+    fun `commit leave stays when the cap blocks the save`() = runTest(testDispatcher) {
+        coEvery { repository.addMix(any(), any(), any(), any()) } returns null
+        val model = vm()
+        advanceUntilIdle()
+        model.openNew()
+        model.setName("Night")
+        model.toggleGenre("Rock")
+        model.requestLeave(MixLeaveTarget.List)
+
+        model.commitPendingLeave { }
+        advanceUntilIdle()
+
+        assertEquals(MixLeaveTarget.List, model.state.value.pendingLeave)
+        assertEquals("Night", model.state.value.editor?.name)
+    }
+
+    @Test
+    fun `saved editor is clean so back does not prompt`() = runTest(testDispatcher) {
+        val model = vm()
+        advanceUntilIdle()
+        model.openNew()
+        model.setName("Night")
+        model.toggleGenre("Rock")
+        model.save()
+        advanceUntilIdle()
+
+        assertFalse(model.isEditorDirty())
+        assertFalse(model.requestLeave(MixLeaveTarget.List))
+        assertNull(model.state.value.pendingLeave)
+        assertNull(model.state.value.editor)
+    }
 }

@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,8 +43,11 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -116,7 +121,7 @@ private val DIM = NavUnselected
 
 /** Settings page: manage up to 20 named Custom Daily Mixes with composite
  *  filters (genres + decades + artists). */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CustomDailyMixesScreen(onBack: () -> Unit = {}, viewModel: CustomDailyMixesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -129,17 +134,104 @@ fun CustomDailyMixesScreen(onBack: () -> Unit = {}, viewModel: CustomDailyMixesV
         viewModel.clearToast()
     }
 
+    val editor = state.editor
+    BackHandler(enabled = editor != null && state.pendingLeave == null) {
+        if (viewModel.requestLeave(MixLeaveTarget.Settings)) onBack()
+    }
+
+    // The shell Scaffold already insets this route and does not consume those
+    // insets. Default contentWindowInsets would apply the status bar and the
+    // navigation bar again, leaving a Background band under the list and editor.
     Scaffold(
         modifier = Modifier.fillMaxSize().background(Background),
         containerColor = Background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            // Content insets are zero so the page reaches the shell edge. The
+            // overlay mini still covers this slot, so lift only the toast.
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = LocalMiniPlayerBottomContentPadding.current),
+            )
+        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            val editor = state.editor
             if (editor != null) {
                 MixEditor(editor = editor, state = state, viewModel = viewModel)
             } else {
                 MixList(state = state, onBack = onBack, viewModel = viewModel)
+            }
+        }
+    }
+    if (editor != null && state.pendingLeave != null) {
+        UnsavedMixSheet(
+            canSave = viewModel.canSave(editor),
+            saving = state.isSaving,
+            onSave = { viewModel.commitPendingLeave(onBack) },
+            onStay = viewModel::stay,
+            onIgnore = { viewModel.ignorePendingLeave(onBack) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnsavedMixSheet(
+    canSave: Boolean,
+    saving: Boolean,
+    onSave: () -> Unit,
+    onStay: () -> Unit,
+    onIgnore: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onStay,
+        containerColor = Surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                "Save this mix?",
+                color = Color.White,
+                fontSize = textHeadingL(),
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (canSave) {
+                    "Save this mix before leaving, or ignore the changes."
+                } else {
+                    "Add a name and at least one source to save. You can stay, or ignore these changes."
+                },
+                color = MUTED,
+                fontSize = textBodyM(),
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onSave,
+                enabled = canSave && !saving,
+                modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_save" },
+                colors = ButtonDefaults.buttonColors(containerColor = TEAL, contentColor = BrandBg),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onStay,
+                modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_stay" },
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text("Stay", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(
+                onClick = onIgnore,
+                modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_ignore" },
+            ) {
+                Text("Ignore", color = MUTED, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -397,7 +489,10 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DetailBackButton(onBack = viewModel::closeEditor, inset = false)
+                DetailBackButton(
+                    onBack = { viewModel.requestLeave(MixLeaveTarget.List) },
+                    inset = false,
+                )
                 FittingText(
                     text = if (editor.isNew) "New Mix" else "Edit Mix",
                     color = Color.White,

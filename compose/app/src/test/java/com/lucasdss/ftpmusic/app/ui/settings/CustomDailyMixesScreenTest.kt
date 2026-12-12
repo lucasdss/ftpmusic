@@ -1,21 +1,42 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
 import android.app.Application
+import android.view.View
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.lucasdss.ftpmusic.app.data.db.CachedArtistEntity
 import com.lucasdss.ftpmusic.app.data.db.CachedGenreEntity
 import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.repository.CustomMix
 import com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
 import com.lucasdss.ftpmusic.app.data.repository.MixFilters
+import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -253,4 +274,155 @@ class CustomDailyMixesScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("genre_chip_Gone").assertDoesNotExist()
     }
+
+    @Test
+    fun `list and editor do not repeat shell system bar insets`() {
+        stubDefaults()
+        coEvery { repository.getAll() } returns listOf(mix(1L, "Rock Mix"))
+        coEvery { repository.allGenres() } returns listOf(CachedGenreEntity(name = "Rock", songCount = 10))
+        coEvery { repository.addMix(any(), any(), any(), any()) } returns 1L
+
+        val barPx = 200
+        val observed = intArrayOf(0, 0)
+        val miniPad = mutableStateOf(0.dp)
+        var composeView: View? = null
+        try {
+            composeRule.setContent {
+                val viewModel = remember {
+                    CustomDailyMixesViewModel(
+                        repository,
+                        metadataDao,
+                        mockk(relaxed = true),
+                        mockk(relaxed = true),
+                    )
+                }
+                CompositionLocalProvider(LocalMiniPlayerBottomContentPadding provides miniPad.value) {
+                    SystemBarProbe(observed) { composeView = it }
+                    CustomDailyMixesScreen(onBack = {}, viewModel = viewModel)
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.runOnIdle {
+                ViewCompat.dispatchApplyWindowInsets(
+                    composeView!!,
+                    systemBars(statusTop = barPx, navBottom = barPx),
+                )
+            }
+            composeRule.waitForIdle()
+
+            val statusDp = with(composeRule.density) { observed[0].toDp() }
+            val navDp = with(composeRule.density) { observed[1].toDp() }
+            assertTrue("status inset was not applied (top=${observed[0]})", statusDp > 48.dp)
+            assertTrue("navigation inset was not applied (bottom=${observed[1]})", navDp > 48.dp)
+
+            val titleTop = composeRule.onNodeWithText("Custom Daily Mixes").getUnclippedBoundsInRoot().top
+            assertTrue(
+                "list title top $titleTop includes the status bar inset $statusDp",
+                titleTop < 48.dp,
+            )
+
+            composeRule.onNodeWithTag("custom_mixes_add").performClick()
+            composeRule.waitForIdle()
+            assertTrue(
+                "save gap ${saveGap()} repeats the navigation inset $navDp",
+                abs(saveGap().value - 16f) < 1f,
+            )
+
+            composeRule.runOnIdle { miniPad.value = 64.dp }
+            composeRule.waitForIdle()
+            assertTrue(
+                "save gap ${saveGap()} is not 16dp plus the 64dp mini clearance (nav=$navDp)",
+                abs(saveGap().value - 80f) < 1f,
+            )
+
+            composeRule.onNodeWithTag("mix_editor_name").performScrollTo().performTextInput("Night")
+            composeRule.onNodeWithTag("genre_chip_Rock").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("mix_editor_save").performClick()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(400))
+            composeRule.mainClock.advanceTimeBy(500)
+            composeRule.waitForIdle()
+
+            val root = composeRule.onRoot().getUnclippedBoundsInRoot()
+            val toast = composeRule.onNodeWithText("\"Night\" added").getUnclippedBoundsInRoot()
+            val toastGap = root.bottom - toast.bottom
+            assertTrue("toast gap $toastGap sits under the mini player", toastGap >= 64.dp)
+            assertTrue(
+                "toast gap $toastGap repeats the navigation inset $navDp",
+                toastGap < 64.dp + 48.dp,
+            )
+        } finally {
+            composeView?.let { view ->
+                composeRule.runOnIdle {
+                    ViewCompat.dispatchApplyWindowInsets(view, systemBars(statusTop = 0, navBottom = 0))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `dirty editor back asks to save stay or ignore`() {
+        stubDefaults()
+        coEvery { repository.getAll() } returns emptyList()
+        val model = CustomDailyMixesViewModel(
+            repository,
+            metadataDao,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+        )
+        composeRule.setContent {
+            CustomDailyMixesScreen(onBack = {}, viewModel = model)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("custom_mixes_add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mix_editor_name").performScrollTo().performTextInput("Night")
+        composeRule.onNodeWithTag("detail_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Save this mix?").assertIsDisplayed()
+        composeRule.onNodeWithTag("mix_leave_save").assertIsNotEnabled()
+        composeRule.onNodeWithTag("mix_leave_stay").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        org.junit.Assert.assertNull(
+            "pendingLeave still ${model.state.value.pendingLeave}",
+            model.state.value.pendingLeave,
+        )
+        composeRule.onNodeWithText("New Mix").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("detail_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mix_leave_ignore").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("No mixes yet").assertIsDisplayed()
+    }
+
+    private fun saveGap() =
+        composeRule.onRoot().getUnclippedBoundsInRoot().bottom -
+            composeRule.onNodeWithTag("mix_editor_save").getUnclippedBoundsInRoot().bottom
+}
+
+/** Reads system bars so the compose view installs its insets listener. */
+@Composable
+private fun SystemBarProbe(observed: IntArray, onView: (View) -> Unit) {
+    val density = LocalDensity.current
+    onView(LocalView.current)
+    observed[0] = WindowInsets.statusBars.getTop(density)
+    observed[1] = WindowInsets.navigationBars.getBottom(density)
+}
+
+private fun systemBars(statusTop: Int, navBottom: Int): WindowInsetsCompat {
+    val platform = android.view.WindowInsets.Builder()
+        .setInsets(
+            android.view.WindowInsets.Type.statusBars(),
+            android.graphics.Insets.of(0, statusTop, 0, 0),
+        )
+        .setInsets(
+            android.view.WindowInsets.Type.navigationBars(),
+            android.graphics.Insets.of(0, 0, 0, navBottom),
+        )
+        .build()
+    return WindowInsetsCompat.toWindowInsetsCompat(platform)
 }

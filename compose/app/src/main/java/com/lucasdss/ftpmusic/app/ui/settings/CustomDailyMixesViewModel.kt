@@ -56,6 +56,21 @@ data class MixEditorState(
     val isNew: Boolean get() = mixId == null
 }
 
+/** Where a dirty editor was trying to go when the leave prompt appeared. */
+enum class MixLeaveTarget { List, Settings }
+
+private fun MixEditorState.sameRecipe(other: MixEditorState): Boolean =
+    name == other.name &&
+        genres == other.genres &&
+        decades == other.decades &&
+        artistIds == other.artistIds &&
+        includeFavoriteArtists == other.includeFavoriteArtists &&
+        autoCache == other.autoCache &&
+        allowCrossMixFill == other.allowCrossMixFill &&
+        fixedCoverKind == other.fixedCoverKind &&
+        fixedCoverValue == other.fixedCoverValue &&
+        clearFixedCover == other.clearFixedCover
+
 @Immutable
 data class CustomDailyMixesUiState(
     val mixes: List<CustomMix> = emptyList(),
@@ -68,6 +83,9 @@ data class CustomDailyMixesUiState(
     /** Mix id → genre names that no longer exist in the library. */
     val missingGenres: Map<Long, List<String>> = emptyMap(),
     val editor: MixEditorState? = null,
+    /** Recipe captured at open and after a successful save. Search and tab are not part of it. */
+    val editorBaseline: MixEditorState? = null,
+    val pendingLeave: MixLeaveTarget? = null,
     val loading: Boolean = true,
     val isSaving: Boolean = false,
 ) {
@@ -151,30 +169,36 @@ class CustomDailyMixesViewModel @Inject constructor(
 
     fun openNew() {
         if (_state.value.atCapacity) return
+        val editor = MixEditorState()
         _state.value = _state.value.copy(
-            editor = MixEditorState(),
+            editor = editor,
+            editorBaseline = editor,
+            pendingLeave = null,
             selectedArtistNames = emptyMap(),
             genreDisplayCount = GENRE_PAGE,
         )
     }
 
     fun openEditor(mix: CustomMix) {
+        val editor = MixEditorState(
+            mixId = mix.id,
+            name = mix.name,
+            activeTab = tabFor(mix.filters),
+            genres = mix.filters.genres.toSet(),
+            decades = mix.filters.decades.toSet(),
+            artistIds = mix.filters.artistIds.toSet(),
+            includeFavoriteArtists = mix.filters.includeFavoriteArtists,
+            autoCache = mix.autoCache,
+            allowCrossMixFill = mix.allowCrossMixFill,
+            fixedCoverKind = mix.fixedCoverKind,
+            fixedCoverValue = mix.fixedCoverValue,
+        )
         _state.value = _state.value.copy(
             selectedArtistNames = emptyMap(),
             genreDisplayCount = GENRE_PAGE,
-            editor = MixEditorState(
-                mixId = mix.id,
-                name = mix.name,
-                activeTab = tabFor(mix.filters),
-                genres = mix.filters.genres.toSet(),
-                decades = mix.filters.decades.toSet(),
-                artistIds = mix.filters.artistIds.toSet(),
-                includeFavoriteArtists = mix.filters.includeFavoriteArtists,
-                autoCache = mix.autoCache,
-                allowCrossMixFill = mix.allowCrossMixFill,
-                fixedCoverKind = mix.fixedCoverKind,
-                fixedCoverValue = mix.fixedCoverValue,
-            ),
+            editor = editor,
+            editorBaseline = editor,
+            pendingLeave = null,
         )
         val ids = mix.filters.artistIds
         if (ids.isNotEmpty()) {
@@ -195,7 +219,50 @@ class CustomDailyMixesViewModel @Inject constructor(
 
     fun closeEditor() {
         artistSearchJob?.cancel()
-        _state.value = _state.value.copy(editor = null)
+        _state.value = _state.value.copy(editor = null, editorBaseline = null, pendingLeave = null)
+    }
+
+    /** True when the open recipe differs from the last opened or saved copy. */
+    fun isEditorDirty(): Boolean {
+        val editor = _state.value.editor ?: return false
+        val baseline = _state.value.editorBaseline ?: return true
+        return !editor.sameRecipe(baseline)
+    }
+
+    /**
+     * Editor back returns to the list. System back leaves Settings.
+     * @return true when the caller should pop `customMixes` now (clean system back).
+     */
+    fun requestLeave(target: MixLeaveTarget): Boolean {
+        if (_state.value.editor == null) return false
+        if (!isEditorDirty()) {
+            if (target == MixLeaveTarget.Settings) return true
+            closeEditor()
+            return false
+        }
+        _state.value = _state.value.copy(pendingLeave = target)
+        return false
+    }
+
+    fun stay() {
+        if (_state.value.pendingLeave == null) return
+        _state.value = _state.value.copy(pendingLeave = null)
+    }
+
+    /** Discard the draft and finish the leave that opened the prompt. */
+    fun ignorePendingLeave(onPopSettings: () -> Unit) {
+        val target = _state.value.pendingLeave ?: return
+        closeEditor()
+        if (target == MixLeaveTarget.Settings) onPopSettings()
+    }
+
+    /** Save, then finish the leave only after the write succeeds. */
+    fun commitPendingLeave(onPopSettings: () -> Unit) {
+        val target = _state.value.pendingLeave ?: return
+        save {
+            closeEditor()
+            if (target == MixLeaveTarget.Settings) onPopSettings()
+        }
     }
 
     /** Immediate delete from the list (design: X deletes without confirmation). */
@@ -326,7 +393,7 @@ class CustomDailyMixesViewModel @Inject constructor(
         viewModelScope.launch {
             repository.deleteMix(mixId)
             _toast.value = "\"$name\" removed"
-            _state.value = _state.value.copy(editor = null)
+            _state.value = _state.value.copy(editor = null, editorBaseline = null, pendingLeave = null)
             load()
         }
     }
@@ -449,7 +516,9 @@ class CustomDailyMixesViewModel @Inject constructor(
         return editor.genres.isNotEmpty() || editor.decades.isNotEmpty() || hasArtists
     }
 
-    fun save() {
+    fun save() = save(onCommitted = null)
+
+    private fun save(onCommitted: (() -> Unit)?) {
         val editor = _state.value.editor ?: return
         if (_state.value.isSaving) return
         if (!canSave(editor)) return
@@ -514,15 +583,18 @@ class CustomDailyMixesViewModel @Inject constructor(
                     }
                 }
                 // Stay on the editor after commit; new mixes become edits (mixId bound).
-                _state.value = _state.value.copy(
-                    editor = editor.copy(
-                        mixId = savedId,
-                        name = name,
-                        clearFixedCover = false,
-                        fixedCoverKind = if (editor.clearFixedCover) null else editor.fixedCoverKind,
-                        fixedCoverValue = if (editor.clearFixedCover) null else resolvedCoverValue,
-                    ),
+                val savedEditor = editor.copy(
+                    mixId = savedId,
+                    name = name,
+                    clearFixedCover = false,
+                    fixedCoverKind = if (editor.clearFixedCover) null else editor.fixedCoverKind,
+                    fixedCoverValue = if (editor.clearFixedCover) null else resolvedCoverValue,
                 )
+                _state.value = _state.value.copy(
+                    editor = savedEditor,
+                    editorBaseline = savedEditor,
+                )
+                onCommitted?.invoke()
                 load()
             } finally {
                 _state.value = _state.value.copy(isSaving = false)
