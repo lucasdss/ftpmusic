@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -46,7 +47,7 @@ func New(ndBaseURL string) (*Gateway, error) {
 			// Outer GzipJSON then compresses once for the client (avoids double-gzip).
 			req.Header.Del("Accept-Encoding")
 		},
-		Transport: g.client.Transport,
+		Transport:     g.client.Transport,
 		FlushInterval: -1, // flush immediately for streams
 		ModifyResponse: func(resp *http.Response) error {
 			metrics.IncProxyStatus(resp.StatusCode)
@@ -58,6 +59,18 @@ func New(ndBaseURL string) (*Gateway, error) {
 				reason = "transport"
 			}
 			metrics.IncProxyError(reason)
+			method, path := "", ""
+			if r != nil {
+				method = r.Method
+				if r.URL != nil {
+					path = r.URL.Path
+				}
+			}
+			args := []any{"method", method, "path", path, "err", RedactErr(err)}
+			if id := ClientRequestID(r); id != "" {
+				args = append(args, "req", id)
+			}
+			slog.Warn("upstream", args...)
 			http.Error(w, "upstream unavailable", http.StatusBadGateway)
 		},
 	}
@@ -119,12 +132,12 @@ func (g *Gateway) DoJSON(method string, auth url.Values, extra url.Values) ([]by
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Get(u.String())
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, RedactErr(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil, resp.StatusCode, err
+		return nil, resp.StatusCode, RedactErr(err)
 	}
 	return body, resp.StatusCode, nil
 }
@@ -155,12 +168,12 @@ func (g *Gateway) DoCover(auth url.Values, coverID string, size int) (CoverResul
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Get(u.String())
 	if err != nil {
-		return CoverResult{}, err
+		return CoverResult{}, RedactErr(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return CoverResult{Status: resp.StatusCode}, err
+		return CoverResult{Status: resp.StatusCode}, RedactErr(err)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {
@@ -202,14 +215,14 @@ func (g *Gateway) DoStream(ctx context.Context, auth url.Values, trackID string,
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, RedactErr(err)
 	}
 	if rangeHeader != "" {
 		req.Header.Set("Range", rangeHeader)
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, RedactErr(err)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -1038,26 +1039,33 @@ func (s *Service) RunGC(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			now := time.Now().UTC()
-			cutoff := now.Add(-s.IdleTTL)
-			ids, err := s.Store.ListIdleExpired(ctx, cutoff, now)
-			if err != nil {
+			s.expireIdle(ctx)
+		}
+	}
+}
+
+func (s *Service) expireIdle(ctx context.Context) {
+	now := time.Now().UTC()
+	cutoff := now.Add(-s.IdleTTL)
+	ids, err := s.Store.ListIdleExpired(ctx, cutoff, now)
+	if err != nil {
+		slog.Error("gc", "err", err)
+		return
+	}
+	if n := len(ids); n > 0 {
+		metrics.IncGCExpired(n)
+		slog.Info("gc", "expired", n, "sessions", ids)
+		for _, id := range ids {
+			if err := s.archiveAndDelete(ctx, id, "idle_ttl"); err != nil {
+				slog.Error("gc", "session", id, "err", err)
 				continue
 			}
-			if n := len(ids); n > 0 {
-				metrics.IncGCExpired(n)
-				for _, id := range ids {
-					if err := s.archiveAndDelete(ctx, id, "idle_ttl"); err != nil {
-						continue
-					}
-					s.Hub.BroadcastEnded(id, "idle_ttl")
-					metrics.IncSessionEnded("idle_ttl")
-				}
-			}
-			if count, err := s.Store.CountSessions(ctx); err == nil {
-				metrics.SetSessionsActive(float64(count))
-			}
+			s.Hub.BroadcastEnded(id, "idle_ttl")
+			metrics.IncSessionEnded("idle_ttl")
 		}
+	}
+	if count, err := s.Store.CountSessions(ctx); err == nil {
+		metrics.SetSessionsActive(float64(count))
 	}
 }
 

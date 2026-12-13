@@ -13,7 +13,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web /web/dist ./web/party/dist
-RUN CGO_ENABLED=0 go build -o /out/gateway ./cmd/gateway
+# git is not in the build context (.dockerignore). Pass the stamp or logs say dev:
+#   docker build --build-arg VERSION="$(git describe --tags --always --dirty)" ...
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags "-X github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/buildinfo.Version=${VERSION}" -o /out/gateway ./cmd/gateway
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates wget

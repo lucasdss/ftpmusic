@@ -20,6 +20,7 @@ class ServerProbe @Inject constructor() {
     /** Throws on any connection/auth failure; returns normally on success. */
     suspend fun ping(serverUrl: String, username: String, password: String) {
         val client = OkHttpClient.Builder()
+            .addInterceptor(RequestTraceInterceptor())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .build()

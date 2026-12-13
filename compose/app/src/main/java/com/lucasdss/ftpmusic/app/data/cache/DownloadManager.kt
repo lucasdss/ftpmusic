@@ -54,6 +54,7 @@ class DownloadManager @Inject constructor(
 
     private val downloadClient by lazy {
         okhttp3.OkHttpClient.Builder()
+            .addInterceptor(com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor())
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))

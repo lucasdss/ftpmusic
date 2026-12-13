@@ -42,6 +42,7 @@ class CoverArtBitmapLoader @Inject constructor(@ApplicationContext private val c
     }
 
     private val client = OkHttpClient.Builder()
+        .addInterceptor(com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

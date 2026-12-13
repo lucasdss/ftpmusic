@@ -3,12 +3,14 @@ package sse
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 )
 
 // Client is a single SSE subscriber.
@@ -131,6 +133,11 @@ func (h *Hub) BroadcastProjection(sessionID string, proj model.ProjectionEvent) 
 func Serve(w http.ResponseWriter, r *http.Request, c *Client, heartbeat time.Duration, welcome Event) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
+		args := []any{"status", http.StatusInternalServerError, "err", "streaming unsupported"}
+		if id := proxy.ClientRequestID(r); id != "" {
+			args = append(args, "req", id)
+		}
+		slog.Error("http", args...)
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}

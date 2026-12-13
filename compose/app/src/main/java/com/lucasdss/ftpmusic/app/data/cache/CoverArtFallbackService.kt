@@ -81,6 +81,7 @@ class CoverArtFallbackService @Inject constructor(@ApplicationContext private va
     }
 
     private val client = OkHttpClient.Builder()
+        .addInterceptor(com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

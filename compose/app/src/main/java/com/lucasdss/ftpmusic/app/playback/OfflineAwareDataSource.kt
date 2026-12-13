@@ -3,8 +3,10 @@ package com.lucasdss.ftpmusic.app.playback
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
+import com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
 import com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder
 import java.io.IOException
@@ -56,6 +58,43 @@ class OfflineAwareHttpDataSourceFactory(
     private val offlineModeManager: OfflineModeManager,
     private val upstreamFactory: DataSource.Factory = DefaultHttpDataSource.Factory(),
 ) : DataSource.Factory {
-    override fun createDataSource(): DataSource =
-        OfflineAwareHttpDataSource(offlineModeManager, upstreamFactory.createDataSource())
+    override fun createDataSource(): DataSource {
+        val upstream = upstreamFactory.createDataSource()
+        val traced = (upstream as? DefaultHttpDataSource)?.let { TracingHttpDataSource(it) } ?: upstream
+        return OfflineAwareHttpDataSource(offlineModeManager, traced)
+    }
+}
+
+/**
+ * Sets a fresh [RequestTraceInterceptor.HEADER] on each playback open so a
+ * stream failure shares `req` with ftpmusic-session. The path is logged
+ * without the query.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class TracingHttpDataSource(
+    private val delegate: DefaultHttpDataSource,
+) : DataSource by delegate {
+    override fun open(dataSpec: DataSpec): Long {
+        val reqId = RequestTraceInterceptor.newRequestId()
+        delegate.setRequestProperty(RequestTraceInterceptor.HEADER, reqId)
+        val path = dataSpec.uri.path ?: "/"
+        return try {
+            val opened = delegate.open(dataSpec)
+            val code = delegate.responseCode
+            if (RequestTraceInterceptor.shouldLogStatus(path, code)) {
+                RequestTraceInterceptor.logOutcome(reqId, "GET", path, "status=$code")
+            }
+            opened
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            if (RequestTraceInterceptor.shouldLogStatus(path, e.responseCode)) {
+                RequestTraceInterceptor.logOutcome(reqId, "GET", path, "status=${e.responseCode}")
+            }
+            throw e
+        } catch (e: IOException) {
+            if (RequestTraceInterceptor.shouldLogIOException(e)) {
+                RequestTraceInterceptor.logOutcome(reqId, "GET", path, "err=${e.javaClass.simpleName}", e)
+            }
+            throw e
+        }
+    }
 }

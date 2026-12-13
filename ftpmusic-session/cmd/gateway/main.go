@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/buildinfo"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/config"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/httpserver"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
@@ -19,7 +20,10 @@ import (
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})).With(
+		slog.String("version", buildinfo.String()),
+	)
+	slog.SetDefault(log)
 	cfg, err := config.Load()
 	if err != nil {
 		log.Error("config", "err", err)
@@ -85,5 +89,7 @@ func main() {
 	cancel()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
-	_ = httpServer.Shutdown(shutdownCtx)
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		log.Error("shutdown", "err", err)
+	}
 }

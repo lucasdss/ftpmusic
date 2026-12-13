@@ -17,6 +17,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${FTPMUSIC_VERSION:-dev}
     environment:
       ND_BASE_URL: http://navidrome:4533
       KV_PATH: /data/session.db

@@ -38,7 +38,7 @@ type libraryShareRequest struct {
 }
 
 func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
-	if s.rejectIfUploadDisabled(w) {
+	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
 	username, ok := s.requireSubsonicUser(w, r)
@@ -46,7 +46,7 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !libraryUsernameOK(username) {
-		writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidUsername"})
+		s.libraryFail(w, r, http.StatusBadRequest, "invalidUsername", nil)
 		return
 	}
 	// Missing private library is a provision error. Lstat so a symlink is not
@@ -54,23 +54,23 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 	info, err := os.Lstat(filepath.Join(s.cfg.MusicUploadRoot, "private", username))
 	if err != nil {
 		if os.IsNotExist(err) {
-			writeJSON(w, http.StatusServiceUnavailable, libraryErrBody{Error: "privateLibraryNotProvisioned"})
+			s.libraryFail(w, r, http.StatusServiceUnavailable, "privateLibraryNotProvisioned", err)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "misconfigured"})
+		s.libraryFail(w, r, http.StatusInternalServerError, "misconfigured", err)
 		return
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "misconfigured"})
+		s.libraryFail(w, r, http.StatusInternalServerError, "misconfigured", nil)
 		return
 	}
-	opt, ok := s.requireLibraryOptions(w)
+	opt, ok := s.requireLibraryOptions(w, r)
 	if !ok {
 		return
 	}
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidMultipart"})
+		s.libraryFail(w, r, http.StatusBadRequest, "invalidMultipart", err)
 		return
 	}
 	// Hold the single file part until the multipart body ends. A second file
@@ -96,7 +96,7 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidMultipart"})
+			s.libraryFail(w, r, http.StatusBadRequest, "invalidMultipart", err)
 			return
 		}
 		name := part.FormName()
@@ -105,14 +105,14 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 			err = discardLimited(part, libraryFieldMax)
 			_ = part.Close()
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidMultipart"})
+				s.libraryFail(w, r, http.StatusBadRequest, "invalidMultipart", err)
 				return
 			}
 			continue
 		}
 		if name != "file" || saw {
 			_ = part.Close()
-			writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidMultipart"})
+			s.libraryFail(w, r, http.StatusBadRequest, "invalidMultipart", nil)
 			return
 		}
 		saw = true
@@ -120,31 +120,31 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 		staged, err = os.CreateTemp("", "ftpmusic-upload-*")
 		if err != nil {
 			_ = part.Close()
-			writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "misconfigured"})
+			s.libraryFail(w, r, http.StatusInternalServerError, "misconfigured", err)
 			return
 		}
 		n, err := io.Copy(staged, io.LimitReader(part, max+1))
 		_ = part.Close()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "misconfigured"})
+			s.libraryFail(w, r, http.StatusInternalServerError, "misconfigured", err)
 			return
 		}
 		if n > max {
-			writeJSON(w, http.StatusRequestEntityTooLarge, libraryErrBody{Error: "fileTooLarge"})
+			s.libraryFail(w, r, http.StatusRequestEntityTooLarge, "fileTooLarge", nil)
 			return
 		}
 	}
 	if !saw {
-		writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidMultipart"})
+		s.libraryFail(w, r, http.StatusBadRequest, "invalidMultipart", nil)
 		return
 	}
 	if _, err := staged.Seek(0, io.SeekStart); err != nil {
-		writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "misconfigured"})
+		s.libraryFail(w, r, http.StatusInternalServerError, "misconfigured", err)
 		return
 	}
 	result, err := library.Upload(r.Context(), opt, username, filename, staged)
 	if err != nil {
-		s.writeLibraryErr(w, err)
+		s.writeLibraryErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, libraryUploadBody{
@@ -154,20 +154,20 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLibraryListShares(w http.ResponseWriter, r *http.Request) {
-	if s.rejectIfUploadDisabled(w) {
+	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
 	username, ok := s.requireSubsonicUser(w, r)
 	if !ok {
 		return
 	}
-	opt, ok := s.requireLibraryOptions(w)
+	opt, ok := s.requireLibraryOptions(w, r)
 	if !ok {
 		return
 	}
 	names, err := library.List(r.Context(), opt, username)
 	if err != nil {
-		s.writeLibraryErr(w, err)
+		s.writeLibraryErr(w, r, err)
 		return
 	}
 	if names == nil {
@@ -177,25 +177,25 @@ func (s *Server) handleLibraryListShares(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleLibraryShare(w http.ResponseWriter, r *http.Request) {
-	if s.rejectIfUploadDisabled(w) {
+	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
 	username, ok := s.requireSubsonicUser(w, r)
 	if !ok {
 		return
 	}
-	opt, ok := s.requireLibraryOptions(w)
+	opt, ok := s.requireLibraryOptions(w, r)
 	if !ok {
 		return
 	}
 	var req libraryShareRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, libraryErrBody{Error: "invalidJSON"})
+		s.libraryFail(w, r, http.StatusBadRequest, "invalidJSON", err)
 		return
 	}
 	result, err := library.Share(r.Context(), opt, username, req.Filename)
 	if err != nil {
-		s.writeLibraryErr(w, err)
+		s.writeLibraryErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, libraryShareBody{
@@ -205,29 +205,29 @@ func (s *Server) handleLibraryShare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLibraryUnshare(w http.ResponseWriter, r *http.Request) {
-	if s.rejectIfUploadDisabled(w) {
+	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
 	username, ok := s.requireSubsonicUser(w, r)
 	if !ok {
 		return
 	}
-	opt, ok := s.requireLibraryOptions(w)
+	opt, ok := s.requireLibraryOptions(w, r)
 	if !ok {
 		return
 	}
 	if err := library.Unshare(r.Context(), opt, username, r.PathValue("filename")); err != nil {
-		s.writeLibraryErr(w, err)
+		s.writeLibraryErr(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) rejectIfUploadDisabled(w http.ResponseWriter) bool {
+func (s *Server) rejectIfUploadDisabled(w http.ResponseWriter, r *http.Request) bool {
 	if s.cfg.MusicUploadRoot != "" {
 		return false
 	}
-	writeJSON(w, http.StatusNotImplemented, libraryErrBody{Error: "uploadDisabled"})
+	s.libraryFail(w, r, http.StatusNotImplemented, "uploadDisabled", nil)
 	return true
 }
 
@@ -235,16 +235,16 @@ func (s *Server) requireSubsonicUser(w http.ResponseWriter, r *http.Request) (st
 	creds := auth.ExtractSubsonicCreds(r)
 	user, err := s.svc.Auth.Validate(creds)
 	if err != nil || user == "" {
-		writeJSON(w, http.StatusUnauthorized, libraryErrBody{Error: "unauthorized"})
+		s.libraryFail(w, r, http.StatusUnauthorized, "unauthorized", err)
 		return "", false
 	}
 	return user, true
 }
 
-func (s *Server) requireLibraryOptions(w http.ResponseWriter) (library.Options, bool) {
+func (s *Server) requireLibraryOptions(w http.ResponseWriter, r *http.Request) (library.Options, bool) {
 	steps, err := library.ParsePipeline(s.cfg.UploadPipeline, s.cfg.UploadScriptsDir)
 	if err != nil {
-		s.writeLibraryErr(w, err)
+		s.writeLibraryErr(w, r, err)
 		return library.Options{}, false
 	}
 	return library.Options{
@@ -256,19 +256,26 @@ func (s *Server) requireLibraryOptions(w http.ResponseWriter) (library.Options, 
 	}, true
 }
 
-func (s *Server) writeLibraryErr(w http.ResponseWriter, err error) {
-	if s.log != nil {
-		s.log.Warn("library", "err", err)
+func (s *Server) libraryFail(w http.ResponseWriter, r *http.Request, status int, code string, err error) {
+	if err == nil {
+		err = errors.New(code)
 	}
+	s.logMsg(r, "library", status, err)
+	writeJSON(w, status, libraryErrBody{Error: code})
+}
+
+func (s *Server) writeLibraryErr(w http.ResponseWriter, r *http.Request, err error) {
 	var le *library.Error
 	if errors.As(err, &le) && le != nil {
 		status := le.Status
 		if status == 0 {
 			status = http.StatusInternalServerError
 		}
+		s.logMsg(r, "library", status, err)
 		writeJSON(w, status, libraryErrBody{Error: le.Code, Step: le.Step})
 		return
 	}
+	s.logMsg(r, "library", http.StatusInternalServerError, err)
 	writeJSON(w, http.StatusInternalServerError, libraryErrBody{Error: "internal"})
 }
 

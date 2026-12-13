@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.di
 
 import com.lucasdss.ftpmusic.app.BuildConfig
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
+import com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
@@ -199,6 +200,7 @@ object NetworkModule {
                 maxRequestsPerHost = 6
             },
         )
+        .addInterceptor(RequestTraceInterceptor())
         .addInterceptor(SubsonicAuthInterceptor())
         .addInterceptor(BaseUrlInterceptor())
         .addInterceptor(CustomHeadersInterceptor())

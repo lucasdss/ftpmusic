@@ -109,13 +109,12 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	creds := auth.ExtractSubsonicCreds(r)
 	var req party.CreateSessionRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	resp, err := s.svc.CreateSession(r.Context(), creds, req)
 	if err != nil {
-		s.log.Warn("create session", "err", err)
-		http.Error(w, err.Error(), http.StatusUnauthorized)
+		s.fail(w, r, http.StatusUnauthorized, err.Error(), err)
 		return
 	}
 	setMemberCookie(w, r, resp.MemberToken)
@@ -126,7 +125,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req party.JoinRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	resp, err := s.svc.Join(r.Context(), id, req)
@@ -136,26 +135,26 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNotFound
 		}
 		if errors.Is(err, party.ErrInvalidPIN) {
-			http.Error(w, "invalid pin", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "invalid pin", err)
 			return
 		}
 		if errors.Is(err, party.ErrInvalidJoinCode) {
-			http.Error(w, "invalid join code", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "invalid join code", err)
 			return
 		}
 		if errors.Is(err, kv.ErrSessionEnded) {
-			http.Error(w, "session ended", http.StatusGone)
+			s.fail(w, r, http.StatusGone, "session ended", err)
 			return
 		}
 		if errors.Is(err, kv.ErrPartyFull) {
-			http.Error(w, "party is full", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "party is full", err)
 			return
 		}
 		if errors.Is(err, kv.ErrServerFull) {
-			http.Error(w, "server is full", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "server is full", err)
 			return
 		}
-		http.Error(w, err.Error(), status)
+		s.fail(w, r, status, err.Error(), err)
 		return
 	}
 	setMemberCookie(w, r, resp.MemberToken)
@@ -169,7 +168,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var since *int64
@@ -181,7 +180,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, unchanged, err := s.svc.Snapshot(r.Context(), id, since)
 	if err != nil {
-		writeStoreErr(w, err)
+		s.writeStoreErr(w, r, err)
 		return
 	}
 	if unchanged {
@@ -198,26 +197,27 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var op party.QueueOp
 	if err := decodeJSON(r, &op); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, err := s.svc.ApplyQueue(r.Context(), id, member, op)
 	if err != nil {
 		var conflict *party.ConflictError
 		if errors.As(err, &conflict) {
+			s.logHTTP(r, http.StatusConflict, err)
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
 		if errors.Is(err, party.ErrForbidden) {
-			http.Error(w, "forbidden", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "forbidden", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -230,26 +230,27 @@ func (s *Server) handleTransport(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var op party.TransportOp
 	if err := decodeJSON(r, &op); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, err := s.svc.ApplyTransport(r.Context(), id, member, op)
 	if err != nil {
 		var conflict *party.ConflictError
 		if errors.As(err, &conflict) {
+			s.logHTTP(r, http.StatusConflict, err)
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
 		if errors.Is(err, party.ErrForbidden) {
-			http.Error(w, "forbidden", http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, "forbidden", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -262,22 +263,23 @@ func (s *Server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var patch party.PermissionsPatch
 	if err := decodeJSON(r, &patch); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, err := s.svc.PatchPermissions(r.Context(), id, member, patch)
 	if err != nil {
 		var conflict *party.ConflictError
 		if errors.As(err, &conflict) {
+			s.logHTTP(r, http.StatusConflict, err)
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -290,23 +292,23 @@ func (s *Server) handlePlaybackNode(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	creds := auth.ExtractSubsonicCreds(r)
 	ndUser, err := s.svc.Auth.Validate(creds)
 	if err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		s.fail(w, r, http.StatusUnauthorized, "unauthorized", err)
 		return
 	}
 	var req party.PlaybackNodeRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, err := s.svc.RegisterPlaybackNode(r.Context(), id, member, req, ndUser)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -319,24 +321,24 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var req party.HeartbeatRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	if err := s.svc.Heartbeat(r.Context(), id, member, req); err != nil {
 		if errors.Is(err, party.ErrNoPlaybackLease) {
-			http.Error(w, err.Error(), http.StatusConflict)
+			s.fail(w, r, http.StatusConflict, err.Error(), err)
 			return
 		}
 		if errors.Is(err, kv.ErrSessionEnded) {
-			http.Error(w, "session ended", http.StatusGone)
+			s.fail(w, r, http.StatusGone, "session ended", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -349,22 +351,23 @@ func (s *Server) handleKick(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var req party.KickRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, err := s.svc.Kick(r.Context(), id, member, req)
 	if err != nil {
 		var conflict *party.ConflictError
 		if errors.As(err, &conflict) {
+			s.logHTTP(r, http.StatusConflict, err)
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -377,11 +380,11 @@ func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	if err := s.svc.EndSession(r.Context(), id, member); err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
 	clearMemberCookie(w, r)
@@ -391,12 +394,12 @@ func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "code required", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "code required", errors.New("code required"))
 		return
 	}
 	resp, err := s.svc.Resolve(r.Context(), code)
 	if err != nil {
-		writeStoreErr(w, err)
+		s.writeStoreErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -409,7 +412,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	role := r.URL.Query().Get("role")
@@ -417,12 +420,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		role = "member"
 	}
 	if role == "playbackNode" && member.Role != party.RoleHost {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	doc, _, err := s.svc.Snapshot(r.Context(), id, nil)
 	if err != nil {
-		writeStoreErr(w, err)
+		s.writeStoreErr(w, r, err)
 		return
 	}
 	client := s.hub.Subscribe(id, role, member.MemberID)
@@ -449,12 +452,12 @@ func (s *Server) handleLibrarySearch(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
-		http.Error(w, "q required", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "q required", errors.New("q required"))
 		return
 	}
 	artistCount := queryInt(r, "artistCount", 10)
@@ -463,10 +466,10 @@ func (s *Server) handleLibrarySearch(w http.ResponseWriter, r *http.Request) {
 	res, err := s.svc.SearchLibrary(r.Context(), id, member, q, artistCount, albumCount, songCount)
 	if err != nil {
 		if err.Error() == "rate limited" {
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		s.fail(w, r, http.StatusBadGateway, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -479,17 +482,17 @@ func (s *Server) handleLibraryArtist(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	artistID := r.PathValue("artistId")
 	detail, err := s.svc.GetArtist(r.Context(), id, member, artistID)
 	if err != nil {
 		if err.Error() == "rate limited" {
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
 			return
 		}
-		http.Error(w, "not found", http.StatusNotFound)
+		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -502,17 +505,17 @@ func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	albumID := r.PathValue("albumId")
 	detail, err := s.svc.GetAlbum(r.Context(), id, member, albumID)
 	if err != nil {
 		if err.Error() == "rate limited" {
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
 			return
 		}
-		http.Error(w, "not found", http.StatusNotFound)
+		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -525,13 +528,13 @@ func (s *Server) handleLibrarySong(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	songID := r.PathValue("songId")
 	song, err := s.svc.GetSong(r.Context(), id, songID)
 	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, song)
@@ -544,7 +547,7 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	coverID := r.PathValue("coverId")
@@ -552,14 +555,14 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	res, err := s.svc.GetCover(r.Context(), id, member, coverID, size)
 	if err != nil {
 		if err.Error() == "rate limited" {
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		s.fail(w, r, http.StatusBadGateway, err.Error(), err)
 		return
 	}
 	if res.Status >= 400 {
-		http.Error(w, "not found", http.StatusNotFound)
+		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
 	w.Header().Set("Content-Type", res.ContentType)
@@ -575,16 +578,16 @@ func (s *Server) handleListSuggestions(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	list, err := s.svc.ListSuggestions(r.Context(), id, member)
 	if err != nil {
 		if errors.Is(err, kv.ErrNotFound) {
-			http.Error(w, "not found", http.StatusNotFound)
+			s.fail(w, r, http.StatusNotFound, "not found", err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 	if list == nil {
@@ -597,7 +600,7 @@ func (s *Server) handleListHistory(w http.ResponseWriter, r *http.Request) {
 	creds := auth.ExtractSubsonicCreds(r)
 	resp, err := s.svc.ListHistory(r.Context(), creds)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnauthorized)
+		s.fail(w, r, http.StatusUnauthorized, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -609,14 +612,14 @@ func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 	detail, err := s.svc.GetHistory(r.Context(), creds, id)
 	if err != nil {
 		if errors.Is(err, kv.ErrNotFound) {
-			http.Error(w, "not found", http.StatusNotFound)
+			s.fail(w, r, http.StatusNotFound, "not found", err)
 			return
 		}
 		if strings.Contains(err.Error(), "auth:") {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
+			s.fail(w, r, http.StatusUnauthorized, err.Error(), err)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -629,26 +632,26 @@ func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) 
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	var req party.CreateSuggestionRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	sug, err := s.svc.CreateSuggestion(r.Context(), id, member, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, party.ErrSuggestMode), errors.Is(err, party.ErrForbidden):
-			http.Error(w, err.Error(), http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		case err.Error() == "rate limited":
-			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
 		case err.Error() == "trackId or albumId required",
 			err.Error() == "trackId required":
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		default:
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		}
 		return
 	}
@@ -662,29 +665,30 @@ func (s *Server) handleResolveSuggestion(w http.ResponseWriter, r *http.Request)
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	suggestionID := r.PathValue("suggestionId")
 	var req party.ResolveSuggestionRequest
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, http.StatusBadRequest, "bad request", err)
 		return
 	}
 	doc, ev, err := s.svc.ResolveSuggestion(r.Context(), id, member, suggestionID, req)
 	if err != nil {
 		var conflict *party.ConflictError
 		if errors.As(err, &conflict) {
+			s.logHTTP(r, http.StatusConflict, err)
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
 		switch {
 		case errors.Is(err, party.ErrForbidden), errors.Is(err, party.ErrSuggestMode):
-			http.Error(w, err.Error(), http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		case errors.Is(err, party.ErrSuggestionNotFound):
-			http.Error(w, err.Error(), http.StatusNotFound)
+			s.fail(w, r, http.StatusNotFound, err.Error(), err)
 		default:
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		}
 		return
 	}
@@ -701,7 +705,7 @@ func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if member.SessionID != id {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		s.fail(w, r, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	trackID := r.PathValue("trackId")
@@ -709,21 +713,21 @@ func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, party.ErrStreamMode), errors.Is(err, party.ErrStreamTrackNotInQueue), errors.Is(err, party.ErrForbidden):
-			http.Error(w, err.Error(), http.StatusForbidden)
+			s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		case err.Error() == "trackId required":
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		default:
 			if errors.Is(err, kv.ErrNotFound) {
-				http.Error(w, "not found", http.StatusNotFound)
+				s.fail(w, r, http.StatusNotFound, "not found", err)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			s.fail(w, r, http.StatusBadGateway, err.Error(), err)
 		}
 		return
 	}
 	defer stream.Close()
 	if stream.Status >= 400 {
-		http.Error(w, "upstream stream error", stream.Status)
+		s.fail(w, r, stream.Status, "upstream stream error", nil)
 		return
 	}
 	w.Header().Set("Content-Type", stream.ContentType)
@@ -745,7 +749,7 @@ func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePassThrough(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/rest/ext/party") {
-		http.NotFound(w, r)
+		s.fail(w, r, http.StatusNotFound, "404 page not found", nil)
 		return
 	}
 	s.gw.ServeHTTP(w, r)
@@ -776,13 +780,13 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, "/party/assets/")
 	rel = path.Clean(rel)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
-		http.NotFound(w, r)
+		s.fail(w, r, http.StatusNotFound, "404 page not found", nil)
 		return
 	}
 	base := filepath.Clean(filepath.Join(s.cfg.StaticDir, "assets"))
 	full := filepath.Join(base, filepath.FromSlash(rel))
 	if !strings.HasPrefix(full, base+string(filepath.Separator)) && full != base {
-		http.NotFound(w, r)
+		s.fail(w, r, http.StatusNotFound, "404 page not found", nil)
 		return
 	}
 	http.ServeFile(w, r, full)
@@ -792,7 +796,7 @@ func (s *Server) requireMember(w http.ResponseWriter, r *http.Request) (kv.Membe
 	token := auth.ExtractMemberToken(r)
 	rec, err := s.svc.MemberFromToken(r.Context(), token)
 	if err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		s.fail(w, r, http.StatusUnauthorized, "unauthorized", err)
 		return kv.MemberRecord{}, false
 	}
 	return rec, true
@@ -810,12 +814,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeStoreErr(w http.ResponseWriter, err error) {
+func (s *Server) writeStoreErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, kv.ErrNotFound) {
-		http.Error(w, "not found", http.StatusNotFound)
+		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	s.fail(w, r, http.StatusInternalServerError, err.Error(), err)
 }
 
 func setMemberCookie(w http.ResponseWriter, r *http.Request, token string) {

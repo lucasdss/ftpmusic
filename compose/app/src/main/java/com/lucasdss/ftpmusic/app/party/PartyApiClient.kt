@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.party
 
+import com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
@@ -21,6 +22,7 @@ class PartyApiClient @Inject constructor(
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private val http = OkHttpClient.Builder()
+        .addInterceptor(RequestTraceInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
