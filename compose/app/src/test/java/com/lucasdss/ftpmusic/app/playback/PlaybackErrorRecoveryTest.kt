@@ -394,6 +394,41 @@ class PlaybackErrorRecoveryTest {
     }
 
     @Test
+    fun `partyAutoAdvanceIndexCasting prefers receiver map then entryId over mediaId`() {
+        // Smoking gun 22:49 — mediaId first match would return 26; entryId/receiver is 29.
+        assertEquals(
+            29,
+            partyAutoAdvanceIndexCasting(
+                receiverMappedIndex = 29,
+                transitionEntryId = 900,
+                dualIndexForEntryId = { -1 },
+                mediaIdMappedIndex = 26,
+                playerWindowIndex = 3,
+            ),
+        )
+        assertEquals(
+            29,
+            partyAutoAdvanceIndexCasting(
+                receiverMappedIndex = null,
+                transitionEntryId = 900,
+                dualIndexForEntryId = { eid -> if (eid == 900) 29 else -1 },
+                mediaIdMappedIndex = 26,
+                playerWindowIndex = 3,
+            ),
+        )
+        assertEquals(
+            26,
+            partyAutoAdvanceIndexCasting(
+                receiverMappedIndex = null,
+                transitionEntryId = 0,
+                dualIndexForEntryId = { -1 },
+                mediaIdMappedIndex = 26,
+                playerWindowIndex = 3,
+            ),
+        )
+    }
+
+    @Test
     fun `error auto-skip resumes playback after seeking to next track`() {
         // SKIP_NEXT contract: seekToNextMediaItem() positions the next source but
         // does NOT resume — the handler must set playWhenReady=true and prepare(),

@@ -67,6 +67,30 @@ class CastQueueSyncHelperTest {
     }
 
     @Test
+    fun `castRemoteSizeAction reloads only when remote ahead of Dual`() {
+        // Party Play Next: Dual already N+1, Exo still N, remote N+1 → sync Exo only.
+        assertEquals(
+            CastRemoteSizeAction.SyncExoOnly,
+            castRemoteSizeAction(remoteCount = 43, exoCount = 42, dualCount = 43),
+        )
+        // True corruption: receiver grew past Dual.
+        assertEquals(
+            CastRemoteSizeAction.ReloadReceiver,
+            castRemoteSizeAction(remoteCount = 44, exoCount = 42, dualCount = 43),
+        )
+        // Counts agree.
+        assertEquals(
+            CastRemoteSizeAction.None,
+            castRemoteSizeAction(remoteCount = 42, exoCount = 42, dualCount = 42),
+        )
+        // Dual empty / unknown — keep legacy reload when remote > exo.
+        assertEquals(
+            CastRemoteSizeAction.ReloadReceiver,
+            castRemoteSizeAction(remoteCount = 5, exoCount = 2, dualCount = 0),
+        )
+    }
+
+    @Test
     fun `maps insert-assigned receiver itemId via customData entryId hint`() {
         // Play Next / Add leave itemId unassigned; receiver assigns e.g. 900 while
         // Dual keeps entryId=77 in customData.

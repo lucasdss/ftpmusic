@@ -1223,26 +1223,26 @@ class MediaServiceCastQueueTest {
     }
 
     @Test
-    fun `onQueueStatusUpdated reloads when remote queue larger than local`() {
-        every { mockExoPlayer.mediaItemCount } returns 2 // local has 2, remote has 5
+    fun `onQueueStatusUpdated decision reloads when remote larger than Dual`() {
+        every { mockExoPlayer.mediaItemCount } returns 2
         every { mockMediaQueue.getItemIds() } returns intArrayOf(100, 101, 102, 103, 104)
+        val remoteCount = mockRmc.mediaQueue!!.getItemIds()!!.size
+        assertEquals(
+            CastRemoteSizeAction.ReloadReceiver,
+            castRemoteSizeAction(remoteCount, mockExoPlayer.mediaItemCount, dualCount = 2),
+        )
+    }
 
-        val cb = object : RemoteMediaClient.Callback() {
-            override fun onQueueStatusUpdated() {
-                val remoteIds = mockRmc.mediaQueue?.getItemIds() ?: return
-                val localCount = PlayerHolder.exoPlayer?.mediaItemCount ?: 0
-                if (remoteIds.size > localCount) {
-                    // Should trigger reload
-                    service.loadFullQueueToReceiver(mockRmc)
-                }
-            }
-        }
-
-        every { mockCastPlayer.setMediaItems(any(), any(), any()) } returns Unit
-
-        cb.onQueueStatusUpdated()
-
-        verify(exactly = 1) { mockCastPlayer.setMediaItems(any(), any(), any()) }
+    @Test
+    fun `onQueueStatusUpdated decision syncs Exo when Dual already matches remote`() {
+        // Party Play Next: Dual/remote at 5, Exo still 2 → SyncExoOnly (no Cast reload).
+        every { mockExoPlayer.mediaItemCount } returns 2
+        every { mockMediaQueue.getItemIds() } returns intArrayOf(100, 101, 102, 103, 104)
+        val remoteCount = mockRmc.mediaQueue!!.getItemIds()!!.size
+        assertEquals(
+            CastRemoteSizeAction.SyncExoOnly,
+            castRemoteSizeAction(remoteCount, mockExoPlayer.mediaItemCount, dualCount = 5),
+        )
     }
 
     // ── SKIP_NEXT / SKIP_PREV during Cast ───────────────────────────────

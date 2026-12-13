@@ -1232,6 +1232,12 @@ class PlaybackManager @Inject constructor(
         prevEntryIds: List<String>? = null,
         nextEntryIds: List<String>? = null,
         prevTrackIds: List<String>? = null,
+        /**
+         * Session queue bands parallel to [tracks] (`PRIORITY` / `LATE` / else
+         * CONTEXT). When present, Dual PRIORITY/LATE flags are restored so Up
+         * Next keeps a Play Next section after party apply.
+         */
+        bands: List<String>? = null,
     ): Boolean {
         ensurePlayer()
         val (alignedTracks, alignedUrls) = alignedTracksAndUrls(tracks, streamUrls, "applyPartyQueue")
@@ -1253,9 +1259,9 @@ class PlaybackManager @Inject constructor(
             sessionPositionMs = positionMs,
         )
 
-        // Drop PRIORITY/LATE before diff so party CONTEXT order is comparable.
+        val alignedBands = alignParallelList(bands, items.size, tracks.size)
         val hadUserQueue = dualQueue.userQueueSize > 0
-        if (hadUserQueue) dualQueue.clearPriority()
+        // Snapshot mediaIds before Dual rebuild for single-insert / move diffs.
         val oldItems = dualQueue.getMerged()
         val oldIds = oldItems.map { it.mediaId }
         val insertAt = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleInsertIndex(oldIds, newIds)
@@ -1268,20 +1274,27 @@ class PlaybackManager @Inject constructor(
         val trackMove = com.lucasdss.ftpmusic.app.party.PartyQueueDiff.singleMove(oldIds, newIds)
 
         if (insertAt != null && oldIds.isNotEmpty()) {
-            val inserted = items[insertAt]
-            dualQueue.setContextWithSource(items, "Web Jam", si)
+            // Keep receiver-stable entry ids on rows that already exist. Fresh
+            // ensureEntryId() stamps would make Cast insert-before miss and append.
+            val rebound = rebindPartyInsertEntryIds(oldItems, items, insertAt)
+            applyPartyDualFromSession(rebound, si, alignedBands)
             val mergedAfter = dualQueue.getMerged()
             val idsMatch = mergedAfter.map { it.mediaId } == newIds
             if (idsMatch) {
                 PlayerHolder.lastTransportAction = "PARTY_QUEUE"
                 if (PlayerHolder.isCasting) {
-                    val beforeEntryId = mergedAfter.getOrNull(insertAt + 1)?.queueEntryId()
+                    // Grow Exo to Dual before Cast Add so onQueueStatusUpdated
+                    // does not see remote>exo and force-loadFullQueue (hiccup).
+                    syncDualQueueToPlayer()
+                    val beforeEntryId = oldItems.getOrNull(insertAt)?.queueEntryId()
                         ?.takeIf { it > 0 }
-                    emitCastOrCommit { CastQueueAction.Add(inserted, beforeEntryId) }
+                    emitCastOrCommit {
+                        CastQueueAction.Add(mergedAfter[insertAt], beforeEntryId)
+                    }
                     if (!playWhenReady) player?.pause()
                     else if (playWhenReady && player?.isPlaying == false) player.play()
                 } else {
-                    player?.addMediaItem(insertAt, inserted)
+                    player?.addMediaItem(insertAt, mergedAfter[insertAt])
                     if (playWhenReady) {
                         if (player?.isPlaying == false) player.play()
                     } else {
@@ -1291,7 +1304,8 @@ class PlaybackManager @Inject constructor(
                 com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                     "ftpmusic-playback",
                     "queueEdit action=applyPartyQueueIncremental insertAt=$insertAt " +
-                        "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting}",
+                        "size=${mergedAfter.size} idx=$si pos=$pos casting=${PlayerHolder.isCasting} " +
+                        "priSize=${dualQueue.prioritySize}",
                 )
                 enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
                 return true
@@ -1409,7 +1423,7 @@ class PlaybackManager @Inject constructor(
             else -> "idsMismatch"
         }
         PlayerHolder.lastTransportAction = "PARTY_QUEUE"
-        dualQueue.setContextWithSource(items, "Web Jam", si)
+        applyPartyDualFromSession(items, si, alignedBands)
         val merged = dualQueue.getMerged()
         if (PlayerHolder.isCasting) {
             playMergedQueue(merged, si, pos)
@@ -1423,10 +1437,64 @@ class PlaybackManager @Inject constructor(
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playback",
             "queueEdit action=applyPartyQueueFull size=${merged.size} idx=$si pos=$pos " +
-                "sessionPos=$positionMs casting=${PlayerHolder.isCasting} reason=$fullReason",
+                "sessionPos=$positionMs casting=${PlayerHolder.isCasting} reason=$fullReason " +
+                "priSize=${dualQueue.prioritySize}",
         )
         enqueuePlayQueue(alignedTracks, alignedUrls, si, src = "applyPartyQueue")
         return true
+    }
+
+    /**
+     * Rebuild Dual from a party session flat queue. PRIORITY/LATE bands are
+     * restored only when industry layout equals the flat session order (Play
+     * Next FIFO). Otherwise stay flat CONTEXT so a played PRIORITY row is not
+     * spliced back in front of the playhead.
+     */
+    private fun applyPartyDualFromSession(
+        items: List<MediaItem>,
+        startIndex: Int,
+        bands: List<String>?,
+    ) {
+        val ids = items.map { it.mediaId }
+        if (
+            bands != null &&
+            bands.size == items.size &&
+            com.lucasdss.ftpmusic.app.party.PartyQueueDiff.bandsPreserveFlatOrder(ids, bands)
+        ) {
+            dualQueue.restoreEntries(
+                items.mapIndexed { i, item ->
+                    val band = bands[i].uppercase()
+                    DualQueueManager.SnapshotEntry(
+                        item = item,
+                        isContext = band != "PRIORITY" && band != "LATE",
+                        isLate = band == "LATE",
+                    )
+                },
+            )
+            dualQueue.setContextSourceName("Web Jam")
+            return
+        }
+        if (dualQueue.userQueueSize > 0) dualQueue.clearPriority()
+        dualQueue.setContextWithSource(items, "Web Jam", startIndex)
+    }
+
+    /**
+     * Map pre-insert Dual entry ids onto the post-insert list. The new row
+     * keeps its fresh id; every other row keeps the id the Cast receiver
+     * already has so insert-before resolves.
+     */
+    private fun rebindPartyInsertEntryIds(
+        oldItems: List<MediaItem>,
+        newItems: List<MediaItem>,
+        insertAt: Int,
+    ): List<MediaItem> = newItems.mapIndexed { i, item ->
+        val oldIndex = when {
+            i < insertAt -> i
+            i == insertAt -> -1
+            else -> i - 1
+        }
+        val oldId = oldItems.getOrNull(oldIndex)?.queueEntryId() ?: 0
+        if (oldId > 0) item.withQueueEntryId(oldId) else item
     }
 
     /** Party SSE volume projection — local Exo / CastPlayer gain (0..1). */

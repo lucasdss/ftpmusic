@@ -111,6 +111,12 @@ class DualQueueManager @Inject constructor() {
     var contextSource: String? = null
         private set
 
+    /** Label-only update after [restoreEntries] (party apply with PRIORITY bands). */
+    @Synchronized
+    fun setContextSourceName(source: String) {
+        contextSource = source
+    }
+
     @Synchronized
     fun setSingleContext(item: MediaItem) {
         setContext(listOf(item), 0)

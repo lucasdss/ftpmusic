@@ -429,6 +429,7 @@ class PartyPlaybackNode @Inject constructor(
             prevEntryIds = prev?.queue?.map { it.entryId },
             nextEntryIds = session.queue.map { it.entryId },
             prevTrackIds = prev?.queue?.map { it.trackId },
+            bands = session.queue.map { it.band },
         )
     }
 

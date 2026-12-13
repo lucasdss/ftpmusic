@@ -231,6 +231,26 @@ internal fun partyAutoAdvanceDualIndex(
 ): Int = (dualMappedIndex ?: playerWindowIndex?.takeIf { it >= 0 }) ?: 0
 
 /**
+ * Cast+party AUTO index: receiver currentItemId → Dual first, then transition
+ * [queueEntryId] (duplicate mediaId safe), then mediaId / window fallbacks.
+ * Avoids mediaId-first matching that rewinds CAS to an earlier duplicate.
+ */
+internal fun partyAutoAdvanceIndexCasting(
+    receiverMappedIndex: Int?,
+    transitionEntryId: Int,
+    dualIndexForEntryId: (Int) -> Int,
+    mediaIdMappedIndex: Int?,
+    playerWindowIndex: Int?,
+): Int {
+    if (receiverMappedIndex != null && receiverMappedIndex >= 0) return receiverMappedIndex
+    if (transitionEntryId > 0) {
+        val byEntry = dualIndexForEntryId(transitionEntryId)
+        if (byEntry >= 0) return byEntry
+    }
+    return partyAutoAdvanceDualIndex(mediaIdMappedIndex, playerWindowIndex)
+}
+
+/**
  * User-facing message when a manual Cast connect times out (no session events
  * within the timeout window). First sentence keeps the historical text; the
  * second gives actionable recovery. A connect that produces NO
@@ -1270,7 +1290,11 @@ class MediaService : MediaLibraryService() {
             if (mediaItem != null && !mediaItem.mediaId.isNullOrBlank()) {
                 val metadata = mediaItem.mediaMetadata
                 val player = PlayerHolder.player
-                val logIdx = transitionLogIndex(player, mediaItem.mediaId)
+                val logIdx = transitionLogIndex(
+                    player,
+                    mediaItem.mediaId,
+                    entryId = mediaItem.queueEntryId(),
+                )
                 val logCount = if (PlayerHolder.isCasting) {
                     PlayerHolder.exoPlayer?.mediaItemCount ?: player?.mediaItemCount
                 } else {
@@ -1286,11 +1310,29 @@ class MediaService : MediaLibraryService() {
                 )
                 // Party Class C: natural AUTO must CAS-advance session entryId so a
                 // later queue delta cannot JumpTo the finished track.
-                // Prefer Dual-mapped [logIdx] — CastPlayer.currentMediaItemIndex is the
-                // trimmed receiver window, not Dual (same poison jumpToNextTrack guards).
+                // While casting prefer receiver currentItemId → Dual (entryId), not
+                // mediaId-first transitionLogIndex (duplicate Play Next poison).
                 if (partyHostCommander.isPartyActive()) {
                     val dualIds = playbackManager.currentQueueMediaIdList()
-                    val idx = partyAutoAdvanceDualIndex(logIdx, player?.currentMediaItemIndex)
+                    val idx = if (PlayerHolder.isCasting) {
+                        val exo = PlayerHolder.exoPlayer
+                        val itemId = castCtx?.sessionManager?.currentCastSession
+                            ?.remoteMediaClient?.mediaStatus?.currentItemId
+                        val receiverMapped = if (exo != null && itemId != null) {
+                            mapReceiverItemToDualIndex(exo, itemId)
+                        } else {
+                            null
+                        }
+                        partyAutoAdvanceIndexCasting(
+                            receiverMappedIndex = receiverMapped,
+                            transitionEntryId = mediaItem.queueEntryId(),
+                            dualIndexForEntryId = { eid -> playbackManager.indexOfQueueEntry(eid) },
+                            mediaIdMappedIndex = logIdx,
+                            playerWindowIndex = player?.currentMediaItemIndex,
+                        )
+                    } else {
+                        partyAutoAdvanceDualIndex(logIdx, player?.currentMediaItemIndex)
+                    }
                     partyHostCommander.onLocalAutoAdvance(dualIds, idx, reason)
                 }
                 val uriId = mediaItem.localConfiguration?.uri?.toString()?.let { streamUrlTrackId(it) }
@@ -5284,14 +5326,25 @@ class MediaService : MediaLibraryService() {
     /**
      * Diagnostic index for transition logs. While casting, prefer the local
      * ExoPlayer index for [mediaId] so CastPlayer window indices do not look
-     * like wild jumps in shared diagnostics.
+     * like wild jumps in shared diagnostics. When [entryId] is set, match that
+     * first so duplicate mediaIds (Play Next of a prior track) resolve correctly.
      */
     @VisibleForTesting
-    internal fun transitionLogIndex(player: Player?, mediaId: String?): Int? {
+    internal fun transitionLogIndex(
+        player: Player?,
+        mediaId: String?,
+        entryId: Int = 0,
+    ): Int? {
         if (mediaId.isNullOrBlank()) return null
         if (PlayerHolder.isCasting) {
             val exo = PlayerHolder.exoPlayer
             if (exo != null && exo.mediaItemCount > 0) {
+                if (entryId > 0) {
+                    val byEntry = (0 until exo.mediaItemCount).firstOrNull { i ->
+                        exo.getMediaItemAt(i).queueEntryId() == entryId
+                    }
+                    if (byEntry != null) return byEntry
+                }
                 val local = (0 until exo.mediaItemCount).firstOrNull { i ->
                     exo.getMediaItemAt(i).mediaId == mediaId
                 }
@@ -5850,21 +5903,46 @@ class MediaService : MediaLibraryService() {
                     android.util.Log.d("ftpmusic-cast", "[Cast] receiver preloaded item $preloadedId")
                 }
                 val remoteIds = rmc.mediaQueue?.getItemIds()?.toList() ?: return
-                val localCount = PlayerHolder.exoPlayer?.mediaItemCount ?: 0
-                if (remoteIds.size > localCount) {
-                    android.util.Log.w("ftpmusic-cast", "[Cast] remote queue larger than local, reloading")
-                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
-                        "ftpmusic-cast",
-                        "remote queue larger than local — reload",
-                    )
-                    loadFullQueueToReceiver(rmc)
-                } else if (remoteIds.size < localCount && remoteIds.isNotEmpty()) {
-                    // Receiver trims played items — its queue is naturally
-                    // smaller. The PHONE queue is authoritative; never
-                    // replace it with the receiver's (subset) queue. Just sync
-                    // the current position so the timer path computes
-                    // nextIdx from the correct local track.
-                    syncReceiverPosition(rmc)
+                val exoCount = PlayerHolder.exoPlayer?.mediaItemCount ?: 0
+                val dualCount = playbackManager.dualQueueSize
+                when (castRemoteSizeAction(remoteIds.size, exoCount, dualCount)) {
+                    CastRemoteSizeAction.ReloadReceiver -> {
+                        android.util.Log.w(
+                            "ftpmusic-cast",
+                            "[Cast] remote queue larger than Dual — reload " +
+                                "(remote=${remoteIds.size} exo=$exoCount dual=$dualCount)",
+                        )
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                            "ftpmusic-cast",
+                            "remote queue larger than Dual — reload",
+                        )
+                        loadFullQueueToReceiver(rmc)
+                    }
+                    CastRemoteSizeAction.SyncExoOnly -> {
+                        // Party Play Next / Add already grew Dual + receiver;
+                        // Exo lagged. Sync Exo only — never full Cast reload
+                        // (that hiccups the current track).
+                        android.util.Log.d(
+                            "ftpmusic-cast",
+                            "[Cast] remote>exo but Dual ok — sync Exo " +
+                                "(remote=${remoteIds.size} exo=$exoCount dual=$dualCount)",
+                        )
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                            "ftpmusic-cast",
+                            "remote>exo Dual ok — sync Exo only",
+                        )
+                        ensureExoMatchesDual()
+                    }
+                    CastRemoteSizeAction.None -> {
+                        if (remoteIds.size < exoCount && remoteIds.isNotEmpty()) {
+                            // Receiver trims played items — its queue is naturally
+                            // smaller. The PHONE queue is authoritative; never
+                            // replace it with the receiver's (subset) queue. Just sync
+                            // the current position so the timer path computes
+                            // nextIdx from the correct local track.
+                            syncReceiverPosition(rmc)
+                        }
+                    }
                 }
                 val loadingId = rmc.mediaStatus?.loadingItemId
                 if (loadingId != MediaStatus.IDLE_REASON_NONE) {

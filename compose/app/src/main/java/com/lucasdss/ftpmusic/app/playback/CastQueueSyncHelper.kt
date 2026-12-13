@@ -38,3 +38,41 @@ internal fun resolveLocalIndexFromReceiverId(
         !item.hasQueueEntryId() && item.mediaId.hashCode() == receiverItemId
     }
 }
+
+/**
+ * What to do when Cast [onQueueStatusUpdated] sees a receiver queue size that
+ * differs from the phone mirrors.
+ *
+ * Party Play Next grows Dual + receiver first and may leave Exo behind; that
+ * must **not** trigger [loadFullQueueToReceiver] (audible hiccup). Only reload
+ * the receiver when it is ahead of Dual (true corruption / foreign insert).
+ */
+internal enum class CastRemoteSizeAction {
+    /** Receiver ahead of Dual — full reload from Dual SoT. */
+    ReloadReceiver,
+
+    /** Dual already has the items; Exo is stale — rebuild Exo only. */
+    SyncExoOnly,
+
+    /** Counts agree enough; optionally sync playhead only. */
+    None,
+}
+
+/**
+ * Pure decision for remote vs Exo vs Dual queue sizes.
+ *
+ * @param remoteCount Cast [MediaQueue] item count
+ * @param exoCount local ExoPlayer mediaItemCount (may lag Dual after party Add)
+ * @param dualCount Dual/merged SoT size
+ */
+internal fun castRemoteSizeAction(
+    remoteCount: Int,
+    exoCount: Int,
+    dualCount: Int,
+): CastRemoteSizeAction = when {
+    remoteCount <= 0 -> CastRemoteSizeAction.None
+    dualCount > 0 && remoteCount > dualCount -> CastRemoteSizeAction.ReloadReceiver
+    dualCount > 0 && remoteCount > exoCount -> CastRemoteSizeAction.SyncExoOnly
+    remoteCount > exoCount && dualCount <= 0 -> CastRemoteSizeAction.ReloadReceiver
+    else -> CastRemoteSizeAction.None
+}

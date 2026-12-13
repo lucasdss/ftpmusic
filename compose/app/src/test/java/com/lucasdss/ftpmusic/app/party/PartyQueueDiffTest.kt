@@ -1,7 +1,9 @@
 package com.lucasdss.ftpmusic.app.party
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PartyQueueDiffTest {
@@ -18,6 +20,32 @@ class PartyQueueDiffTest {
         assertEquals(
             1,
             PartyQueueDiff.singleInsertIndex(listOf("a", "b", "c"), listOf("a", "x", "b", "c")),
+        )
+    }
+
+    @Test
+    fun bandsPreserveFlatOrder_playNextFifo() {
+        assertTrue(
+            PartyQueueDiff.bandsPreserveFlatOrder(
+                listOf("a", "b", "p1", "p2", "c"),
+                listOf("CONTEXT", "CONTEXT", "PRIORITY", "PRIORITY", "CONTEXT"),
+            ),
+        )
+    }
+
+    @Test
+    fun bandsPreserveFlatOrder_rejectsSplitOrLeadingPriority() {
+        assertFalse(
+            PartyQueueDiff.bandsPreserveFlatOrder(
+                listOf("p", "a"),
+                listOf("PRIORITY", "CONTEXT"),
+            ),
+        )
+        assertFalse(
+            PartyQueueDiff.bandsPreserveFlatOrder(
+                listOf("a", "p1", "b", "p2"),
+                listOf("CONTEXT", "PRIORITY", "CONTEXT", "PRIORITY"),
+            ),
         )
     }
 

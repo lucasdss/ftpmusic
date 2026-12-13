@@ -118,4 +118,46 @@ object PartyQueueDiff {
             sessionPositionMs.coerceAtLeast(0L)
         }
     }
+
+    /**
+     * True when Dual industry layout (CONTEXT through the anchor, then the
+     * PRIORITY block, then the rest of CONTEXT, then LATE) equals the flat
+     * session order. Play Next FIFO after the current CONTEXT row matches.
+     * A PRIORITY row already behind the playhead does not — callers must keep
+     * flat CONTEXT instead of [DualQueueManager.restoreEntries], which would
+     * reshuffle.
+     */
+    fun bandsPreserveFlatOrder(mediaIds: List<String>, bands: List<String>): Boolean {
+        if (mediaIds.size != bands.size || mediaIds.isEmpty()) return false
+        val ctx = mutableListOf<String>()
+        val pri = mutableListOf<String>()
+        val lat = mutableListOf<String>()
+        var anchor = -1
+        var seenPriority = false
+        for (i in mediaIds.indices) {
+            when (bands[i].uppercase()) {
+                "LATE" -> lat.add(mediaIds[i])
+                "PRIORITY" -> {
+                    seenPriority = true
+                    pri.add(mediaIds[i])
+                }
+                else -> {
+                    ctx.add(mediaIds[i])
+                    if (!seenPriority) anchor = ctx.lastIndex
+                }
+            }
+        }
+        val merged = ArrayList<String>(mediaIds.size)
+        if (ctx.isEmpty()) {
+            merged.addAll(pri)
+            merged.addAll(lat)
+        } else {
+            val a = if (anchor >= 0) anchor else 0
+            merged.addAll(ctx.subList(0, a + 1))
+            merged.addAll(pri)
+            if (a + 1 <= ctx.lastIndex) merged.addAll(ctx.subList(a + 1, ctx.size))
+            merged.addAll(lat)
+        }
+        return merged == mediaIds
+    }
 }

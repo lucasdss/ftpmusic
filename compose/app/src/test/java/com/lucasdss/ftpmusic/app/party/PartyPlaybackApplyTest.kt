@@ -767,6 +767,152 @@ class PartyPlaybackApplyTest {
     }
 
     @Test
+    fun applyPartyQueue_preservesPriorityBandForUpNext() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+                bands = listOf("CONTEXT", "PRIORITY", "CONTEXT"),
+            )
+        }
+        assertEquals(listOf(false, true, false), m.isPriorityFlags())
+        assertEquals(1, m.priorityQueueSize)
+    }
+
+    @Test
+    fun applyPartyQueue_cast_incrementalAdd_syncsExoBeforeCastAdd() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        val exo: Player = mockk(relaxed = true)
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = exo
+        PlayerHolder.player = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { exo.mediaItemCount } returns 2
+        every { exo.currentMediaItemIndex } returns 0
+        every { exo.currentPosition } returns 1_000L
+        every { exo.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 1_000L
+        every { mockPlayer.currentMediaItemIndex } returns 0
+        every { mockPlayer.isPlaying } returns true
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b")),
+                listOf(url("a"), url("b")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+                bands = listOf("CONTEXT", "CONTEXT"),
+            )
+        }
+        io.mockk.clearMocks(exo, mockPlayer, answers = false, recordedCalls = true)
+        every { exo.mediaItemCount } returns 2
+        every { exo.currentMediaItemIndex } returns 0
+        every { exo.currentPosition } returns 55_000L
+        every { exo.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 55_000L
+        every { mockPlayer.isPlaying } returns true
+        actions.clear()
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 12_000L,
+                playWhenReady = true,
+                bands = listOf("CONTEXT", "PRIORITY", "CONTEXT"),
+            )
+        }
+        // Exo must be rebuilt from Dual before Cast Add (remote>exo guard).
+        verify(atLeast = 1) { exo.setMediaItems(any(), any<Int>(), any<Long>()) }
+        assertEquals(1, actions.filterIsInstance<CastQueueAction.Add>().size)
+        assertEquals(3, m.dualQueueSize)
+        assertEquals(listOf(false, true, false), m.isPriorityFlags())
+    }
+
+    @Test
+    fun applyPartyQueue_cast_playNext_keepsNeighborEntryId() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        val exo: Player = mockk(relaxed = true)
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = exo
+        PlayerHolder.player = mockPlayer
+        val actions = mutableListOf<CastQueueAction>()
+        m.castQueueListener = { actions.add(it) }
+        every { exo.currentMediaItemIndex } returns 0
+        every { exo.currentPosition } returns 1_000L
+        every { exo.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentMediaItem } returns
+            MediaItem.Builder().setMediaId("a").setUri(url("a")).build()
+        every { mockPlayer.currentPosition } returns 1_000L
+        every { mockPlayer.isPlaying } returns true
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("b"), track("c")),
+                listOf(url("a"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+                bands = listOf("CONTEXT", "CONTEXT", "CONTEXT"),
+            )
+        }
+        val seeded = m.entryIds()
+        assertEquals(3, seeded.size)
+        actions.clear()
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a"), track("x"), track("b"), track("c")),
+                listOf(url("a"), url("x"), url("b"), url("c")),
+                startIndex = 0,
+                positionMs = 4_000L,
+                playWhenReady = true,
+                bands = listOf("CONTEXT", "PRIORITY", "CONTEXT", "CONTEXT"),
+            )
+        }
+        val add = actions.filterIsInstance<CastQueueAction.Add>().single()
+        assertEquals(seeded[1], add.beforeEntryId)
+        assertEquals(seeded[0], m.entryIds()[0])
+        assertEquals(seeded[1], m.entryIds()[2])
+        assertEquals(listOf(false, true, false, false), m.isPriorityFlags())
+    }
+
+    @Test
+    fun applyPartyQueue_leadingPriority_staysFlatContext() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("p"), track("a")),
+                listOf(url("p"), url("a")),
+                startIndex = 1,
+                positionMs = 0L,
+                playWhenReady = true,
+                bands = listOf("PRIORITY", "CONTEXT"),
+            )
+        }
+        assertEquals(listOf("p", "a"), m.currentQueueMediaIdList())
+        assertEquals(listOf(false, false), m.isPriorityFlags())
+    }
+
+    @Test
     fun applyPartyQueue_incrementalAppend_usesAddMediaItemNotSetMediaItems() {
         val fence = PartyActiveFence()
         fence.setActive(true)
