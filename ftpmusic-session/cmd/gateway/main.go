@@ -49,6 +49,9 @@ func main() {
 	svc.MaxDuration = cfg.MaxDuration
 	svc.MaxGuests = cfg.MaxGuests
 	svc.MaxPartyGuests = cfg.MaxPartyGuests
+	svc.JoinRate = cfg.JoinRatePerM
+	svc.MaxQueue = cfg.MaxQueue
+	svc.PartySessionLimit = cfg.PartySessionLimit
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

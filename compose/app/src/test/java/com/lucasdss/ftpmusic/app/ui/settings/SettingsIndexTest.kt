@@ -117,4 +117,14 @@ class SettingsIndexTest {
         val hits = SettingsIndex.filter("guest link", SettingsUiState(), context)
         assertTrue(hits.any { it.route == SettingsRoutes.SHARES })
     }
+
+    @Test
+    fun `library upload is indexed under account with pairing keywords`() {
+        assertTrue(SettingsRoutes.LIBRARY_UPLOAD in SettingsIndex.requiredIndexedRoutes())
+        val node = SettingsIndex.nodes.first { it.route == SettingsRoutes.LIBRARY_UPLOAD }
+        assertEquals(R.string.settings_group_account, node.groupRes)
+        assertTrue(node.keywords.any { it.contains("pairing", ignoreCase = true) })
+        val hits = SettingsIndex.filter("upload code", SettingsUiState(), context)
+        assertTrue(hits.any { it.route == SettingsRoutes.LIBRARY_UPLOAD })
+    }
 }

@@ -13,7 +13,7 @@ import type { SessionDocument } from './types'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
-  return { ...actual, getSession: vi.fn() }
+  return { ...actual, getSession: vi.fn(), getStoredMemberId: vi.fn(() => 'g1') }
 })
 
 afterEach(() => {
@@ -99,6 +99,52 @@ describe('paneVisible', () => {
     expect(paneVisible('now', 'now', true)).toBe(true)
     expect(paneVisible('queue', 'now', true)).toBe(true)
     expect(paneVisible('search', 'now', true)).toBe(true)
+  })
+})
+
+describe('self-kick', () => {
+  it('ends and disconnects when delta removes this member', async () => {
+    const store = new SessionStore()
+    store.applySession(
+      baseSession({
+        revision: 2,
+        members: [
+          {
+            memberId: 'h1',
+            username: 'host',
+            displayName: 'Host',
+            role: 'host',
+            joinedAt: new Date().toISOString(),
+          },
+          {
+            memberId: 'g1',
+            username: 'guest',
+            displayName: 'Ada',
+            role: 'guest',
+            joinedAt: new Date().toISOString(),
+          },
+        ],
+      }),
+      true,
+    )
+    ;(store as unknown as { state: { connected: boolean } }).state = {
+      ...store.getState(),
+      connected: true,
+    }
+    await (
+      store as unknown as {
+        handleDelta: (id: string, raw: string) => Promise<void>
+      }
+    ).handleDelta(
+      's',
+      JSON.stringify({
+        revision: 3,
+        changes: [{ type: 'member_kicked', data: { memberId: 'g1' } }],
+      }),
+    )
+    expect(store.getState().ended).toBe(true)
+    expect(store.getState().endedReason).toBe('kicked')
+    expect(store.getState().connected).toBe(false)
   })
 })
 

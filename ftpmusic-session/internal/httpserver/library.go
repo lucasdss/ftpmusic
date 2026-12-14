@@ -41,7 +41,10 @@ func (s *Server) handleLibraryUpload(w http.ResponseWriter, r *http.Request) {
 	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
-	username, ok := s.requireSubsonicUser(w, r)
+	if !s.requireOriginUnlessSubsonic(w, r) {
+		return
+	}
+	username, _, ok := s.libraryUser(w, r)
 	if !ok {
 		return
 	}
@@ -157,7 +160,7 @@ func (s *Server) handleLibraryListShares(w http.ResponseWriter, r *http.Request)
 	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
-	username, ok := s.requireSubsonicUser(w, r)
+	username, _, ok := s.libraryUser(w, r)
 	if !ok {
 		return
 	}
@@ -180,7 +183,10 @@ func (s *Server) handleLibraryShare(w http.ResponseWriter, r *http.Request) {
 	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
-	username, ok := s.requireSubsonicUser(w, r)
+	if !s.requireOriginUnlessSubsonic(w, r) {
+		return
+	}
+	username, _, ok := s.libraryUser(w, r)
 	if !ok {
 		return
 	}
@@ -208,7 +214,10 @@ func (s *Server) handleLibraryUnshare(w http.ResponseWriter, r *http.Request) {
 	if s.rejectIfUploadDisabled(w, r) {
 		return
 	}
-	username, ok := s.requireSubsonicUser(w, r)
+	if !s.requireOriginUnlessSubsonic(w, r) {
+		return
+	}
+	username, _, ok := s.libraryUser(w, r)
 	if !ok {
 		return
 	}

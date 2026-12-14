@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -38,24 +39,39 @@ var (
 	ErrSuggestMode = errors.New("suggestions require listen_along mode")
 	// ErrSuggestionNotFound is returned when resolve targets an unknown/expired id.
 	ErrSuggestionNotFound = errors.New("suggestion not found")
+	// ErrRateLimited is returned when Join/Resolve exceed JOIN_RATE_PER_MIN.
+	ErrRateLimited = errors.New("rate limited")
+	// ErrQueueFull is returned when the party queue is at PARTY_MAX_QUEUE.
+	ErrQueueFull = errors.New("queue is full")
+	// ErrSessionLimit is returned when the host already has PARTY_SESSION_LIMIT live parties.
+	ErrSessionLimit = errors.New("party session limit")
 )
 
 // Service owns party session lifecycle and mutations.
 type Service struct {
-	Store          *kv.Store
-	Hub            *sse.Hub
-	GW             *proxy.Gateway
-	Auth           *auth.Validator
-	IdleTTL        time.Duration
-	MaxDuration    time.Duration
-	MaxGuests      int
-	MaxPartyGuests int
-	NodeLeaseTTL   time.Duration
-	PublicBase     string
-	SearchRate     int
-	rate           rateLimiter
-	projMu         sync.Mutex
-	lastProjAt     map[string]time.Time // sessionID -> last SSE projection
+	Store              *kv.Store
+	Hub                *sse.Hub
+	GW                 *proxy.Gateway
+	Auth               *auth.Validator
+	IdleTTL            time.Duration
+	MaxDuration        time.Duration
+	MaxGuests          int
+	MaxPartyGuests     int
+	NodeLeaseTTL       time.Duration
+	PublicBase         string
+	SearchRate         int
+	JoinRate           int // Join/Resolve attempts per key per minute; <=0 disables
+	MaxQueue           int // queue length cap; <=0 means unlimited
+	PartySessionLimit  int // live parties per host; <=0 disables
+	MaxSSEPerSession   int // default 16
+	MaxSSEPerMember    int // default 2
+	MaxMediaConcurrent int // cover/stream in-flight per member; default 2
+	rate               rateLimiter
+	joinDoor           rateLimiter
+	mediaMu            sync.Mutex
+	mediaInflight      map[string]int
+	projMu             sync.Mutex
+	lastProjAt         map[string]time.Time // sessionID -> last SSE projection
 }
 
 type rateLimiter struct {
@@ -75,19 +91,27 @@ func NewService(store *kv.Store, hub *sse.Hub, gw *proxy.Gateway, validator *aut
 		store.IdleTTL = idleTTL
 	}
 	return &Service{
-		Store:          store,
-		Hub:            hub,
-		GW:             gw,
-		Auth:           validator,
-		IdleTTL:        idleTTL,
-		MaxDuration:    6 * time.Hour,
-		MaxGuests:      24,
-		MaxPartyGuests: 8,
-		NodeLeaseTTL:   nodeLeaseTTL,
-		PublicBase:     strings.TrimRight(publicBase, "/"),
-		SearchRate:     searchRate,
-		rate:           rateLimiter{buckets: make(map[string]*minuteBucket)},
-		lastProjAt:     make(map[string]time.Time),
+		Store:              store,
+		Hub:                hub,
+		GW:                 gw,
+		Auth:               validator,
+		IdleTTL:            idleTTL,
+		MaxDuration:        6 * time.Hour,
+		MaxGuests:          24,
+		MaxPartyGuests:     8,
+		NodeLeaseTTL:       nodeLeaseTTL,
+		PublicBase:         strings.TrimRight(publicBase, "/"),
+		SearchRate:         searchRate,
+		JoinRate:           20,
+		MaxQueue:           200,
+		PartySessionLimit:  8,
+		MaxSSEPerSession:   16,
+		MaxSSEPerMember:    2,
+		MaxMediaConcurrent: 2,
+		rate:               rateLimiter{buckets: make(map[string]*minuteBucket)},
+		joinDoor:           rateLimiter{buckets: make(map[string]*minuteBucket)},
+		mediaInflight:      make(map[string]int),
+		lastProjAt:         make(map[string]time.Time),
 	}
 }
 
@@ -96,6 +120,15 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 	user, err := s.Auth.Validate(creds)
 	if err != nil {
 		return CreateSessionResponse{}, fmt.Errorf("auth: %w", err)
+	}
+	if s.PartySessionLimit > 0 {
+		n, err := s.Store.CountSessionsByHost(ctx, user)
+		if err != nil {
+			return CreateSessionResponse{}, err
+		}
+		if n >= s.PartySessionLimit {
+			return CreateSessionResponse{}, ErrSessionLimit
+		}
 	}
 	joinCode, err := auth.NewJoinCode()
 	if err != nil {
@@ -117,6 +150,9 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 	display := req.DisplayName
 	if display == "" {
 		display = user
+	}
+	if len(display) > 64 {
+		display = display[:64]
 	}
 	hostMember := Member{
 		MemberID:    uuid.NewString(),
@@ -150,6 +186,9 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 
 	// Seed queue with validated track metadata when possible.
 	for _, trackID := range req.SeedTrackIDs {
+		if s.MaxQueue > 0 && len(doc.Queue) >= s.MaxQueue {
+			break
+		}
 		song, err := s.fetchSong(ctx, creds.ToHostCreds(), trackID)
 		if err != nil {
 			continue
@@ -213,6 +252,10 @@ func (s *Service) CreateSession(ctx context.Context, creds auth.SubsonicCreds, r
 
 // Join adds a guest to an existing session.
 func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (JoinResponse, error) {
+	if !s.allowJoinDoor("join:" + sessionID) {
+		metrics.IncJoin("error")
+		return JoinResponse{}, ErrRateLimited
+	}
 	doc, pinHash, err := s.Store.GetSession(ctx, sessionID)
 	if err != nil {
 		metrics.IncJoin("error")
@@ -230,6 +273,9 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 	if display == "" {
 		display = "Guest"
 	}
+	if len(display) > 64 {
+		display = display[:64]
+	}
 	memberToken, err := auth.NewMemberToken()
 	if err != nil {
 		return JoinResponse{}, err
@@ -242,9 +288,17 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		Role:        RoleGuest,
 		JoinedAt:    time.Now().UTC(),
 	}
+	rec := kv.MemberRecord{
+		SessionID: sessionID,
+		MemberID:  member.MemberID,
+		Username:  member.Username,
+		Role:      RoleGuest,
+		TokenHash: auth.HashToken(memberToken),
+	}
 
 	ctx = kv.WithGuestCaps(ctx, s.MaxPartyGuests, s.MaxGuests)
-	next, changes, _, err := s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+	opts := kv.MutateOptions{PutMember: &rec}
+	next, changes, _, err := s.Store.MutateWith(ctx, sessionID, doc.Revision, "", opts, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		cur.Members = append(cur.Members, member)
 		return cur, []Change{{Type: "member_joined", Data: member}}, nil
 	})
@@ -254,22 +308,12 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 		if err2 != nil {
 			return JoinResponse{}, err2
 		}
-		next, changes, _, err = s.Store.Mutate(ctx, sessionID, doc.Revision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+		next, changes, _, err = s.Store.MutateWith(ctx, sessionID, doc.Revision, "", opts, func(cur SessionDocument) (SessionDocument, []Change, error) {
 			cur.Members = append(cur.Members, member)
 			return cur, []Change{{Type: "member_joined", Data: member}}, nil
 		})
 	}
 	if err != nil {
-		metrics.IncJoin("error")
-		return JoinResponse{}, err
-	}
-	if err := s.Store.PutMember(ctx, kv.MemberRecord{
-		SessionID: sessionID,
-		MemberID:  member.MemberID,
-		Username:  member.Username,
-		Role:      RoleGuest,
-		TokenHash: auth.HashToken(memberToken),
-	}); err != nil {
 		metrics.IncJoin("error")
 		return JoinResponse{}, err
 	}
@@ -286,6 +330,10 @@ func (s *Service) Join(ctx context.Context, sessionID string, req JoinRequest) (
 
 // Resolve maps a join code to session endpoints.
 func (s *Service) Resolve(ctx context.Context, code string) (ResolveResponse, error) {
+	code = strings.TrimSpace(code)
+	if !s.allowJoinDoor("resolve:" + code) {
+		return ResolveResponse{}, ErrRateLimited
+	}
 	doc, _, err := s.Store.GetSessionByJoinCode(ctx, code)
 	if err != nil {
 		return ResolveResponse{}, err
@@ -307,18 +355,45 @@ func (s *Service) Snapshot(ctx context.Context, sessionID string, sinceRevision 
 	if err != nil {
 		return SessionDocument{}, false, err
 	}
+	if kv.SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return SessionDocument{}, false, kv.ErrSessionEnded
+	}
 	if sinceRevision != nil && doc.Revision == *sinceRevision {
 		return doc, true, nil // unchanged
 	}
 	return doc, false, nil
 }
 
-// MemberFromToken resolves membership.
+func (s *Service) requireLiveSession(ctx context.Context, sessionID string) error {
+	doc, _, err := s.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if kv.SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return kv.ErrSessionEnded
+	}
+	return nil
+}
+
+// MemberFromToken resolves membership and requires the member still be in the live session document.
 func (s *Service) MemberFromToken(ctx context.Context, token string) (kv.MemberRecord, error) {
 	if token == "" {
 		return kv.MemberRecord{}, fmt.Errorf("missing member token")
 	}
-	return s.Store.GetMember(ctx, auth.HashToken(token))
+	rec, err := s.Store.GetMember(ctx, auth.HashToken(token))
+	if err != nil {
+		return kv.MemberRecord{}, err
+	}
+	doc, _, err := s.Store.GetSession(ctx, rec.SessionID)
+	if err != nil {
+		return kv.MemberRecord{}, err
+	}
+	for _, m := range doc.Members {
+		if m.MemberID == rec.MemberID {
+			return rec, nil
+		}
+	}
+	return kv.MemberRecord{}, kv.ErrNotFound
 }
 
 // ApplyQueue mutates the queue under CAS.
@@ -327,6 +402,9 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 		return SessionDocument{}, err
 	}
 	if op.Op == "add" {
+		if !s.allowSearch(sessionID, member.MemberID) {
+			return SessionDocument{}, ErrRateLimited
+		}
 		creds, err := s.Store.GetHostCreds(ctx, sessionID)
 		if err != nil {
 			return SessionDocument{}, err
@@ -346,6 +424,9 @@ func (s *Service) ApplyQueue(ctx context.Context, sessionID string, member kv.Me
 		beforeEntryID = cur.Transport.EntryID
 		switch op.Op {
 		case "add":
+			if s.MaxQueue > 0 && len(cur.Queue) >= s.MaxQueue {
+				return SessionDocument{}, nil, ErrQueueFull
+			}
 			band := op.Band
 			if band == "" {
 				band = BandContext
@@ -772,7 +853,8 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 	if req.MemberID == "" || req.MemberID == member.MemberID {
 		return SessionDocument{}, ErrForbidden
 	}
-	next, changes, applied, err := s.Store.Mutate(ctx, sessionID, req.ExpectedRevision, "", func(cur SessionDocument) (SessionDocument, []Change, error) {
+	opts := kv.MutateOptions{DeleteMemberID: req.MemberID}
+	next, changes, applied, err := s.Store.MutateWith(ctx, sessionID, req.ExpectedRevision, "", opts, func(cur SessionDocument) (SessionDocument, []Change, error) {
 		out := make([]Member, 0, len(cur.Members))
 		found := false
 		for _, m := range cur.Members {
@@ -799,7 +881,7 @@ func (s *Service) Kick(ctx context.Context, sessionID string, member kv.MemberRe
 		return SessionDocument{}, err
 	}
 	if applied {
-		_ = s.Store.DeleteMembersByMemberID(ctx, sessionID, req.MemberID)
+		s.Hub.UnsubscribeMember(sessionID, req.MemberID)
 		s.Hub.BroadcastDelta(sessionID, DeltaEvent{Revision: next.Revision, Changes: changes, Session: &next})
 		metrics.IncMutation("kick")
 	}
@@ -827,6 +909,9 @@ func (s *Service) archiveAndDelete(ctx context.Context, sessionID, reason string
 	if _, err := s.Store.ArchiveSession(ctx, doc, reason, time.Now().UTC()); err != nil {
 		return err
 	}
+	s.projMu.Lock()
+	delete(s.lastProjAt, sessionID)
+	s.projMu.Unlock()
 	return s.Store.DeleteSession(ctx, sessionID)
 }
 
@@ -859,11 +944,27 @@ func (s *Service) GetHistory(ctx context.Context, creds auth.SubsonicCreds, hist
 	return detail, nil
 }
 
+func clampSearchCount(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > 50 {
+		return 50
+	}
+	return n
+}
+
 // SearchLibrary proxies search3 with host creds and redacts results.
 func (s *Service) SearchLibrary(ctx context.Context, sessionID string, member kv.MemberRecord, q string, artistCount, albumCount, songCount int) (LibrarySearchResult, error) {
+	if err := s.requireLiveSession(ctx, sessionID); err != nil {
+		return LibrarySearchResult{}, err
+	}
 	if !s.allowSearch(sessionID, member.MemberID) {
 		return LibrarySearchResult{}, fmt.Errorf("rate limited")
 	}
+	artistCount = clampSearchCount(artistCount)
+	albumCount = clampSearchCount(albumCount)
+	songCount = clampSearchCount(songCount)
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
 		return LibrarySearchResult{}, err
@@ -888,6 +989,9 @@ func (s *Service) SearchLibrary(ctx context.Context, sessionID string, member kv
 
 // GetAlbum returns a redacted album + tracks via host creds.
 func (s *Service) GetAlbum(ctx context.Context, sessionID string, member kv.MemberRecord, albumID string) (LibraryAlbumDetail, error) {
+	if err := s.requireLiveSession(ctx, sessionID); err != nil {
+		return LibraryAlbumDetail{}, err
+	}
 	if !s.allowSearch(sessionID, member.MemberID) {
 		return LibraryAlbumDetail{}, fmt.Errorf("rate limited")
 	}
@@ -922,6 +1026,9 @@ func (s *Service) getAlbumUnlocked(ctx context.Context, sessionID string, albumI
 
 // GetArtist returns a redacted artist + albums via host creds.
 func (s *Service) GetArtist(ctx context.Context, sessionID string, member kv.MemberRecord, artistID string) (LibraryArtistDetail, error) {
+	if err := s.requireLiveSession(ctx, sessionID); err != nil {
+		return LibraryArtistDetail{}, err
+	}
 	if !s.allowSearch(sessionID, member.MemberID) {
 		return LibraryArtistDetail{}, fmt.Errorf("rate limited")
 	}
@@ -948,7 +1055,13 @@ func (s *Service) GetArtist(ctx context.Context, sessionID string, member kv.Mem
 }
 
 // GetSong returns redacted song meta.
-func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) (LibrarySong, error) {
+func (s *Service) GetSong(ctx context.Context, sessionID string, member kv.MemberRecord, songID string) (LibrarySong, error) {
+	if err := s.requireLiveSession(ctx, sessionID); err != nil {
+		return LibrarySong{}, err
+	}
+	if !s.allowSearch(sessionID, member.MemberID) {
+		return LibrarySong{}, ErrRateLimited
+	}
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
 		return LibrarySong{}, err
@@ -958,10 +1071,16 @@ func (s *Service) GetSong(ctx context.Context, sessionID string, songID string) 
 
 // GetCover proxies getCoverArt with host creds (not on the search rate bucket).
 func (s *Service) GetCover(ctx context.Context, sessionID string, member kv.MemberRecord, coverID string, size int) (proxy.CoverResult, error) {
-	_ = member
+	if err := s.requireLiveSession(ctx, sessionID); err != nil {
+		return proxy.CoverResult{}, err
+	}
 	if coverID == "" {
 		return proxy.CoverResult{}, fmt.Errorf("coverId required")
 	}
+	if !s.acquireMedia(sessionID, member.MemberID) {
+		return proxy.CoverResult{}, ErrRateLimited
+	}
+	defer s.releaseMedia(sessionID, member.MemberID)
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
 		return proxy.CoverResult{}, err
@@ -990,6 +1109,9 @@ func (s *Service) AuthorizeQueueStream(ctx context.Context, sessionID string, me
 	if err != nil {
 		return err
 	}
+	if kv.SessionEnded(doc, s.IdleTTL, time.Now()) {
+		return kv.ErrSessionEnded
+	}
 	mode := NormalizeListeningMode(doc.ListeningMode)
 	if mode != ListeningModeListenAlong {
 		return ErrStreamMode
@@ -1008,16 +1130,25 @@ func (s *Service) OpenQueueStream(ctx context.Context, sessionID string, member 
 		metrics.IncLibrary("stream", "error")
 		return nil, err
 	}
+	if !s.acquireMedia(sessionID, member.MemberID) {
+		metrics.IncLibrary("stream", "error")
+		return nil, ErrRateLimited
+	}
 	creds, err := s.Store.GetHostCreds(ctx, sessionID)
 	if err != nil {
+		s.releaseMedia(sessionID, member.MemberID)
 		metrics.IncLibrary("stream", "error")
 		return nil, err
 	}
 	res, err := s.GW.DoStream(ctx, auth.HostCredsValues(creds), trackID, rangeHeader)
 	if err != nil {
+		s.releaseMedia(sessionID, member.MemberID)
 		metrics.IncLibrary("stream", "error")
 		return nil, err
 	}
+	// Caller closes the body; release the media slot when the response finishes.
+	orig := res.Body
+	res.Body = &releaseOnClose{ReadCloser: orig, release: func() { s.releaseMedia(sessionID, member.MemberID) }}
 	metrics.IncLibrary("stream", "ok")
 	return res, nil
 }
@@ -1086,23 +1217,70 @@ func (s *Service) fetchSong(ctx context.Context, creds HostCreds, songID string)
 }
 
 func (s *Service) allowSearch(sessionID, memberID string) bool {
-	if s.SearchRate <= 0 {
+	return allowRate(&s.rate, s.SearchRate, sessionID+"|"+memberID)
+}
+
+func (s *Service) allowJoinDoor(key string) bool {
+	return allowRate(&s.joinDoor, s.JoinRate, key)
+}
+
+func allowRate(lim *rateLimiter, limit int, key string) bool {
+	if limit <= 0 {
 		return true
 	}
-	key := sessionID + "|" + memberID
 	min := time.Now().Unix() / 60
-	s.rate.mu.Lock()
-	defer s.rate.mu.Unlock()
-	b, ok := s.rate.buckets[key]
+	lim.mu.Lock()
+	defer lim.mu.Unlock()
+	b, ok := lim.buckets[key]
 	if !ok || b.minute != min {
-		s.rate.buckets[key] = &minuteBucket{minute: min, count: 1}
+		lim.buckets[key] = &minuteBucket{minute: min, count: 1}
 		return true
 	}
-	if b.count >= s.SearchRate {
+	if b.count >= limit {
 		return false
 	}
 	b.count++
 	return true
+}
+
+func (s *Service) acquireMedia(sessionID, memberID string) bool {
+	capN := s.MaxMediaConcurrent
+	if capN <= 0 {
+		capN = 2
+	}
+	key := sessionID + "|" + memberID
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+	if s.mediaInflight[key] >= capN {
+		return false
+	}
+	s.mediaInflight[key]++
+	return true
+}
+
+func (s *Service) releaseMedia(sessionID, memberID string) {
+	key := sessionID + "|" + memberID
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
+	n := s.mediaInflight[key]
+	if n <= 1 {
+		delete(s.mediaInflight, key)
+		return
+	}
+	s.mediaInflight[key] = n - 1
+}
+
+// releaseOnClose releases a media concurrency slot when the stream body closes.
+type releaseOnClose struct {
+	io.ReadCloser
+	release func()
+	once    sync.Once
+}
+
+func (r *releaseOnClose) Close() error {
+	err := r.ReadCloser.Close()
+	r.once.Do(r.release)
+	return err
 }
 
 func repairTransportAfterRemove(cur *SessionDocument, removedIdx int) {

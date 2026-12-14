@@ -20,6 +20,7 @@
     <string name="settings_row_server">Server connection</string>
     <string name="settings_row_profile">Profile</string>
     <string name="settings_row_shares">Shared links</string>
+    <string name="settings_row_library_upload">Library upload</string>
     <string name="settings_row_playback">Queue &amp; autoplay</string>
     <string name="settings_row_bluetooth">Bluetooth auto-resume</string>
     <string name="settings_row_cast">Google Cast</string>
@@ -39,6 +40,7 @@
     <!-- Hub summaries -->
     <string name="settings_summary_profile">Listening stats &amp; recently played</string>
     <string name="settings_summary_shares">Guest links anyone can play</string>
+    <string name="settings_summary_library_upload">Pair a browser to upload tracks</string>
     <string name="settings_summary_server_empty">Not configured</string>
     <string name="settings_shares_title">Shared links</string>
     <string name="settings_shares_hint">Guest links from Share on a track. Anyone with the URL can play until it expires.</string>
@@ -122,6 +124,25 @@
     <string name="settings_page_advanced">Advanced</string>
     <string name="settings_page_about">About</string>
     <string name="settings_page_backup">Backup &amp; restore</string>
+    <string name="settings_page_library_upload">Library upload</string>
+    <string name="settings_library_upload_hint">Start a session on this phone, then type the code on the library page. You can revoke a browser from here at any time.</string>
+    <string name="settings_library_upload_start">Start session</string>
+    <string name="settings_library_upload_copy_url">Copy page URL</string>
+    <string name="settings_library_upload_copied">Copied</string>
+    <string name="settings_library_upload_expires">Expires in %1$d s</string>
+    <string name="settings_library_upload_sessions">Sessions</string>
+    <string name="settings_library_upload_empty">No connected sessions.</string>
+    <string name="settings_library_upload_offline">Connect to your server to start an upload session</string>
+    <string name="settings_library_upload_failed">Could not talk to the library service</string>
+    <string name="settings_library_upload_limit">Too many sessions. Revoke one first.</string>
+    <string name="settings_library_upload_disabled">Uploads are turned off on this server</string>
+    <string name="settings_library_upload_revoke">Revoke</string>
+    <string name="settings_library_upload_stop_all">Stop all</string>
+    <string name="settings_library_upload_stop_title">Stop all upload sessions?</string>
+    <string name="settings_library_upload_stop_body">Pending codes and connected browsers for your library will be signed out.</string>
+    <string name="settings_library_upload_status_pending">Waiting for browser</string>
+    <string name="settings_library_upload_status_active">Connected</string>
+    <string name="settings_library_upload_unnamed">Browser</string>
     <string name="settings_backup_section_auto">Automatic</string>
     <string name="settings_backup_auto_title">Automatic backup</string>
     <string name="settings_backup_auto_status_on">Automatic backup is on. The next copies use the settings below.</string>

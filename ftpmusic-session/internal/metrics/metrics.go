@@ -175,8 +175,29 @@ func ObserveHTTP(handler, method string, code int, d time.Duration) {
 	if handler == "" {
 		handler = "other"
 	}
-	httpRequests.WithLabelValues(handler, method, strconv.Itoa(code)).Inc()
+	httpRequests.WithLabelValues(handler, normalizeMethod(method), strconv.Itoa(code)).Inc()
 	httpDuration.WithLabelValues(handler).Observe(d.Seconds())
+}
+
+func normalizeMethod(method string) string {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case http.MethodGet:
+		return http.MethodGet
+	case http.MethodPost:
+		return http.MethodPost
+	case http.MethodPatch:
+		return http.MethodPatch
+	case http.MethodDelete:
+		return http.MethodDelete
+	case http.MethodPut:
+		return http.MethodPut
+	case http.MethodOptions:
+		return http.MethodOptions
+	case http.MethodHead:
+		return http.MethodHead
+	default:
+		return "OTHER"
+	}
 }
 
 func SetNDReachable(ok bool) {

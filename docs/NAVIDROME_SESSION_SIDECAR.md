@@ -57,9 +57,10 @@ flowchart LR
 | `/rest/ping`, `getLicense`, `search3`, `getAlbum`, `stream`, `download`, `getCoverArt`, `getPlaylist*`, `scrobble`, `savePlayQueue`, … | Gateway → ND | Streaming-safe reverse proxy; preserve query/body auth |
 | `/rest/ext/party/*` | Gateway | Session CRUD, queue, transport intent, library proxy, permissions (JSON) |
 | `/rest/ext/party/sessions/{id}/events` | Gateway | **SSE** push of `welcome` / `delta` / `heartbeat` / `ended` (v1) |
-| `/rest/ext/library/upload`, `/rest/ext/library/shares` | Gateway | Private upload and hard-link share ([ADR-0190](adr/0190-private-upload-hardlink-share.md); §10.1). Subsonic auth. Off unless `MUSIC_UPLOAD_ROOT` is set. |
+| `/rest/ext/library/*` | Gateway | Private upload, hard-link share, phone pairing ([ADR-0190](adr/0190-private-upload-hardlink-share.md), [ADR-0193](adr/0193-library-upload-pairing.md); §10.1). Off unless `MUSIC_UPLOAD_ROOT` is set. |
 | `/ws/party` | Gateway | Optional Phase-2 push-only WS (same payloads as SSE) |
 | `/party/{joinCode}` (+ `/party/assets/*`) | Gateway | Mobile-first Web Jam SPA (static) |
+| `/library` (+ `/library/assets/*`) | Gateway | Library upload SPA ([ADR-0192](adr/0192-serve-library-upload-spa.md)). Phone pairing code ([ADR-0193](adr/0193-library-upload-pairing.md)); cookie uploads. |
 | `/app`, ND web UI | Prefer **direct to ND** (or separate vhost) | Avoid coupling ND admin UI to gateway |
 
 Deploy: publish **only** the gateway port to clients; Navidrome listens on an
@@ -784,13 +785,15 @@ services:
       PARTY_MAX_DURATION: 6h
       MAX_GUESTS: 24
       PARTY_MAX_GUESTS: 8
-      # Optional private upload (ADR-0190) — leave commented to keep the feature off
+      # Optional private upload + pairing (ADR-0190 / ADR-0193). Leave commented to keep off.
+      # Also provision private/{user} dirs + ND libraries (session does not). See WEB_JAM §3.6.
       # MUSIC_UPLOAD_ROOT: /music
       # UPLOAD_MAX_BYTES: "104857600"
       # UPLOAD_PIPELINE: validate,publish
-      # UPLOAD_SCRIPTS_DIR: /opt/ftpmusic/pipeline
-      # UPLOAD_SCRIPT_TIMEOUT: 2m
-      # UPLOAD_PIPELINE: validate,script:to-opus,publish
+      # LIBRARY_PAIR_TTL: 3m
+      # LIBRARY_SESSION_IDLE: 15m
+      # LIBRARY_SESSION_MAX: 6h
+      # LIBRARY_SESSION_LIMIT: "8"
     ports: [ "4533:8080" ]           # clients see classic ND port or 443 via TLS terminator
     volumes:
       - session-data:/data
@@ -809,29 +812,36 @@ ftpmusic-session/
   internal/auth/
   internal/party/
   internal/library/     # ADR-0190 private upload + hard-link share (optional)
-  internal/kv/
+  internal/kv/          # includes library_sessions (ADR-0193)
   internal/sse/
   internal/ws/          # Phase-2 optional
-  web/party/            # SPA static assets
+  web/party/            # party SPA static assets
+  web/library/          # library upload SPA (ADR-0192 + ADR-0193 pairing)
   api/openapi.yaml
 ```
 
-### 10.1 Library upload (ADR-0190)
+### 10.1 Library upload and pairing (ADR-0190 / ADR-0193)
 
-Design contract: [ADR-0190](adr/0190-private-upload-hardlink-share.md)
-supersedes ADR-0186’s public-scope upload only. Multi-library, watcher-only
-indexing, and no ND admin credentials still stand.
-[library-upload-spec.md](../specs/library-upload-spec.md).
-Operator steps: [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-private-upload-and-hard-link-share-adr-0190).
+Design contracts: [ADR-0190](adr/0190-private-upload-hardlink-share.md)
+(supersedes ADR-0186’s public-scope upload only; multi-library and
+watcher-only indexing still stand) and
+[ADR-0193](adr/0193-library-upload-pairing.md) (phone pairing code; page
+auth supersedes ADR-0192’s Subsonic `u`/`p` on the page).
+[library-upload-spec.md](../specs/library-upload-spec.md),
+[library-upload-web-spec.md](../specs/library-upload-web-spec.md).
+
+Operator runbook: [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-private-upload-pairing-and-hard-link-share-adr-0190--adr-0193).
 
 | Item | Rule |
 |------|------|
-| Routes | Gateway, not ND pass-through. `POST /rest/ext/library/upload` (one file part, no `scope`) → `202` `{"filename","message":"queued for indexing"}`. `POST /rest/ext/library/shares` JSON `{"filename":"song.mp3"}` → `202` `{"filename","shared":true}` (same inode already linked returns the existing public name). `DELETE /rest/ext/library/shares/{filename}` unlinks only that public name → `204`. `GET /rest/ext/library/shares` returns a JSON array of basenames. No SQLite. |
-| Auth | Subsonic `u` with `t`+`s` or `p`. Party `memberToken` alone is `401`. Username segment `[A-Za-z0-9._-]+` else `400`. No admin public upload. |
+| Routes | Gateway, not ND pass-through. Upload/shares as ADR-0190. Pairing: `POST/GET/DELETE /rest/ext/library/sessions`, `POST …/sessions/redeem`, `DELETE …/sessions/{id}`. |
+| Auth | Phone Start/list/Stop: Subsonic `u` with `t`+`s` or `p`. Browser: `libraryToken` cookie from redeem (HttpOnly, Path=`/rest/ext/library`). Upload/shares accept cookie **or** Subsonic. Party `memberToken` alone is `401`. Username segment `[A-Za-z0-9._-]+` else `400`. No admin public upload. |
+| Pairing | 8 Crockford chars, 3m TTL, one pending per user, cap 8 live rows, 10 redeems/min/IP, five misses burn that code. Idle 15m sliding (cookie re-issued on success); absolute 6h. List never returns codes/hashes. |
 | FS | `public/` standard library; `public/shared/{username}/` hard links (mkdir allowed when `public/` exists); `private/{username}/` ops-provisioned ND library (session does not mkdir it; missing → `503` `privateLibraryNotProvisioned`); `.spool/` temp, not a library. Same filesystem for `link(2)`. `EXDEV` → `409` `crossDeviceLink`. No copy fallback. |
-| Pipeline | `UPLOAD_PIPELINE` default `validate,publish`. `validate` sniffs magic bytes before any script. `publish` is last and links into `private/{username}/`. `script:<basename>` execs `UPLOAD_SCRIPTS_DIR/basename` with no shell. Boot fails on an invalid pipeline. Script failure → `422` `{"error":"pipelineFailed","step":"<name>"}`, temp dir removed, private library unchanged. Opus (`script:to-opus`) is operator-mounted, not shipped. |
-| Indexing | ND filesystem watcher only. Two catalog rows, one inode, when a file is shared. No session `startScan`, no ND admin secrets, no auto-provision. |
-| Android | Unchanged. `getArtists` / `getAlbumList2` send no `musicFolderId`, so private tracks mix into Artists and Albums. `getArtist` ignores `musicFolderId` (navidrome issue 5539). |
+| Pipeline | `UPLOAD_PIPELINE` default `validate,publish`. `validate` sniffs magic bytes before any script. `publish` is last and places into `private/{username}/`. `script:<basename>` execs `UPLOAD_SCRIPTS_DIR/basename` with no shell. Boot fails on an invalid pipeline. Script failure → `422` `{"error":"pipelineFailed","step":"<name>"}`, temp dir removed, private library unchanged. Opus (`script:to-opus`) is operator-mounted, not shipped. |
+| Indexing | ND filesystem watcher only. Two catalog rows, one inode, when a file is shared. No session `startScan`, no ND admin secrets, no auto-provision of dirs or ND libraries. |
+| Android | Settings leaf starts/revokes pairing. Catalog browse still has no `musicFolderId`, so private tracks can mix into Artists/Albums. `getArtist` ignores `musicFolderId` (navidrome issue 5539). |
+| Web | `/library` SPA ([ADR-0192](adr/0192-serve-library-upload-spa.md) + [ADR-0193](adr/0193-library-upload-pairing.md)). `LIBRARY_STATIC_DIR` default `./web/library/dist`. `PUBLIC_BASE_URL` feeds `pageUrl`. |
 | Off by default | Empty `MUSIC_UPLOAD_ROOT` → `501` `{"error":"uploadDisabled"}` before the body is read |
 
 ---

@@ -16,6 +16,7 @@ type Config struct {
 	NDBaseURL           string
 	KVPath              string
 	StaticDir           string
+	LibraryStaticDir    string
 	PublicBaseURL       string
 	CORSOrigins         string        // raw CSV; parsed by httpserver.ParseCORSOrigins
 	IdleTTL             time.Duration // no qualifying activity for this long ends the party
@@ -26,11 +27,18 @@ type Config struct {
 	SSEHeartbeat        time.Duration
 	NodeLeaseTTL        time.Duration
 	SearchRatePerM      int
+	JoinRatePerM        int // Join/Resolve attempt budget per key per minute; <=0 disables
+	MaxQueue            int // party queue length cap (ApplyQueue add + seed)
+	PartySessionLimit   int // live parties per HostUser; <=0 disables
 	MusicUploadRoot     string
 	UploadMaxBytes      int64
 	UploadPipeline      string
 	UploadScriptsDir    string
 	UploadScriptTimeout time.Duration
+	LibraryPairTTL      time.Duration
+	LibrarySessionIdle  time.Duration
+	LibrarySessionMax   time.Duration
+	LibrarySessionLimit int
 }
 
 // Load reads configuration from environment variables with sensible defaults.
@@ -49,11 +57,28 @@ func Load() (Config, error) {
 	if _, err := library.ParsePipeline(pipeline, scripts); err != nil {
 		return Config{}, err
 	}
+	pairTTL, err := strictDurationEnv("LIBRARY_PAIR_TTL", 3*time.Minute)
+	if err != nil {
+		return Config{}, err
+	}
+	sessIdle, err := strictDurationEnv("LIBRARY_SESSION_IDLE", 15*time.Minute)
+	if err != nil {
+		return Config{}, err
+	}
+	sessMax, err := strictDurationEnv("LIBRARY_SESSION_MAX", 6*time.Hour)
+	if err != nil {
+		return Config{}, err
+	}
+	limit, err := strictPositiveIntEnv("LIBRARY_SESSION_LIMIT", 8)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		ListenAddr:          getenv("LISTEN_ADDR", ":8080"),
 		NDBaseURL:           getenv("ND_BASE_URL", "http://127.0.0.1:4533"),
 		KVPath:              getenv("KV_PATH", "./data/session.db"),
 		StaticDir:           getenv("STATIC_DIR", "./web/party/dist"),
+		LibraryStaticDir:    getenv("LIBRARY_STATIC_DIR", "./web/library/dist"),
 		PublicBaseURL:       getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8080"),
 		CORSOrigins:         strings.TrimSpace(os.Getenv("CORS_ORIGINS")),
 		IdleTTL:             positiveDurationEnv("PARTY_IDLE_TTL", 30*time.Minute),
@@ -64,11 +89,18 @@ func Load() (Config, error) {
 		SSEHeartbeat:        durationEnv("SSE_HEARTBEAT", 15*time.Second),
 		NodeLeaseTTL:        durationEnv("NODE_LEASE_TTL", 45*time.Second),
 		SearchRatePerM:      intEnv("SEARCH_RATE_PER_MIN", 30),
+		JoinRatePerM:        intEnv("JOIN_RATE_PER_MIN", 20),
+		MaxQueue:            nonNegativeIntEnv("PARTY_MAX_QUEUE", 200),
+		PartySessionLimit:   nonNegativeIntEnv("PARTY_SESSION_LIMIT", 8),
 		MusicUploadRoot:     strings.TrimSpace(os.Getenv("MUSIC_UPLOAD_ROOT")),
 		UploadMaxBytes:      maxBytes,
 		UploadPipeline:      pipeline,
 		UploadScriptsDir:    scripts,
 		UploadScriptTimeout: timeout,
+		LibraryPairTTL:      pairTTL,
+		LibrarySessionIdle:  sessIdle,
+		LibrarySessionMax:   sessMax,
+		LibrarySessionLimit: limit,
 	}, nil
 }
 
@@ -131,6 +163,18 @@ func uploadMaxBytesEnv() (int64, error) {
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("UPLOAD_MAX_BYTES: invalid %q", v)
+	}
+	return n, nil
+}
+
+func strictPositiveIntEnv(key string, def int) (int, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s: invalid %q", key, v)
 	}
 	return n, nil
 }

@@ -37,10 +37,10 @@ type CacheEntry struct {
 
 // Validator validates Subsonic credentials against Navidrome with a short TTL cache.
 type Validator struct {
-	gw         *proxy.Gateway
-	ttl        time.Duration
-	mu         sync.Mutex
-	ok         map[string]CacheEntry
+	gw  *proxy.Gateway
+	ttl time.Duration
+	mu  sync.Mutex
+	ok  map[string]CacheEntry
 }
 
 // NewValidator creates an auth validator.
@@ -149,9 +149,32 @@ func (v *Validator) Validate(creds SubsonicCreds) (string, error) {
 	}
 
 	v.mu.Lock()
+	v.purgeExpiredLocked(time.Now())
+	// One live entry per username; drop older hashes for the same user.
+	for k, e := range v.ok {
+		if e.Username == creds.User {
+			delete(v.ok, k)
+		}
+	}
+	const maxAuthCache = 1024
+	for len(v.ok) >= maxAuthCache {
+		// Evict an arbitrary entry when at capacity after purge.
+		for k := range v.ok {
+			delete(v.ok, k)
+			break
+		}
+	}
 	v.ok[key] = CacheEntry{Username: creds.User, ExpiresAt: time.Now().Add(v.ttl)}
 	v.mu.Unlock()
 	return creds.User, nil
+}
+
+func (v *Validator) purgeExpiredLocked(now time.Time) {
+	for k, e := range v.ok {
+		if now.After(e.ExpiresAt) {
+			delete(v.ok, k)
+		}
+	}
 }
 
 // Invalidate clears a cached credential entry.
@@ -191,6 +214,41 @@ func NewMemberToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+const libraryCrockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// NewLibraryPairCode returns 8 Crockford characters (~40 bits).
+func NewLibraryPairCode() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	out := make([]byte, 8)
+	for i, v := range b {
+		out[i] = libraryCrockford[int(v)&31]
+	}
+	return string(out), nil
+}
+
+// NormalizeLibraryPairCode uppercases, strips hyphens, and maps O→0, I/L→1.
+func NormalizeLibraryPairCode(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '-' || r == ' ' {
+			continue
+		}
+		switch r {
+		case 'O':
+			r = '0'
+		case 'I', 'L':
+			r = '1'
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // NewJoinCode generates a short high-entropy join code (10 hex chars).

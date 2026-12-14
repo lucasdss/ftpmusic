@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestOriginAllowedHelper(t *testing.T) {
+	allow := ParseCORSOrigins("http://example.test", "")
+	if !originAllowed("http://example.test", allow) {
+		t.Fatal("expected allowlisted")
+	}
+	if originAllowed("https://evil.example", allow) {
+		t.Fatal("evil must not pass")
+	}
+	if originAllowed("", allow) {
+		t.Fatal("empty origin must not pass")
+	}
+}
+
 func TestParseCORSOriginsIncludesPublicBase(t *testing.T) {
 	got := ParseCORSOrigins("http://127.0.0.1:8080/party/x", "https://jam.example.com, http://127.0.0.1:8080")
 	if len(got) != 2 {

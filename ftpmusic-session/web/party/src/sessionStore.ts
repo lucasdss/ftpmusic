@@ -1,6 +1,6 @@
 import type { SuggestionResolved } from './api'
 import type { SessionDocument, TransportState } from './types'
-import { eventsUrl, getSession } from './api'
+import { eventsUrl, getSession, getStoredMemberId } from './api'
 import { applyChanges, type SessionChange } from './applyChanges'
 
 export type SessionListener = (state: SessionState) => void
@@ -252,6 +252,7 @@ export class SessionStore {
       changes?: SessionChange[]
     }
     if (data.session) {
+      if (this.endedIfSelfKicked(data.session)) return
       this.applySession(data.session)
       return
     }
@@ -267,7 +268,22 @@ export class SessionStore {
       await this.resyncSession(sessionId)
       return
     }
+    if (this.endedIfSelfKicked(next)) return
     this.applySession(next)
+  }
+
+  /** When Kick removes this browser's member, drop SSE and mark the party ended. */
+  private endedIfSelfKicked(session: SessionDocument): boolean {
+    const mid = getStoredMemberId()
+    if (!mid) return false
+    if (session.members.some((m) => m.memberId === mid)) return false
+    this.epoch++
+    this.set(
+      { session, ended: true, endedReason: 'kicked', connected: false },
+      { force: true },
+    )
+    this.disconnect()
+    return true
   }
 
   private async resyncSession(sessionId: string) {

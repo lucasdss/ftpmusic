@@ -505,14 +505,124 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResolveResponse"
 
+  /rest/ext/library/sessions:
+    get:
+      summary: List library pairing sessions for the caller
+      description: ADR-0193. Subsonic or libraryToken cookie. No codes or hashes.
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      responses:
+        "200":
+          description: Public session rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, status, label, createdAt, lastSeen, current]
+                  properties:
+                    id: { type: string }
+                    status: { type: string, enum: [pending, active] }
+                    label: { type: string }
+                    createdAt: { type: string, format: date-time }
+                    lastSeen: { type: string, format: date-time }
+                    current: { type: boolean }
+        "401":
+          description: '{"error":"unauthorized"}'
+        "501":
+          description: Feature off
+    post:
+      summary: Start a pairing code (phone)
+      description: Subsonic only. Replaces unused pending. Cap 8. ADR-0193.
+      security: [{ subsonicAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string, example: Pixel 8 Pro }
+      responses:
+        "200":
+          description: Code returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expiresIn, pageUrl, id]
+                properties:
+                  code: { type: string, example: AB7K-2P9Q }
+                  expiresIn: { type: integer, example: 180 }
+                  pageUrl: { type: string, example: https://music.example.com/library }
+                  id: { type: string }
+        "401":
+          description: '{"error":"unauthorized"}'
+        "409":
+          description: '{"error":"sessionLimit"}'
+        "501":
+          description: Feature off
+    delete:
+      summary: End sessions
+      description: Cookie deletes this session. Subsonic deletes all for that user.
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          description: '{"error":"unauthorized"}'
+        "501":
+          description: Feature off
+
+  /rest/ext/library/sessions/redeem:
+    post:
+      summary: Redeem a pairing code
+      description: No Subsonic. Sets libraryToken cookie. Generic 401 on failure.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "204":
+          description: Cookie set
+        "401":
+          description: That code did not work
+        "429":
+          description: Rate limited
+        "501":
+          description: Feature off
+
+  /rest/ext/library/sessions/{id}:
+    delete:
+      summary: Revoke one library session
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          description: '{"error":"unauthorized"}'
+        "404":
+          description: '{"error":"notFound"}'
+        "501":
+          description: Feature off
+
   /rest/ext/library/upload:
     post:
       summary: Upload one audio file into the caller's private library
       description: |
         Multipart, exactly one file part. No scope field. Empty
         MUSIC_UPLOAD_ROOT returns 501 uploadDisabled before the body is read.
-        ADR-0190. Party memberToken alone is 401.
-      security: [{ subsonicAuth: [] }]
+        ADR-0190. Party memberToken alone is 401. Cookie libraryToken also accepted (ADR-0193).
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
       requestBody:
         required: true
         content:
@@ -698,6 +808,11 @@ components:
       type: http
       scheme: bearer
       bearerFormat: memberToken
+    libraryToken:
+      type: apiKey
+      in: cookie
+      name: libraryToken
+      description: HttpOnly cookie from POST /rest/ext/library/sessions/redeem
   parameters:
     SessionId:
       in: path

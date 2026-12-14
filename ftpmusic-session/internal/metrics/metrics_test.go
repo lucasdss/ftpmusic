@@ -10,14 +10,14 @@ import (
 
 func TestClassifyHandler(t *testing.T) {
 	cases := map[string]string{
-		"/healthz":                                      "healthz",
-		"/metrics":                                      "metrics",
-		"/rest/ext/party/health":                        "party_health",
-		"/rest/ext/party/sessions/abc/events":           "party_events",
-		"/rest/ext/party/sessions/abc/library/search":   "party_library",
-		"/rest/ext/party/sessions":                      "party_mutate",
-		"/rest/getAlbumList2.view":                      "pass_through",
-		"/party/ABCD":                                   "spa",
+		"/healthz":                            "healthz",
+		"/metrics":                            "metrics",
+		"/rest/ext/party/health":              "party_health",
+		"/rest/ext/party/sessions/abc/events": "party_events",
+		"/rest/ext/party/sessions/abc/library/search": "party_library",
+		"/rest/ext/party/sessions":                    "party_mutate",
+		"/rest/getAlbumList2.view":                    "pass_through",
+		"/party/ABCD":                                 "spa",
 	}
 	for path, want := range cases {
 		if got := ClassifyHandler(path); got != want {
@@ -26,11 +26,21 @@ func TestClassifyHandler(t *testing.T) {
 	}
 }
 
+func TestNormalizeMethod(t *testing.T) {
+	if got := normalizeMethod("get"); got != http.MethodGet {
+		t.Fatalf("get → %q", got)
+	}
+	if got := normalizeMethod("PROPFIND"); got != "OTHER" {
+		t.Fatalf("propfind → %q", got)
+	}
+}
+
 func TestMetricsHandlerExposesSeries(t *testing.T) {
 	IncGzip("applied")
 	IncSessionCreated()
 	AddSSESubscriber("host", 1)
 	ObserveHTTP("healthz", "GET", 200, 0)
+	ObserveHTTP("healthz", "TRACE", 200, 0)
 
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	rec := httptest.NewRecorder()

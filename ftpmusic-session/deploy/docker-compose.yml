@@ -27,15 +27,22 @@ services:
       MAX_GUESTS: 24
       PARTY_MAX_GUESTS: 8
       STATIC_DIR: /app/web/party/dist
+      LIBRARY_STATIC_DIR: /app/web/library/dist
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:4533}
       LISTEN_ADDR: ":8080"
-      # Private upload (ADR-0190). Leave commented; empty MUSIC_UPLOAD_ROOT keeps the feature off.
+      # Private upload (ADR-0190) + pairing (ADR-0193). Leave commented; empty MUSIC_UPLOAD_ROOT keeps the feature off.
+      # Also mkdir MUSIC_DIR/private/{username} and create the ND library + ACL (session does not).
+      # See docs/WEB_JAM_NAVIDROME_INTEGRATION.md §3.6.
       # MUSIC_UPLOAD_ROOT: /music
       # UPLOAD_MAX_BYTES: "104857600"
       # UPLOAD_PIPELINE: validate,publish
       # UPLOAD_SCRIPTS_DIR: /opt/ftpmusic/pipeline
       # UPLOAD_SCRIPT_TIMEOUT: 2m
       # UPLOAD_PIPELINE: "validate,script:to-opus,publish"
+      # LIBRARY_PAIR_TTL: 3m
+      # LIBRARY_SESSION_IDLE: 15m
+      # LIBRARY_SESSION_MAX: 6h
+      # LIBRARY_SESSION_LIMIT: "8"
     ports:
       - "4533:8080"
     volumes:

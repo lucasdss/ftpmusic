@@ -151,6 +151,8 @@ func TestKickRevokesMemberToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	client := svc.Hub.Subscribe("s1", "guest", "g1")
+	t.Cleanup(func() { svc.Hub.Unsubscribe(client) })
 	_, err := svc.Kick(ctx, "s1", host, KickRequest{MemberID: "g1", ExpectedRevision: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +160,75 @@ func TestKickRevokesMemberToken(t *testing.T) {
 	_, err = store.GetMember(ctx, tokenHash)
 	if err != kv.ErrNotFound {
 		t.Fatalf("expected token revoked, got %v", err)
+	}
+	if _, err := svc.MemberFromToken(ctx, "guest-token-xyz"); !errors.Is(err, kv.ErrNotFound) {
+		t.Fatalf("MemberFromToken after kick: %v", err)
+	}
+	if svc.Hub.MemberClientCount("s1", "g1") != 0 {
+		t.Fatal("expected SSE unsubscribe on kick")
+	}
+}
+
+func TestJoinThenKickMemberFromToken(t *testing.T) {
+	svc, store := testService(t)
+	ctx := context.Background()
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "joinjoin01", HostUser: "host", Revision: 1,
+		Members: []Member{
+			{MemberID: "h", Username: "host", Role: RoleHost},
+		},
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, "")
+	join, err := svc.Join(ctx, "s1", JoinRequest{JoinCode: "joinjoin01", DisplayName: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MemberFromToken(ctx, join.MemberToken); err != nil {
+		t.Fatalf("pre-kick MemberFromToken: %v", err)
+	}
+	host := kv.MemberRecord{SessionID: "s1", MemberID: "h", Username: "host", Role: RoleHost}
+	if _, err := svc.Kick(ctx, "s1", host, KickRequest{MemberID: join.MemberID, ExpectedRevision: join.Session.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MemberFromToken(ctx, join.MemberToken); !errors.Is(err, kv.ErrNotFound) {
+		t.Fatalf("post-kick MemberFromToken: %v", err)
+	}
+}
+
+func TestJoinDoorRateLimited(t *testing.T) {
+	svc, store := testService(t)
+	svc.JoinRate = 3
+	hash, _ := auth.HashPIN("1234")
+	seedSession(t, store, model.SessionDocument{
+		ID: "s1", JoinCode: "ratecode01", HostUser: "host", Revision: 1, PinRequired: true,
+		Transport: Transport{State: TransportStopped, UpdatedAt: time.Now().UTC()},
+	}, hash)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		_, err := svc.Join(ctx, "s1", JoinRequest{JoinCode: "ratecode01", Pin: "0000"})
+		if err != ErrInvalidPIN {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	_, err := svc.Join(ctx, "s1", JoinRequest{JoinCode: "ratecode01", Pin: "0000"})
+	if err != ErrRateLimited {
+		t.Fatalf("want ErrRateLimited, got %v", err)
+	}
+}
+
+func TestResolveDoorRateLimited(t *testing.T) {
+	svc, _ := testService(t)
+	svc.JoinRate = 2
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		_, err := svc.Resolve(ctx, "missingcode")
+		if !errors.Is(err, kv.ErrNotFound) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	_, err := svc.Resolve(ctx, "missingcode")
+	if err != ErrRateLimited {
+		t.Fatalf("want ErrRateLimited, got %v", err)
 	}
 }
 

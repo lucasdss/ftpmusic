@@ -11,6 +11,7 @@ object SettingsRoutes {
     const val ROOT = "settings"
     const val SERVER = "settings/server"
     const val SHARES = "settings/shares"
+    const val LIBRARY_UPLOAD = "settings/library_upload"
     const val PLAYBACK = "settings/playback"
     const val BLUETOOTH = "settings/bluetooth"
     const val CAST = "settings/cast"
@@ -44,6 +45,7 @@ object SettingsRoutes {
     val nestedLeaves: List<String> = listOf(
         SERVER,
         SHARES,
+        LIBRARY_UPLOAD,
         PLAYBACK,
         BLUETOOTH,
         CAST,

@@ -1,6 +1,8 @@
 # Keep the Alpine web stage from copying a host node_modules over npm ci.
 web/party/node_modules
 web/party/dist
+web/library/node_modules
+web/library/dist
 **/.DS_Store
 .tmp
 .git

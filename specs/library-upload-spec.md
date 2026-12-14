@@ -333,6 +333,13 @@ There is no `403` admin gate on these routes.
 
 ---
 
+## Web upload page
+
+Browser ingest is [ADR-0193](../docs/adr/0193-library-upload-pairing.md)
+and [library-upload-web-spec.md](library-upload-web-spec.md): `/library`
+redeems a phone pairing code, then posts to these routes with a cookie.
+The app does not upload files.
+
 ## Android (follow-up, not this slice)
 
 This slice does not change the Android app.
@@ -377,6 +384,8 @@ Full checklist:
 - 2026-12-09: ADR-0190. This spec is the private-upload and hard-link-share
   contract. The public-scope API, AuthZ, and Android sheet from the 2026-12-05
   text are withdrawn. Android remains a follow-up.
+- 2026-12-13: ADR-0192. Upload UI is the `/library` SPA. Android stays read-only.
+- 2026-12-13: ADR-0193. Page auth is a phone pairing code plus idle cookie.
 
 ## Implementation
 

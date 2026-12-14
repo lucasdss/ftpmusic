@@ -67,6 +67,31 @@ func (h *Hub) Subscribe(sessionID, role, memberID string) *Client {
 // Unsubscribe removes a client.
 func (h *Hub) Unsubscribe(c *Client) {
 	h.mu.Lock()
+	removed := h.removeLocked(c)
+	h.mu.Unlock()
+	if removed {
+		metrics.AddSSESubscriber(c.Role, -1)
+	}
+}
+
+// UnsubscribeMember closes every SSE client for memberID in the session (Kick).
+func (h *Hub) UnsubscribeMember(sessionID, memberID string) {
+	h.mu.Lock()
+	var removed []*Client
+	for c := range h.clients[sessionID] {
+		if c.MemberID == memberID {
+			if h.removeLocked(c) {
+				removed = append(removed, c)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range removed {
+		metrics.AddSSESubscriber(c.Role, -1)
+	}
+}
+
+func (h *Hub) removeLocked(c *Client) bool {
 	removed := false
 	if set, ok := h.clients[c.SessionID]; ok {
 		if _, exists := set[c]; exists {
@@ -82,10 +107,27 @@ func (h *Hub) Unsubscribe(c *Client) {
 	default:
 		close(c.done)
 	}
-	h.mu.Unlock()
-	if removed {
-		metrics.AddSSESubscriber(c.Role, -1)
+	return removed
+}
+
+// SessionClientCount returns the number of SSE clients for a session.
+func (h *Hub) SessionClientCount(sessionID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.clients[sessionID])
+}
+
+// MemberClientCount returns SSE clients for one member in a session.
+func (h *Hub) MemberClientCount(sessionID, memberID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	n := 0
+	for c := range h.clients[sessionID] {
+		if c.MemberID == memberID {
+			n++
+		}
 	}
+	return n
 }
 
 // Broadcast sends an event to all subscribers of a session.

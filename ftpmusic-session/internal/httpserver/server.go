@@ -24,17 +24,26 @@ import (
 
 // Server wires HTTP routes for the gateway.
 type Server struct {
-	cfg config.Config
-	gw  *proxy.Gateway
-	svc *party.Service
-	hub *sse.Hub
-	log *slog.Logger
-	mux *http.ServeMux
+	cfg          config.Config
+	gw           *proxy.Gateway
+	svc          *party.Service
+	hub          *sse.Hub
+	log          *slog.Logger
+	mux          *http.ServeMux
+	allowOrigins []string
 }
 
 // New builds the HTTP server.
 func New(cfg config.Config, gw *proxy.Gateway, svc *party.Service, hub *sse.Hub, log *slog.Logger) *Server {
-	s := &Server{cfg: cfg, gw: gw, svc: svc, hub: hub, log: log, mux: http.NewServeMux()}
+	s := &Server{
+		cfg:          cfg,
+		gw:           gw,
+		svc:          svc,
+		hub:          hub,
+		log:          log,
+		mux:          http.NewServeMux(),
+		allowOrigins: ParseCORSOrigins(cfg.PublicBaseURL, cfg.CORSOrigins),
+	}
 	s.routes()
 	return s
 }
@@ -80,10 +89,19 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /party/assets/", s.handleAssets)
 	s.mux.HandleFunc("GET /party/", s.handleSPAIndex)
 
+	s.mux.HandleFunc("GET /library/assets/", s.handleLibraryAssets)
+	s.mux.HandleFunc("GET /library/", s.handleLibrarySPA)
+	s.mux.HandleFunc("GET /library", s.handleLibrarySPA)
+
 	s.mux.HandleFunc("POST /rest/ext/library/upload", s.handleLibraryUpload)
 	s.mux.HandleFunc("GET /rest/ext/library/shares", s.handleLibraryListShares)
 	s.mux.HandleFunc("POST /rest/ext/library/shares", s.handleLibraryShare)
 	s.mux.HandleFunc("DELETE /rest/ext/library/shares/{filename}", s.handleLibraryUnshare)
+	s.mux.HandleFunc("POST /rest/ext/library/sessions/redeem", s.handleLibraryRedeemSession)
+	s.mux.HandleFunc("GET /rest/ext/library/sessions", s.handleLibraryListSessions)
+	s.mux.HandleFunc("POST /rest/ext/library/sessions", s.handleLibraryStartSession)
+	s.mux.HandleFunc("DELETE /rest/ext/library/sessions", s.handleLibraryDeleteSessions)
+	s.mux.HandleFunc("DELETE /rest/ext/library/sessions/{id}", s.handleLibraryDeleteSession)
 
 	// Transparent Subsonic pass-through for everything else under /rest/
 	s.mux.HandleFunc("/rest/", s.handlePassThrough)
@@ -106,6 +124,9 @@ func (s *Server) handlePartyHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	if !s.requireOriginOrSubsonic(w, r) {
+		return
+	}
 	creds := auth.ExtractSubsonicCreds(r)
 	var req party.CreateSessionRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -114,6 +135,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.svc.CreateSession(r.Context(), creds, req)
 	if err != nil {
+		if errors.Is(err, party.ErrSessionLimit) {
+			s.fail(w, r, http.StatusForbidden, "party session limit", err)
+			return
+		}
 		s.fail(w, r, http.StatusUnauthorized, err.Error(), err)
 		return
 	}
@@ -122,6 +147,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAllowlistedOrigin(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	var req party.JoinRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -133,6 +161,10 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusForbidden
 		if errors.Is(err, kv.ErrNotFound) {
 			status = http.StatusNotFound
+		}
+		if errors.Is(err, party.ErrRateLimited) {
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
 		}
 		if errors.Is(err, party.ErrInvalidPIN) {
 			s.fail(w, r, http.StatusForbidden, "invalid pin", err)
@@ -191,6 +223,9 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -217,6 +252,18 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, http.StatusForbidden, "forbidden", err)
 			return
 		}
+		if errors.Is(err, party.ErrRateLimited) {
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
+		}
+		if errors.Is(err, party.ErrQueueFull) {
+			s.fail(w, r, http.StatusConflict, "queue is full", err)
+			return
+		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
+			return
+		}
 		s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		return
 	}
@@ -224,6 +271,9 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTransport(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -257,6 +307,9 @@ func (s *Server) handleTransport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePermissions(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -315,6 +368,9 @@ func (s *Server) handlePlaybackNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -345,6 +401,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleKick(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -374,6 +433,9 @@ func (s *Server) handleKick(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -399,6 +461,10 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.svc.Resolve(r.Context(), code)
 	if err != nil {
+		if errors.Is(err, party.ErrRateLimited) {
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
+		}
 		s.writeStoreErr(w, r, err)
 		return
 	}
@@ -426,6 +492,22 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	doc, _, err := s.svc.Snapshot(r.Context(), id, nil)
 	if err != nil {
 		s.writeStoreErr(w, r, err)
+		return
+	}
+	maxSession := s.svc.MaxSSEPerSession
+	if maxSession <= 0 {
+		maxSession = 16
+	}
+	maxMember := s.svc.MaxSSEPerMember
+	if maxMember <= 0 {
+		maxMember = 2
+	}
+	if s.hub.SessionClientCount(id) >= maxSession {
+		s.fail(w, r, http.StatusTooManyRequests, "too many sse clients", nil)
+		return
+	}
+	if s.hub.MemberClientCount(id, member.MemberID) >= maxMember {
+		s.fail(w, r, http.StatusTooManyRequests, "too many sse clients", nil)
 		return
 	}
 	client := s.hub.Subscribe(id, role, member.MemberID)
@@ -465,8 +547,12 @@ func (s *Server) handleLibrarySearch(w http.ResponseWriter, r *http.Request) {
 	songCount := queryInt(r, "songCount", 20)
 	res, err := s.svc.SearchLibrary(r.Context(), id, member, q, artistCount, albumCount, songCount)
 	if err != nil {
-		if err.Error() == "rate limited" {
+		if err.Error() == "rate limited" || errors.Is(err, party.ErrRateLimited) {
 			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
+		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
 			return
 		}
 		s.fail(w, r, http.StatusBadGateway, err.Error(), err)
@@ -532,8 +618,16 @@ func (s *Server) handleLibrarySong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	songID := r.PathValue("songId")
-	song, err := s.svc.GetSong(r.Context(), id, songID)
+	song, err := s.svc.GetSong(r.Context(), id, member, songID)
 	if err != nil {
+		if errors.Is(err, party.ErrRateLimited) {
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
+		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
+			return
+		}
 		s.fail(w, r, http.StatusNotFound, "not found", err)
 		return
 	}
@@ -554,8 +648,12 @@ func (s *Server) handleLibraryCover(w http.ResponseWriter, r *http.Request) {
 	size := queryInt(r, "size", 300)
 	res, err := s.svc.GetCover(r.Context(), id, member, coverID, size)
 	if err != nil {
-		if err.Error() == "rate limited" {
+		if errors.Is(err, party.ErrRateLimited) || err.Error() == "rate limited" {
 			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+			return
+		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
 			return
 		}
 		s.fail(w, r, http.StatusBadGateway, err.Error(), err)
@@ -626,6 +724,9 @@ func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -659,6 +760,9 @@ func (s *Server) handleCreateSuggestion(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleResolveSuggestion(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBrowserOrigin(w, r) {
+		return
+	}
 	member, ok := s.requireMember(w, r)
 	if !ok {
 		return
@@ -714,6 +818,10 @@ func (s *Server) handleLibraryStream(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, party.ErrStreamMode), errors.Is(err, party.ErrStreamTrackNotInQueue), errors.Is(err, party.ErrForbidden):
 			s.fail(w, r, http.StatusForbidden, err.Error(), err)
+		case errors.Is(err, party.ErrRateLimited):
+			s.fail(w, r, http.StatusTooManyRequests, "rate limited", err)
+		case errors.Is(err, kv.ErrSessionEnded):
+			s.fail(w, r, http.StatusGone, "session ended", err)
 		case err.Error() == "trackId required":
 			s.fail(w, r, http.StatusBadRequest, err.Error(), err)
 		default:
@@ -792,6 +900,33 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, full)
 }
 
+func (s *Server) handleLibrarySPA(w http.ResponseWriter, r *http.Request) {
+	index := filepath.Join(s.cfg.LibraryStaticDir, "index.html")
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := os.Stat(index); err != nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Your library</title></head><body><div id="root">Library SPA not built. Run npm run build in web/library.</div></body></html>`)
+		return
+	}
+	http.ServeFile(w, r, index)
+}
+
+func (s *Server) handleLibraryAssets(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimPrefix(r.URL.Path, "/library/assets/")
+	rel = path.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		s.fail(w, r, http.StatusNotFound, "404 page not found", nil)
+		return
+	}
+	base := filepath.Clean(filepath.Join(s.cfg.LibraryStaticDir, "assets"))
+	full := filepath.Join(base, filepath.FromSlash(rel))
+	if !strings.HasPrefix(full, base+string(filepath.Separator)) && full != base {
+		s.fail(w, r, http.StatusNotFound, "404 page not found", nil)
+		return
+	}
+	http.ServeFile(w, r, full)
+}
+
 func (s *Server) requireMember(w http.ResponseWriter, r *http.Request) (kv.MemberRecord, bool) {
 	token := auth.ExtractMemberToken(r)
 	rec, err := s.svc.MemberFromToken(r.Context(), token)
@@ -817,6 +952,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func (s *Server) writeStoreErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, kv.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, "not found", err)
+		return
+	}
+	if errors.Is(err, kv.ErrSessionEnded) {
+		s.fail(w, r, http.StatusGone, "session ended", err)
 		return
 	}
 	s.fail(w, r, http.StatusInternalServerError, err.Error(), err)

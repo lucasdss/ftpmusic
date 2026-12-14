@@ -36,6 +36,10 @@ func TestLibraryDisabledDoesNotReadBody(t *testing.T) {
 		{http.MethodGet, "/rest/ext/library/shares"},
 		{http.MethodPost, "/rest/ext/library/shares"},
 		{http.MethodDelete, "/rest/ext/library/shares/song.mp3"},
+		{http.MethodPost, "/rest/ext/library/sessions"},
+		{http.MethodGet, "/rest/ext/library/sessions"},
+		{http.MethodPost, "/rest/ext/library/sessions/redeem"},
+		{http.MethodDelete, "/rest/ext/library/sessions"},
 	}
 	for _, tc := range targets {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
@@ -67,6 +71,7 @@ func TestLibraryUploadRequiresSubsonicCreds(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/rest/ext/library/upload", nil)
+	req.Header.Set("Origin", libraryTestOrigin)
 	req.AddCookie(&http.Cookie{Name: "memberToken", Value: "not-a-subsonic-credential"})
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -396,6 +401,9 @@ func newLibraryHandler(t *testing.T, cfg config.Config, upstream string) http.Ha
 	if cfg.SSEHeartbeat == 0 {
 		cfg.SSEHeartbeat = time.Second
 	}
+	if cfg.PublicBaseURL == "" {
+		cfg.PublicBaseURL = libraryTestOrigin
+	}
 	return New(cfg, gw, svc, hub, slog.Default()).Handler()
 }
 
@@ -451,12 +459,15 @@ func librarySameInode(t *testing.T, privatePath, publicPath string) {
 	}
 }
 
+const libraryTestOrigin = "https://music.example.com"
+
 func libraryDo(t *testing.T, h http.Handler, method, target string, body io.Reader, contentType string, cookie bool) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, body)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	req.Header.Set("Origin", libraryTestOrigin)
 	if cookie {
 		req.AddCookie(&http.Cookie{Name: "memberToken", Value: "not-a-subsonic-credential"})
 	}

@@ -15,9 +15,11 @@ Design lock: [ADR-0169](../docs/adr/0169-web-jam-sidecar-control-plane.md),
 
 | Path | Behavior |
 |------|----------|
-| `/rest/*` (except `/rest/ext/party/*`) | Pass-through to Navidrome (XML/JSON, streaming, Range) |
+| `/rest/*` (except `/rest/ext/party/*` and `/rest/ext/library/*`) | Pass-through to Navidrome (XML/JSON, streaming, Range) |
 | `/rest/ext/party/*` | Session SoT, CAS queue/transport, library proxy, SSE |
+| `/rest/ext/library/*` | Private upload, hard-link share, phone pairing (off unless `MUSIC_UPLOAD_ROOT` is set) |
 | `/party/{joinCode}` | Web Jam SPA (host + guests) |
+| `/library` | Library upload SPA (phone pairing code; cookie uploads) |
 | `/healthz` | Process liveness |
 | `/metrics` | Prometheus metrics (scrape privately; not for public vhost) |
 
@@ -110,7 +112,8 @@ internal/party/        session domain service
 internal/sse/          SSE fanout
 internal/metrics/      Prometheus registry + helpers
 internal/httpserver/   HTTP routes (+ /metrics outside gzip)
-web/party/             React/Vite SPA
+web/party/             React/Vite party SPA
+web/library/           React/Vite library upload SPA
 api/openapi.yaml
 deploy/                Dockerfile + compose
 ```
@@ -121,10 +124,19 @@ See [`.env.example`](.env.example). Important knobs:
 
 - `ND_BASE_URL` — upstream Navidrome
 - `KV_PATH` — SQLite file for session SoT
-- `STATIC_DIR` — built SPA (`web/party/dist`)
-- `PUBLIC_BASE_URL` — absolute URLs in create/join responses (also default CORS origin)
+- `STATIC_DIR` — built party SPA (`web/party/dist`)
+- `LIBRARY_STATIC_DIR` — built library upload SPA (`web/library/dist`), served at `/library`
+- `PUBLIC_BASE_URL` — absolute URLs in create/join responses, library `pageUrl`, and default CORS origin
 - `CORS_ORIGINS` — optional comma-separated extra browser Origins for credentialed CORS
 - `PARTY_IDLE_TTL` — end the party after this long without activity (default 30m). Playing resets it. Pause does not.
 - `PARTY_MAX_DURATION` — hard stop from creation, including while music is playing (default 6h)
 - `MAX_GUESTS` — guests across all live parties (default 24). The host does not count.
 - `PARTY_MAX_GUESTS` — guests in one party (default 8). The host does not count.
+- `MUSIC_UPLOAD_ROOT` — enable private library upload when set (e.g. `/music`). Empty keeps the feature off (`501`).
+- `LIBRARY_PAIR_*` / `UPLOAD_*` — pairing TTL/idle/cap and upload pipeline; see `.env.example`
+
+**Enable private upload:** mount the same music volume rw on the session,
+set `MUSIC_UPLOAD_ROOT`, and **ops-provision** each user’s
+`private/{username}/` directory plus a Navidrome multi-library + ACL. The
+session does not create ND libraries. Full checklist:
+[WEB_JAM §3.6](../docs/WEB_JAM_NAVIDROME_INTEGRATION.md#36-private-upload-pairing-and-hard-link-share-adr-0190--adr-0193).

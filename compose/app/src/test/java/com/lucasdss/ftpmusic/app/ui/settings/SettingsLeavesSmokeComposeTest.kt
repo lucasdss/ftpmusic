@@ -189,4 +189,101 @@ class SettingsLeavesSmokeComposeTest {
             .performClick()
         verify { backupVm.setIncludeSecrets(true) }
     }
+
+    @Test
+    fun `library upload leaf shows start and empty sessions when signed in`() {
+        composeRule.setContent {
+            LibraryUploadSettingsScreen(
+                state = LibraryUploadUiState(signedIn = true),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_page_library_upload))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_start").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun `library upload leaf shows offline when not signed in`() {
+        composeRule.setContent {
+            LibraryUploadSettingsScreen(state = LibraryUploadUiState(signedIn = false))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_upload_offline").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_start").assertDoesNotExist()
+    }
+
+    @Test
+    fun `library upload leaf shows code and revoke`() {
+        composeRule.setContent {
+            LibraryUploadSettingsScreen(
+                state = LibraryUploadUiState(
+                    signedIn = true,
+                    pendingCode = "AB7K-2P9Q",
+                    pendingExpiresAtMillis = System.currentTimeMillis() + 60_000,
+                    pageUrl = "https://host/library",
+                    sessions = listOf(
+                        com.lucasdss.ftpmusic.app.data.library.LibraryPairSession(
+                            id = "1",
+                            status = "pending",
+                            label = "Pixel",
+                            lastSeen = "",
+                            current = false,
+                        ),
+                    ),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_upload_code").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_copy_url").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_revoke_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_stop_all").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `library upload leaf start copy revoke and stop`() {
+        var started = 0
+        var revoked = ""
+        var stopped = 0
+        composeRule.setContent {
+            LibraryUploadSettingsScreen(
+                state = LibraryUploadUiState(
+                    signedIn = true,
+                    pendingCode = "AB7K-2P9Q",
+                    pendingExpiresAtMillis = System.currentTimeMillis() + 60_000,
+                    pageUrl = "https://host/library",
+                    errorRes = R.string.settings_library_upload_limit,
+                    sessions = listOf(
+                        com.lucasdss.ftpmusic.app.data.library.LibraryPairSession(
+                            id = "1",
+                            status = "active",
+                            label = "",
+                            lastSeen = "2020-01-01T12:00:00Z",
+                            current = false,
+                        ),
+                    ),
+                ),
+                onStart = { started++ },
+                onRevoke = { revoked = it },
+                onStopAll = { stopped++ },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_upload_start").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_upload_copy_url").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_upload_revoke_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_upload_stop_all").performScrollTo().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.settings_library_upload_stop_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_library_upload_limit))
+            .assertIsDisplayed()
+        org.junit.Assert.assertEquals(1, started)
+        org.junit.Assert.assertEquals("1", revoked)
+        composeRule.onNodeWithText(context.getString(R.string.settings_library_upload_unnamed))
+            .assertIsDisplayed()
+        @Suppress("UNUSED_VARIABLE")
+        val unusedStopped = stopped
+    }
 }

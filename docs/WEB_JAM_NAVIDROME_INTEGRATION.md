@@ -41,8 +41,9 @@ flowchart LR
 |-------------|--------|----------|
 | `/rest/*` except `/rest/ext/party/*` and `/rest/ext/library/*` | Gateway → Navidrome | Streaming-safe reverse proxy (XML/JSON, Range) |
 | `/rest/ext/party/*` | Gateway | Session SoT, queue/transport CAS, library proxy, SSE |
-| `/rest/ext/library/upload`, `/rest/ext/library/shares` | Gateway | Private upload and hard-link share ([ADR-0190](adr/0190-private-upload-hardlink-share.md); off unless `MUSIC_UPLOAD_ROOT` set). No `scope` field. |
+| `/rest/ext/library/*` | Gateway | Private upload, hard-link share, and phone pairing sessions ([ADR-0190](adr/0190-private-upload-hardlink-share.md), [ADR-0193](adr/0193-library-upload-pairing.md); off unless `MUSIC_UPLOAD_ROOT` set). |
 | `/party/{joinCode}` and `/party/assets/*` | Gateway | Web Jam SPA |
+| `/library` and `/library/assets/*` | Gateway | Library upload SPA ([ADR-0192](adr/0192-serve-library-upload-spa.md)). Phone pairing code only ([ADR-0193](adr/0193-library-upload-pairing.md)); cookie uploads. |
 | `/healthz` | Gateway | Process liveness |
 | Navidrome web UI (`/app`) | Prefer **direct/internal** to ND | Do not couple admin UI to the public gateway |
 
@@ -79,7 +80,8 @@ Canonical files:
 | `ND_BASE_URL` | Upstream Navidrome | `http://navidrome:4533` (Compose) |
 | `PUBLIC_BASE_URL` | Absolute URLs in API responses | `https://music.example.com` |
 | `KV_PATH` | SQLite party SoT | `/data/session.db` |
-| `STATIC_DIR` | Built SPA | `/app/web/party/dist` |
+| `STATIC_DIR` | Built party SPA | `/app/web/party/dist` |
+| `LIBRARY_STATIC_DIR` | Built library upload SPA ([ADR-0192](adr/0192-serve-library-upload-spa.md)) | `/app/web/library/dist` |
 | `PARTY_IDLE_TTL` | End the party after this long without activity. Playing resets it. | `30m` |
 | `PARTY_MAX_DURATION` | Hard stop from creation, including while music is playing | `6h` |
 | `MAX_GUESTS` | Guests across all live parties. The host does not count. | `24` |
@@ -92,6 +94,10 @@ Canonical files:
 | `UPLOAD_PIPELINE` | Process-wide pipeline. Default `validate,publish` | `validate,script:to-opus,publish` only when that script is mounted |
 | `UPLOAD_SCRIPTS_DIR` | Executables for `script:` steps. Required if any script step is set | `/opt/ftpmusic/pipeline` |
 | `UPLOAD_SCRIPT_TIMEOUT` | Per script step. Does not cover `validate` or `publish` | `2m` (`10m` and `30s` are valid) |
+| `LIBRARY_PAIR_TTL` | Pending pairing-code lifetime ([ADR-0193](adr/0193-library-upload-pairing.md)) | `3m` |
+| `LIBRARY_SESSION_IDLE` | Sliding idle for `libraryToken` cookie | `15m` |
+| `LIBRARY_SESSION_MAX` | Absolute max age from Start | `6h` |
+| `LIBRARY_SESSION_LIMIT` | Max pending+active rows per username | `8` |
 
 ### 3.3 Start the stack
 
@@ -202,47 +208,66 @@ make run
 Ensure Navidrome is reachable at `ND_BASE_URL` and that you are not publishing
 two competing public `/rest` endpoints.
 
-### 3.6 Private upload and hard-link share (ADR-0190)
+### 3.6 Private upload, pairing, and hard-link share (ADR-0190 / ADR-0193)
 
-Optional. Contract: [ADR-0190](adr/0190-private-upload-hardlink-share.md),
+Optional. Contracts: [ADR-0190](adr/0190-private-upload-hardlink-share.md),
+[ADR-0193](adr/0193-library-upload-pairing.md),
 [ADR-0186](adr/0186-library-upload-session-multilib.md) (multi-library,
-watcher-only, no ND admin credentials),
-[library-upload-spec.md](../specs/library-upload-spec.md). Navidrome has no
-upload API. The gateway writes a private file and, on share, hard-links it
-into the standard library. `deploy/docker-compose.yml` and `.env.example`
-ship the knobs commented out.
+watcher-only, no ND admin credentials in the session),
+[library-upload-spec.md](../specs/library-upload-spec.md),
+[library-upload-web-spec.md](../specs/library-upload-web-spec.md).
+
+Navidrome has no music upload API. The gateway writes into an
+**ops-provisioned** private directory and, on share, hard-links into the
+standard library. The session never creates a Navidrome library, never
+stores ND admin credentials, and never calls `startScan`.
+`deploy/docker-compose.yml` and `.env.example` ship the knobs commented out.
+
+**Who does what**
+
+| Actor | Responsibility |
+|-------|----------------|
+| Operator | Shared music volume; `MUSIC_UPLOAD_ROOT`; ND default library = `/music/public`; per-user `mkdir private/{user}` + ND library + ACL |
+| FTP Music app | Settings → Library upload: Start code, copy `/library` URL, list/revoke sessions (Subsonic) |
+| Browser at `/library` | Type the code; upload with HttpOnly `libraryToken` cookie. No ND password on the page |
+| Session | Write/share files; mint/redeem pairing codes; idle/absolute cookie expiry |
 
 **Layout (one filesystem inside the shared volume):**
 
 ```text
 /music/public/                      # standard / default ND library
 /music/public/shared/{username}/    # hard links that user published
-/music/private/{username}/          # ops-provisioned ND library
+/music/private/{username}/          # ops-provisioned ND library root
 /music/.spool/                      # temp; not a library
 ```
 
 `public/shared/{username}/` is a folder inside the standard library, not its
 own library. A bare directory is not private; privacy is the Navidrome
 library ACL. Admins see all libraries. `link(2)` only: if `public/`,
-`private/`, and `.spool` are not the same filesystem, the call returns `409`
+`private/`, and `.spool` are not the same filesystem, share returns `409`
 `crossDeviceLink`. There is no copy fallback.
 
-**When enabling upload:**
+#### Enable the feature (once per deployment)
 
-1. Mount the same music tree on **Navidrome** (typically `:ro`) and on
+1. Mount the **same** music tree on **Navidrome** (typically `:ro`) and on
    **ftpmusic-session** (`:rw`).
 2. Set `MUSIC_UPLOAD_ROOT=/music` on the session service. Leave it unset to
-   keep the feature off — library routes return `501` `uploadDisabled`
-   before the body is read.
-3. Keep ND’s default library path at `/music/public`, not the volume root.
-   Do not add a library for `public/shared` or for `.spool`.
-4. Pipeline default is `validate,publish` (magic-byte sniff, then hard-link
-   into `private/{username}/`). An operator may mount an executable and set
-   `UPLOAD_PIPELINE=validate,script:to-opus,publish` with
-   `UPLOAD_SCRIPTS_DIR` and `UPLOAD_SCRIPT_TIMEOUT` (`2m` default; `10m` and
-   `30s` are valid). The process refuses to boot if that pipeline is invalid.
-   This phase does not ship the Opus script. See the spec for the script
-   environment (no Subsonic credentials).
+   keep the feature off — library API routes return `501` `uploadDisabled`
+   before the body is read. `/library` still loads; redeem/upload then show
+   that the feature is off.
+3. Set `PUBLIC_BASE_URL` to the public HTTPS origin clients use. Start
+   responses embed `pageUrl` as `{PUBLIC_BASE_URL}/library`.
+4. The TLS terminator must allow request bodies of at least
+   `UPLOAD_MAX_BYTES` (default 100 MiB).
+5. Keep ND’s default library path at `/music/public`, not the volume root.
+   Do not register a library for `public/shared` or for `.spool`.
+6. Pairing defaults (`LIBRARY_PAIR_TTL=3m`, `LIBRARY_SESSION_IDLE=15m`,
+   `LIBRARY_SESSION_MAX=6h`, `LIBRARY_SESSION_LIMIT=8`) are fine for most
+   installs. Invalid durations fail process start.
+7. Pipeline default is `validate,publish` (magic-byte sniff, then place
+   under `private/{username}/`). Optional `script:` steps need
+   `UPLOAD_SCRIPTS_DIR` / `UPLOAD_SCRIPT_TIMEOUT`. Invalid pipelines refuse
+   boot. This phase does not ship an Opus script.
 
 Illustrative fragment (uncomment only on the deployment you are enabling):
 
@@ -253,9 +278,14 @@ services:
       - ${MUSIC_DIR:-./music}:/music:ro
   ftpmusic-session:
     environment:
+      PUBLIC_BASE_URL: https://music.example.com
       MUSIC_UPLOAD_ROOT: /music
       UPLOAD_MAX_BYTES: "104857600"
       UPLOAD_PIPELINE: validate,publish
+      # LIBRARY_PAIR_TTL: 3m
+      # LIBRARY_SESSION_IDLE: 15m
+      # LIBRARY_SESSION_MAX: 6h
+      # LIBRARY_SESSION_LIMIT: "8"
       # UPLOAD_SCRIPTS_DIR: /opt/ftpmusic/pipeline
       # UPLOAD_SCRIPT_TIMEOUT: 2m
       # UPLOAD_PIPELINE: validate,script:to-opus,publish
@@ -264,53 +294,107 @@ services:
       - ${MUSIC_DIR:-./music}:/music   # rw — same filesystem as ND's music mount
 ```
 
-**Provision a private library for user `alice` (ops, once per user):**
+#### Provision a private library for user `alice` (ops, once per user)
 
-1. On the host (or in a volume helper). The session will not mkdir
-   `private/alice`:
+Do this for every Subsonic username that should upload. The session will
+**not** mkdir `private/alice` and will **not** call Navidrome’s library API.
+
+1. Create the directories on the host (or a volume helper). Navidrome also
+   refuses to create a library for a path that does not exist:
 
    ```bash
    mkdir -p "$MUSIC_DIR/public" "$MUSIC_DIR/private/alice"
+   # ensure the navidrome process can read these paths
    ```
 
-2. As Navidrome **admin** (UI or Native API):
-   - Ensure the **public** library path is `/music/public` (default library).
-   - Create a library named e.g. `alice` with path `/music/private/alice`.
-   - Edit user `alice` → Libraries → grant **public** (if desired) + **alice**.
-     Admins see all libraries automatically.
+2. As Navidrome **admin**, prefer the ND **UI** (hit ND **directly**, not
+   the public gateway’s `/app` if you kept admin off the gateway):
+   - Settings → Libraries: default / public library path = `/music/public`.
+   - Add a library named e.g. `alice` with path `/music/private/alice`.
+   - Users → `alice` → Libraries: grant **public** (if they should see the
+     shared catalog) **and** **alice**. Admins see every library.
 
-3. Verify as `alice` via Subsonic `getMusicFolders` (through the gateway): the
-   private library appears.
+   Optional Native API (ND **0.58+**, admin JWT; call ND’s internal URL,
+   e.g. `http://navidrome:4533`, not the public gateway):
 
-4. Confirm the ND filesystem watcher / scan schedule is active. The session
-   does not call `startScan` and does not store ND admin credentials. After
-   upload, both the private name and a later shared name show up when the
-   watcher indexes them. Listeners of both libraries see two catalog rows for
-   one inode. The Android app calls `getArtists` and `getAlbumList2` with no
-   `musicFolderId` and has no library column, so personal tracks mix into
-   Artists and Albums until a later app change. `getArtist` does not honor
-   `musicFolderId` (navidrome issue 5539).
+   ```bash
+   # Obtain an admin JWT from ND (UI login / native auth), then:
+   curl -sS -X POST 'http://navidrome:4533/api/library' \
+     -H "x-nd-authorization: Bearer $ND_ADMIN_JWT" \
+     -H 'content-type: application/json' \
+     -d '{"name":"alice","path":"/music/private/alice"}'
+   # Then assign libraries to the user via ND UI, or PUT /api/user/{id}/library
+   # with the library IDs your ND version expects.
+   ```
 
-5. AuthZ: any authenticated Subsonic user uploads only into their own
-   `private/{username}/`. There is no `scope=public` and no admin public
-   upload. Share hard-links a basename into `public/shared/{username}/`
-   (the session may mkdir that folder when `public/` already exists).
-   Unshare unlinks only that public name; private bytes stay. Missing
-   `private/{username}/` → HTTP `503` `privateLibraryNotProvisioned`.
-   Username path segment must match `[A-Za-z0-9._-]+`.
+3. Verify as `alice` through the **gateway** Subsonic API:
 
-**Gateway routes** (not pass-through to ND):
+   ```bash
+   curl -sS "https://music.example.com/rest/getMusicFolders?u=alice&p=SECRET&v=1.16.1&c=curl&f=json"
+   ```
 
-- `POST /rest/ext/library/upload` — one file part, no `scope`. `202`
-  `{"filename","message":"queued for indexing"}`.
+   The private library must appear in `musicFolder`.
+
+4. Confirm ND’s filesystem watcher / scan schedule is active
+   (`ND_SCANSCHEDULE` in Compose is fine). After upload, files appear when
+   the watcher indexes them. Shared files produce two catalog rows for one
+   inode. FTP Music still calls `getArtists` / `getAlbumList2` without
+   `musicFolderId`, so private tracks can mix into Artists/Albums until a
+   later app change. `getArtist` ignores `musicFolderId` (navidrome #5539).
+
+#### Auth and how users upload
+
+- **Phone (FTP Music):** Subsonic `u` with `t`+`s` or `p`. Settings →
+  Library upload → Start session → show code + `pageUrl` → poll sessions →
+  Revoke / Stop all.
+- **Browser (`/library`):** Type the 8-character code (display `XXXX-XXXX`).
+  Redeem sets HttpOnly `libraryToken` (`Path=/rest/ext/library`,
+  `SameSite=Lax`, `Secure` on HTTPS). Upload and shares use that cookie.
+  Idle 15m sliding (cookie re-issued on successful library calls); absolute
+  6h from Start; Sign out / revoke ends the grant.
+- **Ops / curl:** Subsonic query auth still works on upload/shares without
+  pairing.
+- Party `memberToken` alone is always `401` on library routes.
+- Destination is always that user’s `private/{username}/`. No `scope=public`.
+  Missing `private/{username}/` → `503` `privateLibraryNotProvisioned`.
+  Username segment must match `[A-Za-z0-9._-]+`.
+
+#### Gateway routes (not pass-through to ND)
+
+Pairing ([ADR-0193](adr/0193-library-upload-pairing.md)):
+
+- `POST /rest/ext/library/sessions` — Subsonic. Optional `{"label"}`.
+  Returns `{code,expiresIn,pageUrl,id}`. Replaces unused pending only.
+  Cap 8 live rows → `409 sessionLimit`.
+- `POST /rest/ext/library/sessions/redeem` — JSON `{"code"}`. `204` +
+  `Set-Cookie`. Generic `401` on failure. 10 attempts/min/IP; five misses
+  on the **same** code burn that pending row.
+- `GET /rest/ext/library/sessions` — Subsonic or cookie. Public rows only
+  (no code/hash). `current: true` only for the cookie that listed.
+- `DELETE /rest/ext/library/sessions/{id}` — revoke one.
+- `DELETE /rest/ext/library/sessions` — cookie: this session; Subsonic: all
+  for that user.
+
+Upload / share ([ADR-0190](adr/0190-private-upload-hardlink-share.md)):
+
+- `POST /rest/ext/library/upload` — one file part, no `scope`. Cookie or
+  Subsonic. `202` `{"filename","message":"queued for indexing"}`.
 - `POST /rest/ext/library/shares` — JSON `{"filename":"song.mp3"}`. `202`
-  `{"filename","shared":true}`. The same inode already linked returns the
-  existing public name.
+  `{"filename","shared":true}` (same inode already linked returns the
+  existing public name).
 - `DELETE /rest/ext/library/shares/{filename}` — `204`.
-- `GET /rest/ext/library/shares` — JSON array of basenames. No SQLite.
+- `GET /rest/ext/library/shares` — JSON array of basenames.
 
-Party member tokens alone are not sufficient. Subsonic `u` with `t`+`s` or
-`p` is required.
+#### Smoke checklist
+
+1. `MUSIC_UPLOAD_ROOT` unset → any library API → `501`.
+2. Mount + env set, but no `private/alice` → Start may succeed; upload as
+   alice → `503 privateLibraryNotProvisioned`.
+3. After provision: phone Start → open `pageUrl` → type code → upload a
+   small mp3 → `202` → wait for ND watcher → track visible to alice.
+4. Publish from the page → file under `public/shared/alice/` → second
+   catalog row for listeners of the public library.
+5. Idle: stop using the page for >15m → next call `401` → code form again.
 
 ## 4. Pointing FTP Music at the gateway
 
@@ -471,18 +555,28 @@ Navidrome accounts.
 | Streams stall / no Range | Buffering proxy | Disable proxy buffering; long read timeout for `stream` and SSE |
 | Cast connects but silent / LOADING | HTTP Cast URL 308→HTTPS, tunnel-only media, or CORP `same-origin` on streams | See §3.4.1 — LAN HTTP media without HTTPS redirect; LAN allowlist; CORP `cross-origin` on stream/cover |
 | Party vanished after idle | TTL GC | Recreate session; raise `PARTY_IDLE_TTL` if needed |
-| Upload `501` | `MUSIC_UPLOAD_ROOT` unset | Set env + share one music volume rw with session (§3.6) |
-| Upload `503 privateLibraryNotProvisioned` | Private dir / ND library missing | mkdir `private/{username}` + ND library + user ACL. Session does not create them (§3.6) |
+| Upload / pairing `501` | `MUSIC_UPLOAD_ROOT` unset | Set env + share one music volume rw with session (§3.6) |
+| Upload `503 privateLibraryNotProvisioned` | Private dir missing (ND library/ACL may also be missing) | mkdir `private/{username}` + ND library + user ACL. Session does not create them (§3.6) |
+| ND “Invalid library path” | Path does not exist or ND cannot see the mount | mkdir first; ensure ND’s mount covers `/music/private/...` |
 | Upload or share `409 crossDeviceLink` | `public/`, `private/`, and `.spool` are not one filesystem | Keep a single music volume. No copy fallback (§3.6) |
 | Upload `422 pipelineFailed` | A pipeline script failed | Temp dir is removed; private library unchanged. `step` names the script (§3.6) |
-| Uploaded file never appears | Wrong ND library path / watcher off | Library path must be `/music/public` or `/music/private/{username}`; `.spool` is not a library |
+| Uploaded file never appears | Wrong ND library path / watcher off / ACL | Library path must be `/music/public` or `/music/private/{username}`; user must be granted that library; `.spool` is not a library |
+| `/library` asks for a password | Stale SPA / old docs | Rebuild image; page is code-only (ADR-0193). Start a code in Settings |
+| Redeem `401` “That code did not work” | Typo, expired (3m), burned (5 misses), or already used | Start a new code on the phone |
+| Redeem `429` | >10 redeem attempts/min from that IP | Wait a minute; do not script-guess codes |
+| Pairing `409 sessionLimit` | 8 live pending+active rows | Revoke a session in Settings, then Start again |
+| `pageUrl` is localhost in production | `PUBLIC_BASE_URL` wrong | Set the public HTTPS origin (§3.1 / §3.6) |
+| Cookie works then dies after ~15m idle | Expected idle expiry | Enter a new code; successful library calls slide idle |
 
 ## 10. Related docs
 
 - [ADR-0169: Web Jam control plane](adr/0169-web-jam-sidecar-control-plane.md)
 - [ADR-0190: Private upload and hard-link share](adr/0190-private-upload-hardlink-share.md)
+- [ADR-0192: Serve `/library`](adr/0192-serve-library-upload-spa.md)
+- [ADR-0193: Phone pairing for library upload](adr/0193-library-upload-pairing.md)
 - [ADR-0186: Library upload + multi-library](adr/0186-library-upload-session-multilib.md)
 - [Library upload spec](../specs/library-upload-spec.md)
+- [Library upload web spec](../specs/library-upload-web-spec.md)
 - [Navidrome session sidecar (architecture)](NAVIDROME_SESSION_SIDECAR.md)
 - [Web Jam control page spec](../specs/web-jam-control-page-spec.md)
 - [SPA wireframe](web-jam-control-page-wireframe.md)

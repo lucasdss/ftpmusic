@@ -106,6 +106,15 @@ class SettingsScreenComposeTest {
     }
 
     @Test
+    fun `hub navigates to library upload route`() {
+        val vm = mockViewModel(SettingsUiState())
+        var route: String? = null
+        render(vm) { route = it }
+        composeRule.onNodeWithTag("settings_nav_library_upload").performScrollTo().performClick()
+        assert(route == settingsLeafRoute(SettingsRoutes.LIBRARY_UPLOAD))
+    }
+
+    @Test
     fun `search field is displayed`() {
         val vm = mockViewModel(SettingsUiState())
         render(vm)

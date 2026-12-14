@@ -26,6 +26,10 @@ var (
 	ErrPartyFull = errors.New("party is full")
 	// ErrServerFull is returned when live parties are already at MAX_GUESTS.
 	ErrServerFull = errors.New("server is full")
+	// ErrLibrarySessionLimit is returned when a user already has LIBRARY_SESSION_LIMIT rows.
+	ErrLibrarySessionLimit = errors.New("sessionLimit")
+	// ErrLibraryCode is returned when a pairing code is wrong, expired, or burned.
+	ErrLibraryCode = errors.New("invalid pairing code")
 )
 
 type guestCapsKey struct{}
@@ -174,6 +178,21 @@ CREATE TABLE IF NOT EXISTS party_history_suggestions (
   history_id TEXT NOT NULL,
   suggestion_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS library_sessions (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  status TEXT NOT NULL,
+  label TEXT NOT NULL,
+  code_hash TEXT,
+  token_hash TEXT,
+  fail_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  code_expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_library_sessions_user ON library_sessions(username, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_library_sessions_code ON library_sessions(code_hash);
+CREATE INDEX IF NOT EXISTS idx_library_sessions_token ON library_sessions(token_hash);
 `)
 	return err
 }
@@ -360,9 +379,20 @@ func (s *Store) PatchProjection(ctx context.Context, sessionID string, applyFn f
 	return next, nil
 }
 
+// MutateOptions holds optional members-table writes applied in the same CAS transaction.
+type MutateOptions struct {
+	PutMember      *MemberRecord
+	DeleteMemberID string
+}
+
 // Mutate applies applyFn under CAS. On success returns the new document.
 // If clientTag was already applied, returns the current document with applied=true and no new revision.
 func (s *Store) Mutate(ctx context.Context, sessionID string, expectedRevision int64, clientTag string, applyFn func(model.SessionDocument) (model.SessionDocument, []model.Change, error)) (model.SessionDocument, []model.Change, bool, error) {
+	return s.MutateWith(ctx, sessionID, expectedRevision, clientTag, MutateOptions{}, applyFn)
+}
+
+// MutateWith is Mutate plus optional PutMember / DeleteMemberID in the same transaction before commit.
+func (s *Store) MutateWith(ctx context.Context, sessionID string, expectedRevision int64, clientTag string, opts MutateOptions, applyFn func(model.SessionDocument) (model.SessionDocument, []model.Change, error)) (model.SessionDocument, []model.Change, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -460,6 +490,23 @@ INSERT INTO client_tags (session_id, client_tag, revision) VALUES (?, ?, ?)`,
 		}
 	}
 
+	if opts.PutMember != nil {
+		rec := opts.PutMember
+		_, err = tx.ExecContext(ctx, `
+INSERT OR REPLACE INTO members (token_hash, session_id, member_id, username, role)
+VALUES (?, ?, ?, ?, ?)`, rec.TokenHash, rec.SessionID, rec.MemberID, rec.Username, string(rec.Role))
+		if err != nil {
+			return model.SessionDocument{}, nil, false, err
+		}
+	}
+	if opts.DeleteMemberID != "" {
+		_, err = tx.ExecContext(ctx,
+			`DELETE FROM members WHERE session_id = ? AND member_id = ?`, sessionID, opts.DeleteMemberID)
+		if err != nil {
+			return model.SessionDocument{}, nil, false, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return model.SessionDocument{}, nil, false, err
 	}
@@ -515,6 +562,18 @@ func (s *Store) CountSessions(ctx context.Context) (int, error) {
 	defer s.mu.Unlock()
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions`).Scan(&n)
+	return n, err
+}
+
+// CountSessionsByHost returns live sessions for one Navidrome host username.
+func (s *Store) CountSessionsByHost(ctx context.Context, hostUser string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sessions WHERE lower(json_extract(doc, '$.hostUser')) = lower(?)`,
+		hostUser,
+	).Scan(&n)
 	return n, err
 }
 

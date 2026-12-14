@@ -102,6 +102,8 @@ func TestNonMediaPathsKeepSameOriginCORP(t *testing.T) {
 	for _, path := range []string{
 		"/rest/ext/party/sessions/abc",
 		"/party/",
+		"/library",
+		"/library/",
 		"/party/getcoverart", // join-code lookalike must keep document headers
 		"/party/rest/stream",
 		"/GetCoverArt",

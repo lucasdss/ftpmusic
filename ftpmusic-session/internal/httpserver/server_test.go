@@ -120,6 +120,7 @@ func TestJoinQueueAndSnapshotWithoutNDValidateOnJoin(t *testing.T) {
 	joinBody := `{"joinCode":"deadbeef01","displayName":"Ada"}`
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sess1/join", strings.NewReader(joinBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://example.test")
 	res, err = http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +213,10 @@ func TestPlaybackNodeRequiresSubsonicAndHost(t *testing.T) {
 	now := time.Now().UTC()
 	doc := model.SessionDocument{
 		ID: "sess1", JoinCode: "deadbeef01", HostUser: "host", Revision: 1,
-		Members:   []model.Member{{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: now}},
+		Members: []model.Member{
+			{MemberID: "host1", Username: "host", DisplayName: "Host", Role: model.RoleHost, JoinedAt: now},
+			{MemberID: "g1", Username: "guest:g1", DisplayName: "Guest", Role: model.RoleGuest, JoinedAt: now},
+		},
 		Transport: model.Transport{State: model.TransportStopped, UpdatedAt: now},
 		CreatedAt: now, ExpiresAt: now.Add(time.Hour), LastActivityAt: now,
 	}
@@ -483,6 +487,7 @@ func TestMemberCookieSecureOnForwardedHTTPS(t *testing.T) {
 	}
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rest/ext/party/sessions/sess1/join", strings.NewReader(`{"joinCode":"deadbeef01","displayName":"Ada"}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://example.test")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -580,8 +585,9 @@ func testServerParts(t *testing.T) (*httptest.Server, *kv.Store, *party.Service)
 	validator := auth.NewValidator(gw, time.Minute)
 	svc := party.NewService(store, hub, gw, validator, 4*time.Hour, 45*time.Second, "http://example.test", 30)
 	cfg := config.Config{
-		StaticDir:    filepath.Join(dir, "static"),
-		SSEHeartbeat: time.Second,
+		StaticDir:     filepath.Join(dir, "static"),
+		SSEHeartbeat:  time.Second,
+		PublicBaseURL: "http://example.test",
 	}
 	api := New(cfg, gw, svc, hub, slog.Default())
 	srv := httptest.NewServer(api.Handler())
