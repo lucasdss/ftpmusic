@@ -34,7 +34,11 @@ private class FakeLibrarySessions : LibrarySessionApi {
     override fun start(label: String): LibraryPairStart {
         startCalls++
         startError?.let { throw it }
-        return startResult ?: error("no start result")
+        val started = startResult ?: error("no start result")
+        // Mirror server: Start replaces unused pending so refresh keeps the code.
+        sessions = sessions.filterNot { it.status == "pending" } +
+            LibraryPairSession(started.id, "pending", label, "t", false)
+        return started
     }
 
     override fun list(): List<LibraryPairSession> = sessions
@@ -160,6 +164,21 @@ class LibraryUploadViewModelTest {
         api.sessions = listOf(LibraryPairSession("sid", "active", "Chrome", "t", false))
         model.refresh()
         advanceUntilIdle()
+        assertNull(model.state.value.pendingCode)
+    }
+
+    @Test
+    fun refreshClearsCodeWhenPendingRevoked() = runTest(testDispatcher) {
+        api.startResult = LibraryPairStart("sid", "AB7K-2P9Q", 180, "https://host/library")
+        val model = vm()
+        advanceUntilIdle()
+        model.start()
+        advanceUntilIdle()
+        assertEquals("AB7K-2P9Q", model.state.value.pendingCode)
+        model.revoke("sid")
+        advanceUntilIdle()
+        assertEquals(listOf("sid"), api.revoked)
+        assertTrue(model.state.value.sessions.isEmpty())
         assertNull(model.state.value.pendingCode)
     }
 

@@ -7,13 +7,20 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
  * Plain-JVM tests for the OkHttp interceptors in the network package.
  */
 class NetworkInterceptorsTest {
+
+    @Before
+    fun clearHeaders() {
+        CustomHeadersInterceptor.clearHeaders()
+    }
 
     private fun chainWith(
         request: Request = Request.Builder().url("https://example.com/x").build(),
@@ -23,8 +30,6 @@ class NetworkInterceptorsTest {
         every { chain.proceed(any()) } answers { mockk<Response>(relaxed = true) }
         return chain
     }
-
-    // ── CustomHeadersInterceptor ────────────────────────────────────────────
 
     @Test
     fun `updateHeaders filters blanks and caps at five`() {
@@ -37,6 +42,31 @@ class NetworkInterceptorsTest {
         assertEquals(5, CustomHeadersInterceptor.headers.size)
         assertEquals("a" to "1", CustomHeadersInterceptor.headers[0])
         assertEquals("e" to "5", CustomHeadersInterceptor.headers[4])
+    }
+
+    @Test
+    fun `updateHeaders rejects CRLF and invalid token names`() {
+        CustomHeadersInterceptor.updateHeaders(
+            listOf(
+                "X-Foo\nX-Injected" to "bad",
+                "Good" to "ok\r\nInjected",
+                "Bad Name" to "x",
+                "Valid-Name" to "value",
+                "Authorization" to "Bearer x",
+            ),
+        )
+        assertEquals(
+            listOf("Valid-Name" to "value", "Authorization" to "Bearer x"),
+            CustomHeadersInterceptor.headers,
+        )
+    }
+
+    @Test
+    fun `isSafeHeaderName matches RFC7230 tokens`() {
+        assertTrue(CustomHeadersInterceptor.isSafeHeaderName("X-Custom"))
+        assertTrue(CustomHeadersInterceptor.isSafeHeaderName("Authorization"))
+        assertFalse(CustomHeadersInterceptor.isSafeHeaderName("Bad Name"))
+        assertFalse(CustomHeadersInterceptor.isSafeHeaderName("X\nY"))
     }
 
     @Test
@@ -53,5 +83,14 @@ class NetworkInterceptorsTest {
         verify { builder.addHeader("X-Custom", "value1") }
         verify { builder.addHeader("X-Other", "value2") }
         verify { chain.proceed(any()) }
+    }
+
+    @Test
+    fun `intercept with empty headers proceeds unchanged`() {
+        CustomHeadersInterceptor.clearHeaders()
+        val request = Request.Builder().url("https://example.com/x").build()
+        val chain = chainWith(request)
+        CustomHeadersInterceptor().intercept(chain)
+        verify { chain.proceed(request) }
     }
 }

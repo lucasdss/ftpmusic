@@ -10,16 +10,14 @@ object BtResumeStorage {
         return storage.get(SecureStorage.KEY_CAR_BT_RESUME_ENABLED)?.toBooleanStrictOrNull() == true
     }
 
-    fun setEnabled(storage: SecureStorage, enabled: Boolean) {
+    fun setEnabled(storage: SecureStorage, enabled: Boolean): Boolean =
         storage.put(SecureStorage.KEY_BT_RESUME_ENABLED, enabled.toString())
-    }
 
     fun mode(storage: SecureStorage): BtResumeMode =
         BtResumeMode.fromStorage(storage.get(SecureStorage.KEY_BT_RESUME_MODE))
 
-    fun setMode(storage: SecureStorage, mode: BtResumeMode) {
+    fun setMode(storage: SecureStorage, mode: BtResumeMode): Boolean =
         storage.put(SecureStorage.KEY_BT_RESUME_MODE, BtResumeMode.toStorage(mode))
-    }
 
     fun allowlist(storage: SecureStorage): Set<String> {
         val modern = storage.get(SecureStorage.KEY_BT_DEVICE_MACS)
@@ -27,15 +25,13 @@ object BtResumeStorage {
         return BtResumePolicy.parseMacAllowlist(storage.get(SecureStorage.KEY_CAR_BT_DEVICE_MACS))
     }
 
-    fun setAllowlist(storage: SecureStorage, macs: Collection<String>) {
+    fun setAllowlist(storage: SecureStorage, macs: Collection<String>): Boolean =
         storage.put(SecureStorage.KEY_BT_DEVICE_MACS, BtResumePolicy.encodeMacAllowlist(macs))
-    }
 
     /** ADR-0154: default off — car users should enable when HU sends STOP on disconnect. */
     fun ignoreRemoteStop(storage: SecureStorage): Boolean =
         storage.get(SecureStorage.KEY_BT_IGNORE_REMOTE_STOP)?.toBooleanStrictOrNull() == true
 
-    fun setIgnoreRemoteStop(storage: SecureStorage, enabled: Boolean) {
+    fun setIgnoreRemoteStop(storage: SecureStorage, enabled: Boolean): Boolean =
         storage.put(SecureStorage.KEY_BT_IGNORE_REMOTE_STOP, enabled.toString())
-    }
 }

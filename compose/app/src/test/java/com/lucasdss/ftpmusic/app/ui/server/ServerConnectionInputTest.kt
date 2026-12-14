@@ -101,6 +101,26 @@ class ServerConnectionInputTest {
     }
 
     @Test
+    fun `mapConnectException classifies common failures`() {
+        assertEquals(
+            "Secure connection failed. Check the server certificate or URL.",
+            mapConnectException(javax.net.ssl.SSLException("handshake")),
+        )
+        assertEquals(
+            "Server not found. Check the address and your network.",
+            mapConnectException(java.net.UnknownHostException("x")),
+        )
+        assertEquals(
+            "Connection timed out. Try again or check the server.",
+            mapConnectException(java.net.SocketTimeoutException("timeout")),
+        )
+        assertEquals(
+            "40: Wrong username or password",
+            mapConnectException(IllegalStateException("40: Wrong username or password")),
+        )
+    }
+
+    @Test
     fun `detects cleartext URL for UI warning`() {
         assertTrue(isCleartextServerUrl(" HTTP://192.168.1.2 "))
         assertFalse(isCleartextServerUrl("https://example.com"))

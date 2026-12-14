@@ -419,7 +419,7 @@ fun SyncingScreen(
                     if (cellularWarn == CellularSyncWarn.BLOCKED_LOCAL_ONLY) {
                         "Cellular local-only is enabled. Connect to Wi-Fi to sync your library, or change Downloads settings."
                     } else {
-                        "First library sync will download catalog metadata over your mobile network. Continue?"
+                        "Library resync downloads catalog metadata only (not audio files) over your mobile network. Continue?"
                     },
                 )
             },
@@ -473,8 +473,7 @@ fun SyncingScreen(
                 onComplete()
                 return@LaunchedEffect
             }
-            Toast.makeText(context, "Sync complete — navigating…", Toast.LENGTH_SHORT).show()
-            delay(3000)
+            Toast.makeText(context, "Sync complete", Toast.LENGTH_SHORT).show()
             onComplete()
         }
     }
@@ -500,7 +499,11 @@ fun SyncingScreen(
             Spacer(Modifier.height(24.dp))
             Text("Syncing your library…", color = Color.White, fontSize = textDisplay(), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text("Keep the app open while we fetch your music", color = Color(0xFF666666), fontSize = textBodyM())
+            Text(
+                "Metadata only — audio stays on your server until you play or download",
+                color = Color(0xFF666666),
+                fontSize = textBodyM(),
+            )
 
             Spacer(Modifier.height(32.dp))
 
@@ -575,7 +578,7 @@ fun SyncingScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Server connection lost or API error.\nCheck your connection and try again.",
+                                "Check your connection, then tap Retry.\nYour server settings stay saved.",
                                 color = Color(0xFF888888),
                                 fontSize = textBodyM(),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

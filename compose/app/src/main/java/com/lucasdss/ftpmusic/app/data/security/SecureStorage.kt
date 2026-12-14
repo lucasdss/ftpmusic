@@ -1,10 +1,17 @@
 package com.lucasdss.ftpmusic.app.data.security
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import com.lucasdss.ftpmusic.app.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.GeneralSecurityException
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,61 +35,122 @@ interface SecretStore {
 
     fun read(key: String): SecretRead
 
-    fun put(key: String, value: String)
+    /** @return false if the durable write failed. */
+    fun put(key: String, value: String): Boolean
 
-    /** Write several keys in one durable transaction (no torn state). */
-    fun putAll(values: Map<String, String>)
+    /**
+     * Write several keys in one durable transaction (no torn state).
+     * @return false if the durable write failed.
+     */
+    fun putAll(values: Map<String, String>): Boolean
 
     fun remove(key: String)
 }
 
 @Singleton
 class SecureStorage @Inject constructor(@ApplicationContext private val context: Context) : SecretStore {
-    private val prefs by lazy {
+    private val prefsName = "ftpmusic_secure"
+
+    private val prefs: SharedPreferences by lazy { openPrefs() }
+
+    private fun openPrefs(): SharedPreferences {
+        // First attempt — never delete the file on failure.
         try {
-            val key = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "ftpmusic_secure",
-                key,
-                context,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
+            return createEncryptedPrefs()
         } catch (e: Exception) {
-            // Key invalidated (e.g. after force-stop + reinstall) — delete and recreate
-            android.util.Log.w("ftpmusic-secure", "Encrypted prefs corrupted, recreating: ${e.message}")
-            try {
-                context.deleteSharedPreferences("ftpmusic_secure")
-            } catch (_: Exception) {}
-            val key = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "ftpmusic_secure",
-                key,
-                context,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            android.util.Log.w(
+                "ftpmusic-secure",
+                "Encrypted prefs open failed (${e.javaClass.simpleName}): ${e.message}",
             )
         }
-    }
-
-    override fun put(key: String, value: String) {
+        // Second attempt without deleting — covers transient Keystore/StrongBox races.
         try {
-            // commit() (not apply()) — credentials must survive an immediate
-            // process kill after "Settings saved".
-            prefs.edit().putString(key, value).commit()
+            return createEncryptedPrefs()
         } catch (e: Exception) {
-            android.util.Log.w("ftpmusic-secure", "put($key) failed: ${e.javaClass.simpleName}")
+            android.util.Log.w(
+                "ftpmusic-secure",
+                "Encrypted prefs retry failed (${e.javaClass.simpleName}): ${e.message}",
+            )
+            if (!isLikelyCorruption(e)) {
+                // Leave the file intact; surface failures on put/get.
+                throw e
+            }
         }
+        // Confirmed corruption / permanently invalidated key — recreate empty store.
+        android.util.Log.w("ftpmusic-secure", "Encrypted prefs corrupted, recreating")
+        try {
+            context.deleteSharedPreferences(prefsName)
+        } catch (_: Exception) {
+        }
+        return createEncryptedPrefs()
     }
 
-    override fun putAll(values: Map<String, String>) {
-        if (values.isEmpty()) return
-        try {
+    private fun createEncryptedPrefs(): SharedPreferences {
+        val key = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            prefsName,
+            key,
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
+
+    /**
+     * True only when the existing encrypted file / master key is unusable and
+     * must be wiped. Transient Keystore service hiccups return false.
+     */
+    internal fun isLikelyCorruption(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            when (cur) {
+                is AEADBadTagException,
+                is KeyPermanentlyInvalidatedException,
+                is UnrecoverableKeyException,
+                -> return true
+                is GeneralSecurityException -> {
+                    val msg = cur.message.orEmpty()
+                    if (msg.contains("MAC", ignoreCase = true) ||
+                        msg.contains("decrypt", ignoreCase = true) ||
+                        msg.contains("bad tag", ignoreCase = true) ||
+                        msg.contains("InvalidKey", ignoreCase = true)
+                    ) {
+                        return true
+                    }
+                }
+            }
+            // ProviderException / KeyStoreException without decrypt signals → transient.
+            if (cur is ProviderException || cur is KeyStoreException) {
+                val msg = cur.message.orEmpty()
+                if (msg.contains("Key permanently invalidated", ignoreCase = true) ||
+                    msg.contains("Signature/MAC verification failed", ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    override fun put(key: String, value: String): Boolean = try {
+        // commit() (not apply()) — credentials must survive an immediate
+        // process kill after "Settings saved".
+        prefs.edit().putString(key, value).commit()
+    } catch (e: Exception) {
+        android.util.Log.w("ftpmusic-secure", "put($key) failed: ${e.javaClass.simpleName}")
+        false
+    }
+
+    override fun putAll(values: Map<String, String>): Boolean {
+        if (values.isEmpty()) return true
+        return try {
             val editor = prefs.edit()
             values.forEach { (k, v) -> editor.putString(k, v) }
             editor.commit()
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-secure", "putAll failed: ${e.javaClass.simpleName}")
+            false
         }
     }
 

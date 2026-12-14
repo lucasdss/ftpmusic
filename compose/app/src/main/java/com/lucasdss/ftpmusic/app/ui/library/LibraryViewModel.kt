@@ -168,6 +168,10 @@ data class LibraryState(
     val showFavArtistsSection: Boolean = true,
     val showFavAlbumsSection: Boolean = true,
     val showFavRadioSection: Boolean = true,
+    /** Ambient first-login sync banner (Home-first redesign). */
+    val firstSyncBanner: FirstSyncBannerState = FirstSyncBannerState.Hidden,
+    /** Show cellular confirm dialog before starting first-login FULL sync. */
+    val showFirstSyncCellularDialog: Boolean = false,
 )
 
 /** Albums-tab slice — Compose only invalidates when these fields change. */
@@ -389,18 +393,166 @@ class LibraryViewModel @Inject constructor(
     /** Resume and pull-to-refresh both call [loadGenresInternal]; the later call waits. */
     private val genresLoadMutex = Mutex()
 
+    /** True while Home owns an in-flight / pending first-login FULL sync. */
+    @Volatile
+    private var firstLoginSyncActive = false
+
+    private var firstSyncObserveJob: Job? = null
+    private var firstSyncDoneDismissJob: Job? = null
+
     init {
         if (username().isNotEmpty()) {
             loadArtists()
             loadAlbums()
             loadRandomAlbums()
             loadRecentlyPlayed()
+            maybeStartFirstLibrarySync()
         }
         refreshHomePrefs()
         loadFavorites()
         observeFavorites()
         observeLocalOnly()
         observeHomeRecentRevision()
+    }
+
+    /**
+     * Empty catalog after Connect/Splash → kick FULL sync on Home (ambient banner).
+     * Cellular hard-local / warn gates mirror SyncingViewModel first-login policy.
+     */
+    private fun maybeStartFirstLibrarySync() {
+        viewModelScope.launch(ioDispatcher) {
+            val count = runCatching { metadataDao.albumCount() }.getOrDefault(0)
+            if (count > 0) return@launch
+            val currentStatus = runCatching { metadataSyncWorker.status.value }.getOrNull()
+                ?: return@launch
+            if (currentStatus.isRunning) {
+                firstLoginSyncActive = true
+                observeFirstSyncBanner()
+                return@launch
+            }
+            when {
+                NetworkPolicyState.isCellularHardLocal() -> {
+                    _state.value = _state.value.copy(
+                        firstSyncBanner = FirstSyncBannerState.PausedCellular(hardLocal = true),
+                        showFirstSyncCellularDialog = false,
+                    )
+                }
+                NetworkPolicyState.isCellularActive() -> {
+                    _state.value = _state.value.copy(
+                        firstSyncBanner = FirstSyncBannerState.PausedCellular(hardLocal = false),
+                        showFirstSyncCellularDialog = true,
+                    )
+                }
+                else -> startFirstLibrarySync(allowCellularOverride = false)
+            }
+        }
+    }
+
+    fun confirmFirstSyncCellular() {
+        _state.value = _state.value.copy(showFirstSyncCellularDialog = false)
+        startFirstLibrarySync(allowCellularOverride = true)
+    }
+
+    fun dismissFirstSyncCellular() {
+        _state.value = _state.value.copy(
+            showFirstSyncCellularDialog = false,
+            firstSyncBanner = FirstSyncBannerState.PausedCellular(hardLocal = false),
+        )
+    }
+
+    fun retryFirstSync() {
+        when (val banner = _state.value.firstSyncBanner) {
+            is FirstSyncBannerState.PausedCellular -> {
+                if (banner.hardLocal) {
+                    if (!NetworkPolicyState.isCellularHardLocal()) {
+                        startFirstLibrarySync(allowCellularOverride = false)
+                    }
+                } else if (!NetworkPolicyState.isCellularActive()) {
+                    // User switched to Wi‑Fi after dismiss — start without mobile-data dialog.
+                    startFirstLibrarySync(allowCellularOverride = false)
+                } else {
+                    _state.value = _state.value.copy(showFirstSyncCellularDialog = true)
+                }
+            }
+            FirstSyncBannerState.Error -> startFirstLibrarySync(allowCellularOverride = true)
+            else -> startFirstLibrarySync(allowCellularOverride = true)
+        }
+    }
+
+    private fun startFirstLibrarySync(allowCellularOverride: Boolean) {
+        firstLoginSyncActive = true
+        // Do not set isResyncing — that drives Home "Building your Daily Mixes…" copy.
+        _state.value = _state.value.copy(
+            firstSyncBanner = FirstSyncBannerState.Running(),
+            showFirstSyncCellularDialog = false,
+        )
+        FirstLoginSyncNotifier.setActive(true)
+        val job = metadataSyncWorker.syncNowAsync(
+            mode = LibrarySyncMode.FULL,
+            allowCellularOverride = allowCellularOverride,
+            bypassCooldown = true,
+        )
+        val alreadyRunning = runCatching { metadataSyncWorker.status.value.isRunning }.getOrDefault(false)
+        if (job == null && !alreadyRunning) {
+            firstLoginSyncActive = false
+            FirstLoginSyncNotifier.setActive(false)
+            _state.value = _state.value.copy(
+                firstSyncBanner = FirstSyncBannerState.Error,
+            )
+            return
+        }
+        observeFirstSyncBanner()
+    }
+
+    private fun observeFirstSyncBanner() {
+        firstSyncObserveJob?.cancel()
+        firstSyncObserveJob = viewModelScope.launch {
+            // syncNowAsync bumps isRunning inside its coroutine — ignore stale
+            // Idle/Error/Done from a prior run until this session actually starts.
+            var armed = false
+            metadataSyncWorker.status.collect { status ->
+                if (!firstLoginSyncActive) return@collect
+                if (!armed) {
+                    // Arm only on isRunning — a cancelled prior run can leave phase="albums".
+                    if (!status.isRunning) return@collect
+                    armed = true
+                }
+                val mapped = status.toFirstSyncBanner(active = true)
+                FirstLoginSyncNotifier.onStatus(status)
+                when (mapped) {
+                    is FirstSyncBannerState.Done -> {
+                        firstLoginSyncActive = false
+                        _state.value = _state.value.copy(firstSyncBanner = mapped)
+                        FirstLoginSyncNotifier.onComplete(mapped)
+                        scheduleFirstSyncBannerDismiss()
+                        loadArtists()
+                        loadAlbums()
+                        loadRandomAlbums()
+                        loadDailyMixes()
+                    }
+                    FirstSyncBannerState.Error -> {
+                        firstLoginSyncActive = false
+                        _state.value = _state.value.copy(
+                            firstSyncBanner = FirstSyncBannerState.Error,
+                        )
+                        FirstLoginSyncNotifier.onError()
+                    }
+                    else -> {
+                        _state.value = _state.value.copy(firstSyncBanner = mapped)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleFirstSyncBannerDismiss() {
+        firstSyncDoneDismissJob?.cancel()
+        firstSyncDoneDismissJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(3_000)
+            if (_state.value.firstSyncBanner is FirstSyncBannerState.Done) {
+                _state.value = _state.value.copy(firstSyncBanner = FirstSyncBannerState.Hidden)
+            }
+        }
     }
 
     /**
@@ -1825,29 +1977,6 @@ class LibraryViewModel @Inject constructor(
     private suspend fun loadRandomAlbumsInternal() {
         // ADR-0109: same path as public loadRandomAlbums (Room-first + TTL).
         loadRecentlyAddedHome()
-    }
-
-    fun connect(serverUrl: String, username: String, password: String) {
-        // Persist all three keys in one durable write (no torn state) and apply
-        // to the process globals so per-call credential reads and URL builders
-        // agree. Also publish the Compose-observable snapshot.
-        val normalizedUrl = serverUrl.trim().trimEnd('/')
-        storage.putAll(
-            mapOf(
-                SecureStorage.KEY_URL to normalizedUrl,
-                SecureStorage.KEY_USERNAME to username,
-                SecureStorage.KEY_PASSWORD to password,
-            ),
-        )
-        com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url = normalizedUrl
-        com.lucasdss.ftpmusic.app.di.SubsonicCredentials.username = username
-        com.lucasdss.ftpmusic.app.di.SubsonicCredentials.password = password
-        com.lucasdss.ftpmusic.app.di.ServerConfigState.value =
-            com.lucasdss.ftpmusic.app.di.ServerConfig(normalizedUrl, username, password)
-        loadArtists()
-        loadAlbums()
-        loadRandomAlbums()
-        loadRecentlyPlayed()
     }
 
     fun loadArtists() {

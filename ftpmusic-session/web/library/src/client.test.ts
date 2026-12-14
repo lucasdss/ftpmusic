@@ -25,6 +25,7 @@ describe('mapLibraryMessage', () => {
   it('maps each documented code', () => {
     expect(mapLibraryMessage(401)).toBe(copy.sessionEnded)
     expect(mapLibraryMessage(400, 'invalidFilename')).toBe(copy.badFile)
+    expect(mapLibraryMessage(429, 'rateLimited')).toBe(copy.rateLimited)
     expect(mapLibraryMessage(501, 'uploadDisabled')).toBe(copy.disabled)
   })
 })
@@ -142,11 +143,19 @@ describe('revoke and signOut', () => {
 
   it('signOut DELETEs /sessions', async () => {
     let path = ''
-    await signOut(async (input, init) => {
+    const got = await signOut(async (input, init) => {
       path = String(input)
       expect(init?.method).toBe('DELETE')
       return new Response(null, { status: 204 })
     })
     expect(path).toBe('/rest/ext/library/sessions')
+    expect(got).toEqual({ ok: true, value: true })
+  })
+
+  it('signOut keeps session when DELETE fails', async () => {
+    const got = await signOut(async () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 }))
+    expect(got.ok).toBe(false)
+    if (got.ok) throw new Error('expected failure')
+    expect(got.status).toBe(500)
   })
 })

@@ -52,6 +52,30 @@ fun validateServerConnectionInput(
 fun isCleartextServerUrl(rawUrl: String): Boolean =
     runCatching { URI(rawUrl.trim()).scheme.equals("http", ignoreCase = true) }.getOrDefault(false)
 
+/** Map probe/network failures to short user-facing copy (no raw JVM dumps). */
+fun mapConnectException(e: Throwable): String {
+    val msg = e.message?.trim().orEmpty()
+    return when {
+        e is javax.net.ssl.SSLException ||
+            msg.contains("SSL", ignoreCase = true) ||
+            msg.contains("CertPath", ignoreCase = true) ->
+            "Secure connection failed. Check the server certificate or URL."
+        e is java.net.UnknownHostException ||
+            msg.contains("Unable to resolve host", ignoreCase = true) ->
+            "Server not found. Check the address and your network."
+        e is java.net.SocketTimeoutException ||
+            msg.contains("timeout", ignoreCase = true) ||
+            msg.contains("timed out", ignoreCase = true) ->
+            "Connection timed out. Try again or check the server."
+        msg.contains("Wrong username or password", ignoreCase = true) ||
+            msg.startsWith("40:") ||
+            msg.contains("status=failed", ignoreCase = true) ->
+            msg.take(160).ifBlank { "Unable to connect. Check the server address and credentials." }
+        msg.isNotEmpty() -> msg.take(160)
+        else -> "Unable to connect. Check the server address and credentials."
+    }
+}
+
 internal fun isPrivateServerHost(rawHost: String): Boolean {
     val host = rawHost.lowercase().removePrefix("[").removeSuffix("]")
     if (host == "localhost" || host.endsWith(".local")) return true

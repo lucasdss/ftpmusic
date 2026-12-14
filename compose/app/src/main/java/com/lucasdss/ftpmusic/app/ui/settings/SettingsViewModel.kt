@@ -7,6 +7,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
+import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CacheService
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
@@ -48,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -211,6 +213,27 @@ class SettingsViewModel @Inject constructor(
     private val partyHealthProbe: PartyHealthProbe,
     private val partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController,
 ) : ViewModel() {
+
+
+    private val _persistToast = MutableStateFlow<String?>(null)
+    val persistToast: StateFlow<String?> = _persistToast.asStateFlow()
+
+    fun clearPersistToast() {
+        _persistToast.value = null
+    }
+
+    /** Durable write; surfaces a toast and returns false on failure (fail-closed). */
+    private fun persist(key: String, value: String): Boolean {
+        if (storage.put(key, value)) return true
+        _persistToast.value = context.getString(R.string.settings_persist_failed)
+        return false
+    }
+
+    private fun persistAll(values: Map<String, String>): Boolean {
+        if (storage.putAll(values)) return true
+        _persistToast.value = context.getString(R.string.settings_persist_failed)
+        return false
+    }
 
     private val _state = MutableStateFlow(
         SettingsUiState(
@@ -390,17 +413,27 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setOfflineMode(enabled: Boolean) {
+        val ok = if (enabled) offlineModeManager.enable() else offlineModeManager.disable()
+        if (!ok) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(offlineMode = enabled)
-        if (enabled) offlineModeManager.enable() else offlineModeManager.disable()
     }
 
     fun setCellularMediaPolicy(policy: CellularMediaPolicy) {
-        networkPolicyHolder.setCellularMediaPolicy(policy)
+        if (!networkPolicyHolder.setCellularMediaPolicy(policy)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(cellularMediaPolicy = policy)
     }
 
     fun setLibrarySyncWifiOnly(enabled: Boolean) {
-        networkPolicyHolder.setLibrarySyncWifiOnly(enabled)
+        if (!networkPolicyHolder.setLibrarySyncWifiOnly(enabled)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(librarySyncWifiOnly = enabled)
     }
 
@@ -412,19 +445,19 @@ class SettingsViewModel @Inject constructor(
         com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState.isCellularHardLocal()
 
     fun setPreferItunesArt(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_PREFER_ITUNES_ART, enabled.toString())) return
         _state.value = _state.value.copy(preferItunesArt = enabled)
-        storage.put(SecureStorage.KEY_PREFER_ITUNES_ART, enabled.toString())
     }
 
     fun setSearchLyricsEnabled(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_SEARCH_LYRICS, enabled.toString())) return
         _state.value = _state.value.copy(searchLyricsEnabled = enabled)
-        storage.put(SecureStorage.KEY_SEARCH_LYRICS, enabled.toString())
         searchIndexRebuilder.scheduleRebuild(debounceMs = 500L)
     }
 
     fun setAutoDownloadPlaylists(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS, enabled.toString())) return
         _state.value = _state.value.copy(autoDownloadPlaylists = enabled)
-        storage.put(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS, enabled.toString())
     }
 
     fun setLastFmApiKey(key: String) {
@@ -433,7 +466,7 @@ class SettingsViewModel @Inject constructor(
             clearLastFmApiKey()
             return
         }
-        storage.put(SecureStorage.KEY_LASTFM_API_KEY, trimmed)
+        if (!persist(SecureStorage.KEY_LASTFM_API_KEY, trimmed)) return
         _state.value = _state.value.copy(lastFmApiKey = trimmed, lastFmKeySaved = true)
     }
 
@@ -448,47 +481,50 @@ class SettingsViewModel @Inject constructor(
 
     // v43: Home section visibility toggles — persist to SecureStorage, apply live.
     fun setShowPlaylistsOnHome(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_HOME_SHOW_PLAYLISTS, enabled.toString())) return
         _state.value = _state.value.copy(showPlaylistsOnHome = enabled)
-        storage.put(SecureStorage.KEY_HOME_SHOW_PLAYLISTS, enabled.toString())
     }
 
     fun setShowFavArtistsSection(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_HOME_SHOW_FAV_ARTISTS, enabled.toString())) return
         _state.value = _state.value.copy(showFavArtistsSection = enabled)
-        storage.put(SecureStorage.KEY_HOME_SHOW_FAV_ARTISTS, enabled.toString())
     }
 
     fun setShowFavAlbumsSection(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_HOME_SHOW_FAV_ALBUMS, enabled.toString())) return
         _state.value = _state.value.copy(showFavAlbumsSection = enabled)
-        storage.put(SecureStorage.KEY_HOME_SHOW_FAV_ALBUMS, enabled.toString())
     }
 
     fun setShowFavRadioSection(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_HOME_SHOW_FAV_RADIO, enabled.toString())) return
         _state.value = _state.value.copy(showFavRadioSection = enabled)
-        storage.put(SecureStorage.KEY_HOME_SHOW_FAV_RADIO, enabled.toString())
     }
 
     // v46: Playback notifications feature toggle. OFF keeps the FGS-satisfying
     // minimal notification (silent, no controls/art) — Android's foreground
     // service contract forbids a completely absent notification while playing.
     fun setAaConnectAlertEnabled(enabled: Boolean) {
+        if (!AutoConnectAlertNotifier.setAlertsEnabled(storage, enabled)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(aaConnectAlertEnabled = enabled)
-        AutoConnectAlertNotifier.setAlertsEnabled(storage, enabled)
     }
 
     fun setPlaybackNotificationsEnabled(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_PLAYBACK_NOTIFICATIONS, enabled.toString())) return
         _state.value = _state.value.copy(playbackNotificationsEnabled = enabled)
-        storage.put(SecureStorage.KEY_PLAYBACK_NOTIFICATIONS, enabled.toString())
     }
 
     // v49: Hide bottom-nav labels (icon-only). Live via activity-scoped SettingsVM.
     fun setHideNavLabels(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_NAV_HIDE_LABELS, enabled.toString())) return
         _state.value = _state.value.copy(hideNavLabels = enabled)
-        storage.put(SecureStorage.KEY_NAV_HIDE_LABELS, enabled.toString())
     }
 
     fun setPlayerHapticsEnabled(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED, enabled.toString())) return
         _state.value = _state.value.copy(playerHapticsEnabled = enabled)
-        storage.put(SecureStorage.KEY_PLAYER_HAPTICS_ENABLED, enabled.toString())
     }
 
     private fun loadTypographyPrefs(): TypographyPrefs = TypographyPrefs(
@@ -503,13 +539,18 @@ class SettingsViewModel @Inject constructor(
 
     private fun persistTypographyPrefs(prefs: TypographyPrefs) {
         val clamped = prefs.clamped()
-        storage.put(SecureStorage.KEY_TYPO_DENSITY, clamped.density.name)
-        storage.put(SecureStorage.KEY_TYPO_HEADING_SCALE, clamped.headingScale.toString())
-        storage.put(SecureStorage.KEY_TYPO_BODY_SCALE, clamped.bodyScale.toString())
-        storage.put(SecureStorage.KEY_TYPO_LABEL_SCALE, clamped.labelScale.toString())
-        storage.put(SecureStorage.KEY_TYPO_UI_FONT, clamped.uiFont.name)
-        storage.put(SecureStorage.KEY_TYPO_CAPTION_FONT, clamped.captionFont.name)
-        storage.put(SecureStorage.KEY_TYPO_WEIGHT_BIAS, clamped.weightBias.name)
+        val ok = persistAll(
+            mapOf(
+                SecureStorage.KEY_TYPO_DENSITY to clamped.density.name,
+                SecureStorage.KEY_TYPO_HEADING_SCALE to clamped.headingScale.toString(),
+                SecureStorage.KEY_TYPO_BODY_SCALE to clamped.bodyScale.toString(),
+                SecureStorage.KEY_TYPO_LABEL_SCALE to clamped.labelScale.toString(),
+                SecureStorage.KEY_TYPO_UI_FONT to clamped.uiFont.name,
+                SecureStorage.KEY_TYPO_CAPTION_FONT to clamped.captionFont.name,
+                SecureStorage.KEY_TYPO_WEIGHT_BIAS to clamped.weightBias.name,
+            ),
+        )
+        if (!ok) return
         _state.value = _state.value.copy(typographyPrefs = clamped)
     }
 
@@ -565,21 +606,21 @@ class SettingsViewModel @Inject constructor(
     )
 
     fun setShowListReactions(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_LIST_SHOW_REACTIONS, enabled.toString())
+        if (!persist(SecureStorage.KEY_LIST_SHOW_REACTIONS, enabled.toString())) return
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(showListReactions = enabled),
         )
     }
 
     fun setShowListDuration(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_LIST_SHOW_DURATION, enabled.toString())
+        if (!persist(SecureStorage.KEY_LIST_SHOW_DURATION, enabled.toString())) return
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(showListDuration = enabled),
         )
     }
 
     fun setShowAlbumTrackNumbers(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_LIST_SHOW_ALBUM_TRACK_NUMBERS, enabled.toString())
+        if (!persist(SecureStorage.KEY_LIST_SHOW_ALBUM_TRACK_NUMBERS, enabled.toString())) return
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(showAlbumTrackNumbers = enabled),
         )
@@ -587,14 +628,14 @@ class SettingsViewModel @Inject constructor(
 
     /** Legacy pref write; no longer drives leading chrome (ADR-0189). */
     fun setShowListSequence(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_LIST_SHOW_SEQUENCE, enabled.toString())
+        if (!persist(SecureStorage.KEY_LIST_SHOW_SEQUENCE, enabled.toString())) return
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(showListSequence = enabled),
         )
     }
 
     fun setAutoCenterNowPlaying(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_LIST_AUTO_CENTER_NOW_PLAYING, enabled.toString())
+        if (!persist(SecureStorage.KEY_LIST_AUTO_CENTER_NOW_PLAYING, enabled.toString())) return
         _state.value = _state.value.copy(
             listChromePrefs = _state.value.listChromePrefs.copy(autoCenterNowPlaying = enabled),
         )
@@ -612,28 +653,28 @@ class SettingsViewModel @Inject constructor(
     )
 
     fun setPlayerSeekStyle(style: PlayerSeekStyle) {
-        storage.put(SecureStorage.KEY_PLAYER_SEEK_STYLE, style.key)
+        if (!persist(SecureStorage.KEY_PLAYER_SEEK_STYLE, style.key)) return
         _state.value = _state.value.copy(
             playerChromePrefs = _state.value.playerChromePrefs.copy(seekStyle = style),
         )
     }
 
     fun setShowSleepTimer(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER, enabled.toString())
+        if (!persist(SecureStorage.KEY_PLAYER_SHOW_SLEEP_TIMER, enabled.toString())) return
         _state.value = _state.value.copy(
             playerChromePrefs = _state.value.playerChromePrefs.copy(showSleepTimer = enabled),
         )
     }
 
     fun setShowLyricsChip(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP, enabled.toString())
+        if (!persist(SecureStorage.KEY_PLAYER_SHOW_LYRICS_CHIP, enabled.toString())) return
         _state.value = _state.value.copy(
             playerChromePrefs = _state.value.playerChromePrefs.copy(showLyricsChip = enabled),
         )
     }
 
     fun setShowReactionsAndRating(enabled: Boolean) {
-        storage.put(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING, enabled.toString())
+        if (!persist(SecureStorage.KEY_PLAYER_SHOW_REACTIONS_RATING, enabled.toString())) return
         _state.value = _state.value.copy(
             playerChromePrefs = _state.value.playerChromePrefs.copy(showReactionsAndRating = enabled),
         )
@@ -645,12 +686,19 @@ class SettingsViewModel @Inject constructor(
             _state.value.homeRecentTtlMinutes,
             clamped,
         )
+        if (!persistAll(
+                mapOf(
+                    SecureStorage.KEY_SYNC_INTERVAL_HOURS to clamped.toString(),
+                    SecureStorage.KEY_HOME_RECENT_TTL_MINUTES to reclampedTtl.toString(),
+                ),
+            )
+        ) {
+            return
+        }
         _state.value = _state.value.copy(
             syncIntervalHours = clamped,
             homeRecentTtlMinutes = reclampedTtl,
         )
-        storage.put(SecureStorage.KEY_SYNC_INTERVAL_HOURS, clamped.toString())
-        storage.put(SecureStorage.KEY_HOME_RECENT_TTL_MINUTES, reclampedTtl.toString())
         // Reschedule WorkManager with new interval + sync Wi-Fi-only constraint.
         networkPolicyHolder.rescheduleMetadataSync()
     }
@@ -660,16 +708,34 @@ class SettingsViewModel @Inject constructor(
             minutes,
             _state.value.syncIntervalHours,
         )
+        if (!persist(SecureStorage.KEY_HOME_RECENT_TTL_MINUTES, clamped.toString())) return
         _state.value = _state.value.copy(homeRecentTtlMinutes = clamped)
-        storage.put(SecureStorage.KEY_HOME_RECENT_TTL_MINUTES, clamped.toString())
     }
 
     fun setCustomHeaders(headers: List<Pair<String, String>>) {
+        // Keep draft empty rows in UI; interceptor + storage get sanitized pairs only.
+        val encoded = com.lucasdss.ftpmusic.app.data.preferences.PreferenceBootstrap.encodeCustomHeaders(headers)
+        if (!persist(SecureStorage.KEY_CUSTOM_HEADERS, encoded)) return
         CustomHeadersInterceptor.updateHeaders(headers)
         _state.value = _state.value.copy(customHeaders = headers)
-        // Persist to SecureStorage
-        val encoded = headers.joinToString("||") { "${it.first}=${it.second}" }
-        storage.put(SecureStorage.KEY_CUSTOM_HEADERS, encoded)
+    }
+
+    /** Clear credentials + custom headers and end party (Disconnect). */
+    fun disconnectServer() {
+        serverConfigStore.set("", "", "")
+        CustomHeadersInterceptor.clearHeaders()
+        // Best-effort durable clear; credentials already wiped via ServerConfigStore.
+        persist(SecureStorage.KEY_CUSTOM_HEADERS, "")
+        _state.value = _state.value.copy(
+            serverUrl = "",
+            username = "",
+            password = "",
+            customHeaders = emptyList(),
+            testResult = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { partySessionController.endPartyForCredentialChange() }
+        }
     }
 
     fun refresh() {
@@ -716,17 +782,23 @@ class SettingsViewModel @Inject constructor(
      *  Range 500 MB – 10 GB. Applies immediately via the evictor. */
     fun setAudioCacheQuota(mb: Int) {
         val clamped = mb.coerceIn(500, 10_240)
+        if (!persist(
+                SecureStorage.KEY_AUDIO_CACHE_MAX_BYTES,
+                (clamped.toLong() * 1024 * 1024).toString(),
+            )
+        ) {
+            return
+        }
         _state.value = _state.value.copy(audioCacheQuotaMb = clamped)
-        storage.put(SecureStorage.KEY_AUDIO_CACHE_MAX_BYTES, (clamped.toLong() * 1024 * 1024).toString())
         // Notify evictor to re-read the limit and evict immediately if needed
         audioCacheEvictor.refresh()
     }
 
     fun setJournalCap(cap: Int) {
         val clamped = cap.coerceIn(10, 500)
+        if (!persist(SecureStorage.KEY_QUEUE_JOURNAL_CAP, clamped.toString())) return
         playbackManager.setJournalCap(clamped)
         _state.value = _state.value.copy(journalCap = clamped)
-        storage.put(SecureStorage.KEY_QUEUE_JOURNAL_CAP, clamped.toString())
     }
 
     fun refreshBtResumeState() {
@@ -780,7 +852,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setBtResumeEnabled(enabled: Boolean) {
-        com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setEnabled(storage, enabled)
+        if (!com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setEnabled(storage, enabled)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(btResumeEnabled = enabled)
         if (enabled) {
             // Enabling autoplay makes the one-shot tip unnecessary.
@@ -801,12 +876,18 @@ class SettingsViewModel @Inject constructor(
         com.lucasdss.ftpmusic.app.playback.BtAutoplayTip.pending
 
     fun setBtResumeMode(mode: com.lucasdss.ftpmusic.app.playback.BtResumeMode) {
-        com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setMode(storage, mode)
+        if (!com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setMode(storage, mode)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(btResumeMode = mode)
     }
 
     fun setBtIgnoreRemoteStop(enabled: Boolean) {
-        com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setIgnoreRemoteStop(storage, enabled)
+        if (!com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setIgnoreRemoteStop(storage, enabled)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(btIgnoreRemoteStop = enabled)
     }
 
@@ -815,56 +896,62 @@ class SettingsViewModel @Inject constructor(
             ?: return
         val next = _state.value.btSelectedMacs.toMutableSet()
         if (selected) next.add(normalized) else next.remove(normalized)
-        com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setAllowlist(storage, next)
+        if (!com.lucasdss.ftpmusic.app.playback.BtResumeStorage.setAllowlist(storage, next)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(btSelectedMacs = next)
     }
 
     fun setContinuousPlayEnabled(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED, enabled.toString())) return
         playbackManager.setContinuousPlayEnabled(enabled)
         _state.value = _state.value.copy(continuousPlayEnabled = enabled)
-        storage.put(SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED, enabled.toString())
     }
 
     /** Skip the song that is playing when it is disliked. Default on. */
     fun setDislikeSkipCurrent(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_DISLIKE_SKIP_CURRENT, enabled.toString())) return
         _state.value = _state.value.copy(dislikeSkipCurrent = enabled)
-        storage.put(SecureStorage.KEY_DISLIKE_SKIP_CURRENT, enabled.toString())
     }
 
     /** User-selected overwrite behavior when starting a context with a non-empty priority queue. */
     fun setOverwriteBehavior(behavior: com.lucasdss.ftpmusic.app.playback.OverwriteBehavior) {
+        if (!persist(SecureStorage.KEY_QUEUE_OVERWRITE_BEHAVIOR, behavior.key)) return
         _state.value = _state.value.copy(overwriteBehavior = behavior)
-        storage.put(SecureStorage.KEY_QUEUE_OVERWRITE_BEHAVIOR, behavior.key)
     }
 
     /** ADR-0135: where Add to Queue inserts (Play Next unaffected). */
     fun setAddToQueuePlacement(placement: com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement) {
+        if (!persist(SecureStorage.KEY_ADD_TO_QUEUE_PLACEMENT, placement.key)) return
         _state.value = _state.value.copy(addToQueuePlacement = placement)
-        storage.put(SecureStorage.KEY_ADD_TO_QUEUE_PLACEMENT, placement.key)
     }
 
     /** ADR-0145: Artist Play All queue order. */
     fun setArtistPlayOrder(order: com.lucasdss.ftpmusic.app.playback.ArtistPlayOrder) {
+        if (!persist(SecureStorage.KEY_ARTIST_PLAY_ORDER, order.key)) return
         _state.value = _state.value.copy(artistPlayOrder = order)
-        storage.put(SecureStorage.KEY_ARTIST_PLAY_ORDER, order.key)
     }
 
     /** ADR-0152: album track order applies on the next album open (no live jump). */
     fun setAlbumTrackSort(sort: com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort) {
+        if (!persist(SecureStorage.KEY_ALBUM_TRACK_SORT, sort.key)) return
         _state.value = _state.value.copy(albumTrackSort = sort)
-        storage.put(SecureStorage.KEY_ALBUM_TRACK_SORT, sort.key)
     }
 
     fun setCoverArtQuota(mb: Int) {
+        if (!persist(SecureStorage.KEY_COVER_ART_QUOTA_MB, mb.toString())) return
         coverArtFallback.maxCacheBytes = mb.toLong() * 1024 * 1024
         _state.value = _state.value.copy(coverArtQuotaMb = mb)
         coverArtFallback.evictIfNeeded()
-        storage.put(SecureStorage.KEY_COVER_ART_QUOTA_MB, mb.toString())
     }
 
     fun setCoverStylePack(packId: String) {
         if (packId.isBlank()) return
-        coverStylePackPreference.set(packId)
+        if (!coverStylePackPreference.set(packId)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
         _state.value = _state.value.copy(coverStylePackId = coverStylePackPreference.current())
     }
 
@@ -951,12 +1038,18 @@ class SettingsViewModel @Inject constructor(
                 return@launch
             }
             try {
-                // Probe with a throwaway client — never mutates the active config.
-                serverProbe.ping(input.url, input.username, input.password)
+                // Probe with throwaway client + current custom headers (draft or stored).
+                serverProbe.ping(
+                    input.url,
+                    input.username,
+                    input.password,
+                    _state.value.customHeaders,
+                )
                 _state.value = _state.value.copy(testResult = "✓ Connection successful", isTesting = false)
             } catch (e: Exception) {
+                val detail = com.lucasdss.ftpmusic.app.ui.server.mapConnectException(e).take(80)
                 _state.value = _state.value.copy(
-                    testResult = "✗ ${e.message?.take(80) ?: "Connection failed"}",
+                    testResult = "✗ $detail",
                     isTesting = false,
                 )
             }

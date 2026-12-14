@@ -85,7 +85,13 @@ export default function App() {
   }
 
   async function onSignOut() {
-    await signOut()
+    setBusy(true)
+    const got = await signOut()
+    setBusy(false)
+    if (!got.ok) {
+      setStatus(got.message)
+      return
+    }
     onEnded()
     setStatus('')
   }

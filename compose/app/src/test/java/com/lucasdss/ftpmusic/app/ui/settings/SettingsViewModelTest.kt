@@ -63,6 +63,8 @@ class SettingsViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        every { storage.put(any(), any()) } returns true
+        every { storage.putAll(any()) } returns true
         every { coverArtFallback.maxCacheBytes } returns 300L * 1024 * 1024
         every { context.getSharedPreferences("ftpmusic_sync", any()) } returns prefs
         every { prefs.edit() } returns prefsEditor
@@ -86,6 +88,11 @@ class SettingsViewModelTest {
             kotlinx.coroutines.flow.MutableStateFlow(CellularMediaPolicy.AUTO_CACHE)
         every { networkPolicyHolder.librarySyncWifiOnly } returns kotlinx.coroutines.flow.MutableStateFlow(false)
         every { networkPolicyHolder.shouldWarnManualResyncOnCellular() } returns false
+        // Relaxed MockK defaults Boolean methods to false — fail-closed Settings needs true.
+        every { networkPolicyHolder.setCellularMediaPolicy(any()) } returns true
+        every { networkPolicyHolder.setLibrarySyncWifiOnly(any()) } returns true
+        every { offlineModeManager.enable() } returns true
+        every { offlineModeManager.disable() } returns true
         viewModel =
             createViewModel()
     }
@@ -213,6 +220,20 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `setShowPlaylistsOnHome fails closed when put returns false`() {
+        every { storage.put(SecureStorage.KEY_HOME_SHOW_PLAYLISTS, any()) } returns false
+        every { context.getString(any()) } returns "Could not save setting securely. Try again."
+
+        viewModel.setShowPlaylistsOnHome(false)
+
+        assertTrue(viewModel.state.value.showPlaylistsOnHome)
+        assertEquals(
+            "Could not save setting securely. Try again.",
+            viewModel.persistToast.value,
+        )
+    }
+
+    @Test
     fun `setShowFavArtistsSection persists to storage`() {
         viewModel.setShowFavArtistsSection(false)
         assertFalse(viewModel.state.value.showFavArtistsSection)
@@ -315,7 +336,14 @@ class SettingsViewModelTest {
 
         assertEquals(1, viewModel.state.value.syncIntervalHours)
         assertEquals(60, viewModel.state.value.homeRecentTtlMinutes)
-        verify { storage.put(SecureStorage.KEY_HOME_RECENT_TTL_MINUTES, "60") }
+        verify {
+            storage.putAll(
+                match {
+                    it[SecureStorage.KEY_SYNC_INTERVAL_HOURS] == "1" &&
+                        it[SecureStorage.KEY_HOME_RECENT_TTL_MINUTES] == "60"
+                },
+            )
+        }
     }
 
     @Test
@@ -772,14 +800,18 @@ class SettingsViewModelTest {
             com.lucasdss.ftpmusic.app.ui.UiDensityPreset.Tiny,
             viewModel.state.value.typographyPrefs.density,
         )
-        verify { storage.put(SecureStorage.KEY_TYPO_DENSITY, "Tiny") }
+        verify {
+            storage.putAll(match { it[SecureStorage.KEY_TYPO_DENSITY] == "Tiny" })
+        }
     }
 
     @Test
     fun `setHeadingScale persists clamped value`() {
         viewModel.setHeadingScale(1.27f)
         assertEquals(1.25f, viewModel.state.value.typographyPrefs.headingScale, 0.001f)
-        verify { storage.put(SecureStorage.KEY_TYPO_HEADING_SCALE, "1.25") }
+        verify {
+            storage.putAll(match { it[SecureStorage.KEY_TYPO_HEADING_SCALE] == "1.25" })
+        }
     }
 
     @Test
@@ -794,8 +826,12 @@ class SettingsViewModelTest {
             com.lucasdss.ftpmusic.app.ui.PrimaryWeightBias.Bold,
             viewModel.state.value.typographyPrefs.weightBias,
         )
-        verify { storage.put(SecureStorage.KEY_TYPO_UI_FONT, "System") }
-        verify { storage.put(SecureStorage.KEY_TYPO_WEIGHT_BIAS, "Bold") }
+        verify {
+            storage.putAll(match { it[SecureStorage.KEY_TYPO_UI_FONT] == "System" })
+        }
+        verify {
+            storage.putAll(match { it[SecureStorage.KEY_TYPO_WEIGHT_BIAS] == "Bold" })
+        }
     }
 
     @Test
@@ -806,9 +842,15 @@ class SettingsViewModelTest {
         viewModel.resetTypographyPrefs()
         val prefs = viewModel.state.value.typographyPrefs
         assertEquals(com.lucasdss.ftpmusic.app.ui.TypographyPrefs.DEFAULT, prefs)
-        verify { storage.put(SecureStorage.KEY_TYPO_DENSITY, "Medium") }
-        verify { storage.put(SecureStorage.KEY_TYPO_HEADING_SCALE, "1.0") }
-        verify { storage.put(SecureStorage.KEY_TYPO_UI_FONT, "Outfit") }
+        verify {
+            storage.putAll(
+                match {
+                    it[SecureStorage.KEY_TYPO_DENSITY] == "Medium" &&
+                        it[SecureStorage.KEY_TYPO_HEADING_SCALE] == "1.0" &&
+                        it[SecureStorage.KEY_TYPO_UI_FONT] == "Outfit"
+                },
+            )
+        }
     }
 
     @Test
@@ -955,7 +997,10 @@ class SettingsViewModelTest {
     fun `setCustomHeaders encodes and updates interceptor`() {
         viewModel.setCustomHeaders(listOf("X-A" to "1", "X-B" to "2"))
         assertEquals(listOf("X-A" to "1", "X-B" to "2"), viewModel.state.value.customHeaders)
-        verify { storage.put(SecureStorage.KEY_CUSTOM_HEADERS, "X-A=1||X-B=2") }
+        val expected = com.lucasdss.ftpmusic.app.data.preferences.PreferenceBootstrap.encodeCustomHeaders(
+            listOf("X-A" to "1", "X-B" to "2"),
+        )
+        verify { storage.put(SecureStorage.KEY_CUSTOM_HEADERS, expected) }
         assertEquals(
             listOf("X-A" to "1", "X-B" to "2"),
             com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor.headers,
@@ -963,10 +1008,27 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `disconnectServer clears credentials and headers`() {
+        viewModel.setCustomHeaders(listOf("X-A" to "1"))
+        viewModel.setServerUrl("https://music.example.com")
+        viewModel.setUsername("user")
+        viewModel.setPassword("pass")
+        viewModel.disconnectServer()
+        assertEquals("", viewModel.state.value.serverUrl)
+        assertEquals("", viewModel.state.value.username)
+        assertEquals("", viewModel.state.value.password)
+        assertTrue(viewModel.state.value.customHeaders.isEmpty())
+        verify { storage.put(SecureStorage.KEY_CUSTOM_HEADERS, "") }
+        assertTrue(com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor.headers.isEmpty())
+    }
+
+    @Test
     fun `setSyncIntervalHours clamps and persists`() {
         viewModel.setSyncIntervalHours(48)
         assertEquals(24, viewModel.state.value.syncIntervalHours)
-        verify { storage.put(SecureStorage.KEY_SYNC_INTERVAL_HOURS, "24") }
+        verify {
+            storage.putAll(match { it[SecureStorage.KEY_SYNC_INTERVAL_HOURS] == "24" })
+        }
     }
 
     @Test

@@ -135,11 +135,20 @@ export async function unshareFile(
   }
 }
 
-export async function signOut(fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function signOut(fetchImpl: typeof fetch = fetch): Promise<Result<true>> {
   try {
-    await fetchImpl('/rest/ext/library/sessions', { method: 'DELETE', credentials: 'same-origin' })
+    const res = await fetchImpl('/rest/ext/library/sessions', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    })
+    if (res.status === 204 || res.status === 401) {
+      // 401: cookie already gone; treat as signed out.
+      return { ok: true, value: true }
+    }
+    const text = await res.text()
+    return { ok: false, message: mapLibraryMessage(res.status, parseError(text)), status: res.status }
   } catch {
-    /* ignore */
+    return { ok: false, message: copy.signOutFailed, status: 0 }
   }
 }
 

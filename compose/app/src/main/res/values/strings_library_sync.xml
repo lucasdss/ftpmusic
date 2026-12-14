@@ -5,4 +5,48 @@
     <string name="library_sync_notif_title">Syncing library</string>
     <string name="library_sync_notif_body">Updating albums, tracks, and playlists…</string>
     <string name="library_sync_notif_phase">Syncing: %1$s</string>
+
+    <!-- First-login Home banner -->
+    <string name="sync_banner_running_title">Fetching your library…</string>
+    <string name="sync_banner_running_body">Catalog metadata is downloading in the background</string>
+    <string name="sync_banner_running_progress">Albums %1$d of %2$d</string>
+    <string name="sync_banner_running_albums">%1$d albums so far</string>
+    <string name="sync_banner_running_tracks">%1$d tracks so far</string>
+    <string name="sync_banner_done_title">Library ready</string>
+    <string name="sync_banner_done_body">%1$d albums · %2$d tracks</string>
+    <string name="sync_banner_error_title">Sync failed</string>
+    <string name="sync_banner_error_body">Tap Retry — your server settings are still saved</string>
+    <string name="sync_banner_retry">Retry</string>
+    <string name="sync_banner_start">Start sync</string>
+    <string name="sync_banner_check_wifi">Try again</string>
+    <string name="sync_banner_open_settings">Settings</string>
+    <string name="sync_banner_paused_wifi_title">Wi‑Fi required</string>
+    <string name="sync_banner_paused_wifi_body">Cellular local-only is on. Connect to Wi‑Fi or change Downloads settings to sync metadata.</string>
+    <string name="sync_banner_paused_cellular_title">Waiting to sync</string>
+    <string name="sync_banner_paused_cellular_body">First library sync needs a short metadata download. Start when ready, or open Settings.</string>
+    <string name="sync_banner_skeleton_title">Your library is on its way…</string>
+    <string name="sync_banner_cellular_dialog_title">Use mobile data?</string>
+    <string name="sync_banner_cellular_dialog_body">First library sync downloads catalog metadata only (not audio files) over your mobile network. Continue?</string>
+    <string name="sync_banner_cellular_dialog_confirm">Sync anyway</string>
+    <string name="sync_banner_cellular_dialog_cancel">Cancel</string>
+
+    <!-- First-login notification -->
+    <string name="sync_banner_notif_channel">Library first sync</string>
+    <string name="sync_banner_notif_channel_desc">Progress for the first library sync after you connect</string>
+    <string name="sync_banner_notif_title">Syncing your library</string>
+    <string name="sync_banner_notif_working">Fetching catalog metadata…</string>
+    <string name="sync_banner_notif_progress">%1$d of %2$d albums</string>
+    <string name="sync_banner_notif_albums">%1$d albums so far</string>
+    <string name="sync_banner_notif_tracks">%1$d tracks so far</string>
+    <string name="sync_banner_notif_complete_title">Library ready</string>
+    <string name="sync_banner_notif_complete_text">%1$d albums · %2$d tracks</string>
+    <string name="sync_banner_notif_error_title">Library sync failed</string>
+    <string name="sync_banner_notif_error_text">Open the app and tap Retry — settings are saved</string>
+
+    <!-- Settings resync SyncingScreen -->
+    <string name="sync_screen_title">Syncing your library…</string>
+    <string name="sync_screen_subtitle">Metadata only — audio stays on your server until you play or download</string>
+    <string name="sync_screen_failed_title">Sync failed</string>
+    <string name="sync_screen_failed_body">Check your connection, then tap Retry. Your server settings stay saved.</string>
+    <string name="sync_screen_retry">Retry</string>
 </resources>

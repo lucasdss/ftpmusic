@@ -4,6 +4,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_search_hint">Search settings</string>
     <string name="settings_search_empty">No settings match</string>
+    <string name="settings_persist_failed">Could not save setting securely. Try again.</string>
 
     <!-- Groups -->
     <string name="settings_group_account">Account &amp; server</string>
@@ -266,6 +267,41 @@
     <!-- Advanced page -->
     <string name="settings_advanced_headers">Custom HTTP headers</string>
     <string name="settings_advanced_headers_sub">Sent with every Subsonic request</string>
+    <string name="settings_header_key">Key</string>
+    <string name="settings_header_value">Value</string>
+    <string name="settings_header_add">+ Add header</string>
+    <string name="settings_header_remove">Remove header at position %1$d</string>
+    <string name="settings_header_invalid">Header name must be a valid HTTP token; values cannot contain line breaks.</string>
+
+    <!-- Connect / server login -->
+    <string name="connect_screen_title">Connect to your music server</string>
+    <string name="connect_field_url_label">Server URL</string>
+    <string name="connect_field_url_placeholder">https://music.example.com</string>
+    <string name="connect_field_username_label">Username</string>
+    <string name="connect_field_password_label">Password</string>
+    <string name="connect_button_idle">Connect</string>
+    <string name="connect_button_connecting">Connecting…</string>
+    <string name="connect_button_idle_cd">Connect to server</string>
+    <string name="connect_button_connecting_cd">Connecting, please wait</string>
+    <string name="connect_advanced_toggle">Advanced</string>
+    <string name="connect_advanced_badge">%1$d active</string>
+    <string name="connect_advanced_show">Show advanced options</string>
+    <string name="connect_advanced_hide">Hide advanced options</string>
+    <string name="connect_warn_cleartext">HTTP sends credentials unencrypted. Use only on a trusted private network.</string>
+    <string name="connect_warn_loopback">This looks like a device-local address. Enter your server\'s real URL.</string>
+    <string name="connect_password_show">Show password</string>
+    <string name="connect_password_hide">Hide password</string>
+
+    <string name="settings_server_connection_label">Server connection</string>
+    <string name="settings_server_test_label">Test connection</string>
+    <string name="settings_server_save_label">Save</string>
+    <string name="settings_server_advanced_label">Advanced</string>
+    <string name="settings_server_advanced_title">Custom headers</string>
+    <string name="settings_server_advanced_none">None active</string>
+    <string name="settings_server_advanced_n">%1$d headers sent with every request</string>
+    <string name="settings_server_disconnect">Disconnect</string>
+    <string name="settings_server_disconnect_title">Disconnect from server?</string>
+    <string name="settings_server_disconnect_message">Clears saved credentials and custom headers on this device. You will need to connect again.</string>
 
     <!-- Appearance page: album track order (ADR-0152) -->
     <string name="settings_album_track_order_title">Album track order</string>

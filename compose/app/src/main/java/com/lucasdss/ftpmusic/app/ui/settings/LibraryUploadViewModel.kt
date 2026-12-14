@@ -84,11 +84,11 @@ class LibraryUploadViewModel(
                     _state.update { st ->
                         val hasPending = sessions.any { row -> row.status == "pending" }
                         val expired = st.pendingExpiresAtMillis != 0L && now >= st.pendingExpiresAtMillis
+                        // Successful list is source of truth: keep the code only while a
+                        // pending row still exists (revoked/redeemed/empty clears it).
                         val pendingCode = when {
-                            hasPending -> st.pendingCode
-                            expired -> null
-                            st.pendingCode != null && sessions.isNotEmpty() && !hasPending -> null
-                            else -> st.pendingCode
+                            hasPending && !expired -> st.pendingCode
+                            else -> null
                         }
                         st.copy(
                             signedIn = true,

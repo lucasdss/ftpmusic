@@ -100,17 +100,16 @@ import kotlinx.coroutines.withContext
  * Extracted for testability — unit tests verify each decision branch.
  *
  * Returning users with a cached library always go Home; incomplete drain heals
- * in the background via [MetadataSyncWorker.start] / SyncHealthGuard. Only an
- * empty catalog uses the blocking SyncingScreen (true first login).
+ * in the background via [MetadataSyncWorker.start] / SyncHealthGuard. An empty
+ * catalog also goes Home — first-login sync runs ambiently (Home banner).
  */
 object SplashRouter {
     fun resolveRoute(
         hasCredentials: Boolean,
-        albumCount: Int,
+        @Suppress("UNUSED_PARAMETER") albumCount: Int = 0,
         @Suppress("UNUSED_PARAMETER") drainIncomplete: Boolean = false,
     ): String = when {
         !hasCredentials -> "connect"
-        albumCount == 0 -> syncingRoute("home")
         else -> "home"
     }
 }
@@ -214,6 +213,14 @@ fun FtpmusicNavHost() {
     val partyHistoryLoading by partyHostViewModel.historyLoading.collectAsStateWithLifecycle()
     val partyHistoryError by partyHostViewModel.historyError.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
+    val persistToast by settingsViewModel.persistToast.collectAsStateWithLifecycle()
+    val settingsToastContext = LocalContext.current
+    LaunchedEffect(persistToast) {
+        persistToast?.let {
+            android.widget.Toast.makeText(settingsToastContext, it, android.widget.Toast.LENGTH_SHORT).show()
+            settingsViewModel.clearPersistToast()
+        }
+    }
     val hideNavLabels = settingsState.hideNavLabels
     // P1: strip the 200 ms position tick out of the metadata state so a tick
     // never recomposes this whole scope (every screen, bottom nav, player).
@@ -665,32 +672,8 @@ fun FtpmusicNavHost() {
                                         "t=${System.currentTimeMillis()}",
                                 )
                             }
-                            val metadataDao = dagger.hilt.android.EntryPointAccessors.fromApplication(
-                                context.applicationContext,
-                                MetadataEntryPoint::class.java,
-                            ).cachedMetadataDao()
-                            val albumCount = withContext(Dispatchers.IO) { metadataDao.albumCount() }
-                            val drainIncomplete = withContext(Dispatchers.IO) {
-                                val prefs = context.applicationContext.getSharedPreferences(
-                                    com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker.PREFS_NAME,
-                                    android.content.Context.MODE_PRIVATE,
-                                )
-                                com.lucasdss.ftpmusic.app.data.db.LibraryDrainState.isDrainIncomplete(
-                                    prefs.getLong(
-                                        com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker.PREF_LAST_DRAIN_COMPLETE_MS,
-                                        0L,
-                                    ),
-                                    prefs.getString(
-                                        com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker.PREF_LAST_SYNC_OUTCOME,
-                                        "",
-                                    ),
-                                )
-                            }
-                            val targetRoute = SplashRouter.resolveRoute(
-                                hasCredentials,
-                                albumCount,
-                                drainIncomplete = drainIncomplete,
-                            )
+                            // Home-first: album/drain no longer route splash; Home owns empty FULL.
+                            val targetRoute = SplashRouter.resolveRoute(hasCredentials)
                             nav.navigate(targetRoute) { popUpTo("splash") { inclusive = true } }
                         }
                         Box(
@@ -709,10 +692,9 @@ fun FtpmusicNavHost() {
                         }
                     }
                     composable("connect") {
-                        val connectVm: com.lucasdss.ftpmusic.app.ui.library.LibraryViewModel = hiltViewModel()
                         ServerConnectScreen(onConnected = {
-                            // First login — show sync progress then navigate home
-                            navController.navigate(syncingRoute("home")) {
+                            // Home-first: sync runs ambiently on Home (banner + notification).
+                            navController.navigate("home") {
                                 popUpTo("connect") { inclusive = true }
                             }
                         })
@@ -943,6 +925,17 @@ fun FtpmusicNavHost() {
                     ) {
                         com.lucasdss.ftpmusic.app.ui.settings.ServerSettingsScreen(
                             onBack = { navController.popBackStack() },
+                            onOpenCustomHeaders = {
+                                navController.navigate(
+                                    "${com.lucasdss.ftpmusic.app.ui.settings.SettingsRoutes.ADVANCED}" +
+                                        "?anchor=${com.lucasdss.ftpmusic.app.ui.settings.SettingsAnchors.CUSTOM_HEADERS}",
+                                )
+                            },
+                            onDisconnected = {
+                                navController.navigate("connect") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            },
                         )
                     }
                     composable(

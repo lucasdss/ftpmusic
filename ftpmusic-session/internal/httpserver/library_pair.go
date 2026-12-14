@@ -91,8 +91,14 @@ func (s *Server) handleLibraryRedeemSession(w http.ResponseWriter, r *http.Reque
 	}
 	token, err := s.svc.Store.RedeemLibrarySession(r.Context(), req.Code, r.UserAgent(), s.libraryIdle(), s.libraryMax())
 	if err != nil {
-		s.svc.Store.FailLibraryCode(r.Context(), req.Code)
-		s.libraryFail(w, r, http.StatusUnauthorized, "unauthorized", kv.ErrLibraryCode)
+		// Only burn on code-level failures. Transient store errors must not
+		// consume the five-hit budget for a still-valid pending code.
+		if errors.Is(err, kv.ErrLibraryCode) {
+			s.svc.Store.FailLibraryCode(r.Context(), req.Code)
+			s.libraryFail(w, r, http.StatusUnauthorized, "unauthorized", kv.ErrLibraryCode)
+			return
+		}
+		s.libraryFail(w, r, http.StatusInternalServerError, "internal", err)
 		return
 	}
 	s.setLibraryCookie(w, r, token)
@@ -264,6 +270,10 @@ func allowLibraryRedeem(ip string) bool {
 		redeemWin = now
 		redeemN = map[string]int{}
 	}
+	// Cap map growth if a client still spoofs many identities within a window.
+	if _, ok := redeemN[ip]; !ok && len(redeemN) >= 10_000 {
+		return false
+	}
 	if redeemN[ip] >= 10 {
 		return false
 	}
@@ -271,10 +281,18 @@ func allowLibraryRedeem(ip string) bool {
 	return true
 }
 
+// clientIP prefers the rightmost X-Forwarded-For hop (appended by the edge
+// proxy). Leftmost is client-controlled when the proxy appends rather than
+// replaces, which would bypass the redeem rate limit.
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
+		for i := len(parts) - 1; i >= 0; i-- {
+			ip := strings.TrimSpace(parts[i])
+			if ip != "" {
+				return ip
+			}
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -270,8 +270,10 @@ func TestLibraryPairInvalidJSON(t *testing.T) {
 
 func TestClientIPForwardedFor(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	// Spoofed leftmost + proxy-appended rightmost: rate limit must key on the
+	// rightmost hop Traefik (or similar) appended.
 	req.Header.Set("X-Forwarded-For", " 1.2.3.4, 5.6.7.8")
-	if got := clientIP(req); got != "1.2.3.4" {
+	if got := clientIP(req); got != "5.6.7.8" {
 		t.Fatalf("got %q", got)
 	}
 }

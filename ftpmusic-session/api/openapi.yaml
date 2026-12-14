@@ -92,6 +92,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateSessionResponse"
+        "409":
+          description: Host already at PARTY_SESSION_LIMIT live parties
 
   /rest/ext/party/sessions/{id}/join:
     post:

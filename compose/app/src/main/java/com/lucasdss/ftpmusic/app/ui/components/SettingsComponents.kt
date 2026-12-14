@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.Button
@@ -30,8 +31,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.ui.Background
 import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
@@ -62,6 +66,7 @@ import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.StatusOk
 import com.lucasdss.ftpmusic.app.ui.StatusWarn
 import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.cornerS
 import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.settings.UpdateCheckUi
 import com.lucasdss.ftpmusic.app.ui.spacingL
@@ -387,6 +392,93 @@ fun SettingsPageScaffold(title: String, onBack: () -> Unit, content: @Composable
                 .padding(bottom = 20.dp + miniBottomPad),
             content = content,
         )
+    }
+}
+
+/**
+ * Shared custom HTTP header editor for Advanced Settings and Connect Advanced.
+ * Empty draft rows are allowed in [headers] for in-progress editing; callers
+ * decide when to persist sanitized pairs.
+ */
+@Composable
+fun CustomHeadersSection(
+    headers: List<Pair<String, String>>,
+    onHeadersChanged: (List<Pair<String, String>>) -> Unit,
+    maxHeaders: Int = CustomHeadersInterceptor.MAX_HEADERS,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.padding(16.dp)) {
+        Text(
+            stringResource(R.string.settings_advanced_headers_sub),
+            color = Muted,
+            fontSize = textLabelM(),
+        )
+        Spacer(Modifier.height(8.dp))
+        headers.forEachIndexed { index, (key, value) ->
+            val keyInvalid = key.isNotBlank() && !CustomHeadersInterceptor.isSafeHeaderName(key)
+            val valueInvalid = value.isNotBlank() && !CustomHeadersInterceptor.isSafeHeaderValue(value)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { newKey ->
+                        val updated = headers.toMutableList()
+                        updated[index] = newKey to value
+                        onHeadersChanged(updated)
+                    },
+                    modifier = Modifier.weight(1f).testTag("custom_header_key_$index"),
+                    singleLine = true,
+                    isError = keyInvalid,
+                    placeholder = { Text(stringResource(R.string.settings_header_key), fontSize = textLabelM()) },
+                    colors = settingsTextFieldColors(),
+                    shape = RoundedCornerShape(cornerS()),
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { newValue ->
+                        val updated = headers.toMutableList()
+                        updated[index] = key to newValue
+                        onHeadersChanged(updated)
+                    },
+                    modifier = Modifier.weight(1f).testTag("custom_header_value_$index"),
+                    singleLine = true,
+                    isError = valueInvalid,
+                    placeholder = { Text(stringResource(R.string.settings_header_value), fontSize = textLabelM()) },
+                    colors = settingsTextFieldColors(),
+                    shape = RoundedCornerShape(cornerS()),
+                )
+                IconButton(
+                    onClick = {
+                        onHeadersChanged(headers.toMutableList().also { it.removeAt(index) })
+                    },
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.settings_header_remove, index + 1),
+                        tint = Muted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (keyInvalid || valueInvalid) {
+                Text(
+                    stringResource(R.string.settings_header_invalid),
+                    color = DestructiveRed,
+                    fontSize = textLabelS(),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (index < headers.size - 1) Spacer(Modifier.height(8.dp))
+        }
+        if (headers.size < maxHeaders) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = { onHeadersChanged(headers + ("" to "")) },
+                modifier = Modifier.testTag("custom_header_add"),
+            ) {
+                Text(stringResource(R.string.settings_header_add), color = BrandTeal)
+            }
+        }
     }
 }
 

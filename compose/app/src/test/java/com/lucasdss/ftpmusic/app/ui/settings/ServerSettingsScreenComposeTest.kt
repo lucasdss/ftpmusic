@@ -40,8 +40,19 @@ class ServerSettingsScreenComposeTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(
-            "HTTP exposes credentials in transit. Use only with a trusted private-network server.",
+            "HTTP sends credentials unencrypted. Use only on a trusted private network.",
         ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `custom headers nav row and disconnect are visible`() {
+        val vm = mockViewModel(SettingsUiState(serverUrl = "https://music.example.com"))
+        composeRule.setContent { ServerSettingsScreen(viewModel = vm) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_server_advanced_headers").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_server_disconnect").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_server_test").performScrollTo().assertIsDisplayed()
     }
 
     @Test

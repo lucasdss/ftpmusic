@@ -54,9 +54,8 @@ object AutoConnectAlertNotifier {
     fun alertsEnabled(storage: SecureStorage): Boolean =
         storage.get(SecureStorage.KEY_AA_CONNECT_ALERT_ENABLED)?.toBooleanStrictOrNull() ?: true
 
-    fun setAlertsEnabled(storage: SecureStorage, enabled: Boolean) {
+    fun setAlertsEnabled(storage: SecureStorage, enabled: Boolean): Boolean =
         storage.put(SecureStorage.KEY_AA_CONNECT_ALERT_ENABLED, enabled.toString())
-    }
 
     fun controllerFingerprint(controller: MediaSession.ControllerInfo): String {
         val pkg = controller.packageName?.trim().orEmpty()

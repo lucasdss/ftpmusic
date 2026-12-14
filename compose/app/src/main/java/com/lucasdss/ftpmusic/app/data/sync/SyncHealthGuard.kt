@@ -87,6 +87,12 @@ class SyncHealthGuard @Inject constructor(
                 (prefs.getString(MetadataSyncWorker.PREF_LAST_WM_SKIP_REASON, "") ?: "-").ifEmpty { "-" },
         )
         if (verdict is SyncHealthPolicy.Verdict.Trigger) {
+            // Never steal first-login ownership: Home kicks FULL when albumCount==0.
+            // Policy may still Trigger when WM attempted but no sync ever succeeded.
+            if (lastSuccess <= 0L) {
+                DiagnosticLog.d(TAG, "skip fallback — never completed a sync (Home owns first FULL)")
+                return verdict
+            }
             // Stamp first: a process kill between here and the sync completing
             // must not allow the same failure epoch to retry immediately.
             prefs.edit()

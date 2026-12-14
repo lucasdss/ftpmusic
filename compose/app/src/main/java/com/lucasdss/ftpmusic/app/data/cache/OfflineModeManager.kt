@@ -43,19 +43,23 @@ class OfflineModeManager @Inject constructor(private val storage: SecureStorage)
      *  otherwise the user believes they are offline while the app streams. */
     fun initialize() {
         val persisted = storage.get(SecureStorage.KEY_OFFLINE_MODE)?.toBooleanStrictOrNull() ?: false
-        if (persisted) enable()
+        // Restore in-memory only — value is already durable; do not re-put.
+        _isOffline.value = persisted
         android.util.Log.i("ftpmusic-offline", "Offline mode restored: $persisted")
     }
 
-    fun enable() {
+    /** @return false when durable write failed (in-memory state unchanged). */
+    fun enable(): Boolean {
+        if (!storage.put(SecureStorage.KEY_OFFLINE_MODE, "true")) return false
         _isOffline.value = true
-        storage.put(SecureStorage.KEY_OFFLINE_MODE, "true")
         android.util.Log.i("ftpmusic-offline", "Offline mode ENABLED — network blocked")
+        return true
     }
 
-    fun disable() {
+    /** @return false when durable write failed (in-memory state unchanged). */
+    fun disable(): Boolean {
+        if (!storage.put(SecureStorage.KEY_OFFLINE_MODE, "false")) return false
         _isOffline.value = false
-        storage.put(SecureStorage.KEY_OFFLINE_MODE, "false")
         android.util.Log.i("ftpmusic-offline", "Offline mode DISABLED — network available")
         onOnlineListeners.forEach { listener ->
             try {
@@ -64,6 +68,7 @@ class OfflineModeManager @Inject constructor(private val storage: SecureStorage)
                 android.util.Log.w("ftpmusic-offline", "onOnline listener failed: ${e.message}")
             }
         }
+        return true
     }
 
     fun toggle() {

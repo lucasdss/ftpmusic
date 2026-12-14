@@ -40,7 +40,7 @@ class ServerConnectScreenComposeTest {
         )
 
         composeRule.onNodeWithText(
-            "HTTP sends your music-server credentials without transport encryption. Use only on a trusted private network.",
+            "HTTP sends credentials unencrypted. Use only on a trusted private network.",
         ).assertIsDisplayed()
     }
 
@@ -49,5 +49,17 @@ class ServerConnectScreenComposeTest {
         render(ConnectState(serverUrl = "https://music.example.com", username = "user"))
 
         composeRule.onNodeWithText("Connect").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `advanced toggle is present`() {
+        render(
+            ConnectState(
+                serverUrl = "https://music.example.com",
+                username = "user",
+                password = "secret",
+            ),
+        )
+        composeRule.onNodeWithText("Advanced").assertIsDisplayed()
     }
 }

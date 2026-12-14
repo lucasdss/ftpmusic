@@ -133,87 +133,14 @@ fun AdvancedSettingsScreen(
 
     SettingsPageScaffold(title = stringResource(R.string.settings_page_advanced), onBack = onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            // ═══ Custom Headers section ═══
             SectionLabel(stringResource(R.string.settings_advanced_headers))
             SectionCard(
                 Modifier.settingsScrollAnchor(SettingsAnchors.CUSTOM_HEADERS, scrollToAnchor),
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        stringResource(R.string.settings_advanced_headers_sub),
-                        color = Color(0xFF888888),
-                        fontSize = textLabelM(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    state.customHeaders.forEachIndexed { index, (key, value) ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = key,
-                                onValueChange = { newKey ->
-                                    val updated = state.customHeaders.toMutableList()
-                                    updated[index] = newKey to value
-                                    viewModel.setCustomHeaders(updated)
-                                },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                placeholder = { Text("Key", fontSize = textLabelM()) },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                    focusedContainerColor = Color(0xFF0D0D0D),
-                                    unfocusedContainerColor = Color(0xFF0D0D0D),
-                                    focusedBorderColor = Color(0xFF333333),
-                                    unfocusedBorderColor = Color(0xFF222222),
-                                ),
-                                shape = RoundedCornerShape(cornerS()),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedTextField(
-                                value = value,
-                                onValueChange = { newValue ->
-                                    val updated = state.customHeaders.toMutableList()
-                                    updated[index] = key to newValue
-                                    viewModel.setCustomHeaders(updated)
-                                },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                placeholder = { Text("Value", fontSize = textLabelM()) },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                    focusedContainerColor = Color(0xFF0D0D0D),
-                                    unfocusedContainerColor = Color(0xFF0D0D0D),
-                                    focusedBorderColor = Color(0xFF333333),
-                                    unfocusedBorderColor = Color(0xFF222222),
-                                ),
-                                shape = RoundedCornerShape(cornerS()),
-                            )
-                            IconButton(onClick = {
-                                viewModel.setCustomHeaders(
-                                    state.customHeaders.toMutableList().also {
-                                        it.removeAt(index)
-                                    },
-                                )
-                            }) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Remove custom header",
-                                    tint = Color(0xFF666666),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        if (index < state.customHeaders.size - 1) Spacer(Modifier.height(8.dp))
-                    }
-                    if (state.customHeaders.size < 5) {
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = {
-                            viewModel.setCustomHeaders(state.customHeaders + ("" to ""))
-                        }) {
-                            Text("+ Add header", color = BrandTeal)
-                        }
-                    }
-                }
+                com.lucasdss.ftpmusic.app.ui.components.CustomHeadersSection(
+                    headers = state.customHeaders,
+                    onHeadersChanged = viewModel::setCustomHeaders,
+                )
             }
         }
     }

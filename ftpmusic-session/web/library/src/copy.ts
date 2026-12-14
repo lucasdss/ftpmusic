@@ -6,6 +6,7 @@ export const copy = {
   unauthorized: 'Check username and password',
   badCode: 'That code did not work',
   sessionEnded: 'This session ended. Enter a new code from the app.',
+  rateLimited: 'Too many tries. Wait a minute and try again.',
   crossDevice: 'Server could not link the file',
   tooLarge: 'File is too large',
   pipeline: 'Processing failed; nothing was stored',
@@ -15,6 +16,7 @@ export const copy = {
   emptyShares: 'Nothing published yet',
   emptySessions: 'No connected sessions.',
   busy: 'Upload already in progress',
+  signOutFailed: 'Could not sign out. Try again.',
 }
 
 export function mapLibraryMessage(status: number, error?: string): string {
@@ -35,6 +37,9 @@ export function mapLibraryMessage(status: number, error?: string): string {
   }
   if (status === 422) {
     return copy.pipeline
+  }
+  if (status === 429) {
+    return copy.rateLimited
   }
   if (status === 501) {
     return copy.disabled

@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Immutable snapshot of the configured Subsonic server. */
 data class ServerConfig(val url: String = "", val username: String = "", val password: String = "") {
-    val isConfigured: Boolean get() = url.isNotBlank() && username.isNotBlank()
+    val isConfigured: Boolean
+        get() = url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
 }
 
 /**
@@ -105,7 +106,10 @@ class ServerConfigStore @Inject constructor(private val storage: SecretStore) {
         }
     }
 
-    /** Persist + publish a new configuration atomically. */
+    /**
+     * Persist + publish a new configuration atomically.
+     * @throws IllegalStateException if durable storage write fails (caller must not navigate).
+     */
     fun set(url: String, username: String, password: String): ServerConfig {
         val config = ServerConfig(
             url = url.trim().trimEnd('/'),
@@ -113,13 +117,16 @@ class ServerConfigStore @Inject constructor(private val storage: SecretStore) {
             password = password,
         )
         synchronized(this) {
-            storage.putAll(
+            val ok = storage.putAll(
                 mapOf(
                     SecureStorage.KEY_URL to config.url,
                     SecureStorage.KEY_USERNAME to config.username,
                     SecureStorage.KEY_PASSWORD to config.password,
                 ),
             )
+            if (!ok) {
+                throw IllegalStateException("Could not save server settings securely. Try again.")
+            }
             apply(config)
             initialized = true
         }

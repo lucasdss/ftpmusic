@@ -956,8 +956,12 @@ class LibraryViewModelTest {
                 ioDispatcher = testDispatcher,
             )
 
-        // After connect, new credentials should be used
-        viewModel.connect("https://new.example.com", "newuser", "newpass")
+        // Credentials come from SecureStorage / ServerConfigStore — reload library.
+        every { storage.get(SecureStorage.KEY_USERNAME) } returns "newuser"
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "newpass"
+        viewModel.loadArtists()
+        viewModel.loadAlbums()
+        viewModel.loadRandomAlbums()
 
         val state = viewModel.state.first { !it.isLoading && it.artists.isNotEmpty() }
         assertEquals("Artist One", state.artists[0].name)

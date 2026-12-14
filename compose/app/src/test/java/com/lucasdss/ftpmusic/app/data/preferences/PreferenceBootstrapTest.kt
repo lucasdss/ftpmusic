@@ -11,6 +11,7 @@ import io.mockk.runs
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -22,7 +23,7 @@ class PreferenceBootstrapTest {
 
     @Before
     fun setUp() {
-        CustomHeadersInterceptor.updateHeaders(emptyList())
+        CustomHeadersInterceptor.clearHeaders()
         every { playbackManager.setJournalCap(any()) } just runs
         every { playbackManager.setContinuousPlayEnabled(any()) } just runs
         every { playbackManager.hydrateSessionAutoplay(any()) } just runs
@@ -30,15 +31,23 @@ class PreferenceBootstrapTest {
 
     @After
     fun tearDown() {
-        CustomHeadersInterceptor.updateHeaders(emptyList())
+        CustomHeadersInterceptor.clearHeaders()
     }
 
     private fun bootstrap() = PreferenceBootstrap(storage, playbackManager, coverArtFallback)
 
     @Test
-    fun `parseCustomHeaders splits encoded pairs`() {
+    fun `parseCustomHeaders splits legacy encoded pairs`() {
         val parsed = PreferenceBootstrap.parseCustomHeaders("X-A=1||X-B=two||bad|| =skip||=also")
         assertEquals(listOf("X-A" to "1", "X-B" to "two"), parsed)
+    }
+
+    @Test
+    fun `encode and parse JSON round-trips values with equals and pipes`() {
+        val original = listOf("X-A" to "1=2||3", "X-B" to "two")
+        val encoded = PreferenceBootstrap.encodeCustomHeaders(original)
+        assertTrue(encoded.startsWith("["))
+        assertEquals(original, PreferenceBootstrap.parseCustomHeaders(encoded))
     }
 
     @Test

@@ -21,12 +21,14 @@ class CoverStylePackPreference @Inject constructor(
 
     fun current(): String = _packId.value
 
-    fun set(packId: String) {
+    /** @return false when durable write failed (in-memory state unchanged). */
+    fun set(packId: String): Boolean {
         val normalized = normalize(packId)
         if (storage.get(SecureStorage.KEY_COVER_STYLE_PACK) != normalized) {
-            storage.put(SecureStorage.KEY_COVER_STYLE_PACK, normalized)
+            if (!storage.put(SecureStorage.KEY_COVER_STYLE_PACK, normalized)) return false
         }
         _packId.value = normalized
+        return true
     }
 
     fun normalize(packId: String): String {

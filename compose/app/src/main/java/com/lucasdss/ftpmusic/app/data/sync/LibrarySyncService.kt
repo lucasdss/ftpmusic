@@ -45,20 +45,55 @@ class LibrarySyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
-        promoteForeground(buildNotification(getString(R.string.library_sync_notif_body)))
+        val firstLoginBoot =
+            com.lucasdss.ftpmusic.app.ui.library.FirstLoginSyncNotifier.isActive()
+        promoteForeground(
+            buildNotification(
+                if (firstLoginBoot) {
+                    getString(R.string.sync_banner_notif_title)
+                } else {
+                    getString(R.string.library_sync_notif_title)
+                },
+                if (firstLoginBoot) {
+                    getString(R.string.sync_banner_notif_working)
+                } else {
+                    getString(R.string.library_sync_notif_body)
+                },
+                null,
+            ),
+        )
         statusJob = scope.launch {
             metadataSyncWorker.status.collectLatest { status ->
+                val firstLogin =
+                    com.lucasdss.ftpmusic.app.ui.library.FirstLoginSyncNotifier.isActive()
+                val title = if (firstLogin) {
+                    getString(R.string.sync_banner_notif_title)
+                } else {
+                    getString(R.string.library_sync_notif_title)
+                }
                 val body = when {
+                    status.albumsTotal > 0 ->
+                        getString(
+                            R.string.sync_banner_notif_progress,
+                            status.albums,
+                            status.albumsTotal,
+                        )
+                    status.albums > 0 ->
+                        getString(R.string.sync_banner_notif_albums, status.albums)
                     status.phase == "tracks" && status.albumTracksProgressTotal > 0 ->
-                        "Tracks ${status.albumTracksProgress}/${status.albumTracksProgressTotal}"
-
+                        getString(
+                            R.string.sync_banner_notif_tracks,
+                            status.albumTracksProgress,
+                        )
+                    status.trackCount > 0 ->
+                        getString(R.string.sync_banner_notif_tracks, status.trackCount)
                     status.phase.isNotBlank() && status.phase != "idle" ->
                         getString(R.string.library_sync_notif_phase, status.phase)
-
+                    firstLogin -> getString(R.string.sync_banner_notif_working)
                     else -> getString(R.string.library_sync_notif_body)
                 }
                 val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification(body))
+                nm.notify(NOTIFICATION_ID, buildNotification(title, body, status))
                 if (!status.isRunning &&
                     (status.phase == "complete" || status.phase == "error" || status.phase == "idle")
                 ) {
@@ -72,9 +107,25 @@ class LibrarySyncService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopSelfSafely()
 
-            else -> promoteForeground(
-                buildNotification(getString(R.string.library_sync_notif_body)),
-            )
+            else -> {
+                val firstLogin =
+                    com.lucasdss.ftpmusic.app.ui.library.FirstLoginSyncNotifier.isActive()
+                promoteForeground(
+                    buildNotification(
+                        if (firstLogin) {
+                            getString(R.string.sync_banner_notif_title)
+                        } else {
+                            getString(R.string.library_sync_notif_title)
+                        },
+                        if (firstLogin) {
+                            getString(R.string.sync_banner_notif_working)
+                        } else {
+                            getString(R.string.library_sync_notif_body)
+                        },
+                        null,
+                    ),
+                )
+            }
         }
         return START_NOT_STICKY
     }
@@ -126,7 +177,11 @@ class LibrarySyncService : Service() {
         }
     }
 
-    private fun buildNotification(body: String): Notification {
+    private fun buildNotification(
+        title: String,
+        body: String,
+        status: com.lucasdss.ftpmusic.app.data.db.SyncStatus?,
+    ): Notification {
         val launch = Intent(this, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
             this,
@@ -134,16 +189,23 @@ class LibrarySyncService : Service() {
             launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(getString(R.string.library_sync_notif_title))
+            .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(pending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        val total = status?.albumsTotal ?: 0
+        val albums = status?.albums ?: 0
+        if (total > 0) {
+            builder.setProgress(total, albums.coerceAtMost(total), false)
+        } else if (status?.isRunning == true) {
+            builder.setProgress(0, 0, true)
+        }
+        return builder.build()
     }
 
     companion object {

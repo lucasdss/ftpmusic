@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -244,6 +245,24 @@ fun HomeScreen(
                     onRefresh = { viewModel.softRefreshHome() },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                if (state.showFirstSyncCellularDialog) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissFirstSyncCellular() },
+                        title = { Text(stringResource(R.string.sync_banner_cellular_dialog_title)) },
+                        text = { Text(stringResource(R.string.sync_banner_cellular_dialog_body)) },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.confirmFirstSyncCellular() }) {
+                                Text(stringResource(R.string.sync_banner_cellular_dialog_confirm))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissFirstSyncCellular() }) {
+                                Text(stringResource(R.string.sync_banner_cellular_dialog_cancel))
+                            }
+                        },
+                    )
+                }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -251,6 +270,27 @@ fun HomeScreen(
                         .testTag("home_scroll"),
                     contentPadding = PaddingValues(top = spacingS(), bottom = miniBottomPad),
                 ) {
+                    if (state.firstSyncBanner !is FirstSyncBannerState.Hidden) {
+                        item(key = "first_sync_banner", contentType = "first_sync_banner") {
+                            FirstSyncBanner(
+                                state = state.firstSyncBanner,
+                                onRetry = { viewModel.retryFirstSync() },
+                                onOpenSettings = onOpenServerSettings,
+                            )
+                        }
+                    }
+
+                    val showFirstSyncSkeleton =
+                        state.firstSyncBanner is FirstSyncBannerState.Running &&
+                            state.randomAlbums.isEmpty() &&
+                            state.albums.isEmpty() &&
+                            state.mixCards.isEmpty()
+                    if (showFirstSyncSkeleton) {
+                        item(key = "first_sync_skeleton", contentType = "first_sync_skeleton") {
+                            FirstSyncEmptySkeleton()
+                        }
+                    }
+
                     // ── Surprise Me hero card ──
                     item(contentType = "hero") {
                         Box(

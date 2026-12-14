@@ -16,11 +16,13 @@ class PartyCredentialStoreTest {
         override fun get(key: String): String? = map[key]
         override fun read(key: String): SecretRead =
             map[key]?.let { SecretRead.Ok(it) } ?: SecretRead.Missing
-        override fun put(key: String, value: String) {
+        override fun put(key: String, value: String): Boolean {
             map[key] = value
+            return true
         }
-        override fun putAll(values: Map<String, String>) {
+        override fun putAll(values: Map<String, String>): Boolean {
             map.putAll(values)
+            return true
         }
         override fun remove(key: String) {
             map.remove(key)

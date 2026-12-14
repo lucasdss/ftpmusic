@@ -40,7 +40,11 @@ user; showing pairing digits on GET list.
   starts a code. Curl with `u`/`p` still works for operators.
 - SQLite grows a `library_sessions` table beside party KV. Codes are stored
   as SHA-256 only.
-- Guessing is bounded by TTL, five burns, and 10 redeems/min per IP.
+- Guessing is bounded by TTL (~40-bit Crockford codes) and 10 redeems/min
+  per proxy-observed IP (rightmost `X-Forwarded-For` hop). `fail_count` burns
+  a pending row only when the submitted code hash matches that row five times
+  (for example repeated redeem of an already-invalid matched code); wrong
+  guesses do not burn a live code (see `TestLibraryPairWrongGuessesDoNotBurnLiveCode`).
 
 ## Verification
 

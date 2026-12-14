@@ -103,6 +103,17 @@ class SyncHealthGuardTest {
     }
 
     @Test
+    fun `trigger without prior success does not fire — Home owns first FULL`() {
+        // WM attempted but never completed — Policy Triggers; Guard must not steal.
+        lastWmAttempt(now - 40 * hour)
+
+        val verdict = guard.onAppForeground()
+
+        assertTrue(verdict is SyncHealthPolicy.Verdict.Trigger)
+        verify(exactly = 0) { metadataSyncWorker.syncNowAsync(any(), any(), any()) }
+    }
+
+    @Test
     fun `the backoff stamp is persisted before the sync starts`() {
         lastSuccess(now - 40 * hour)
         lastWmAttempt(now - 40 * hour)

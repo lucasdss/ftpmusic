@@ -43,8 +43,9 @@ Phone (Subsonic `u`/`p`):
 Browser:
 
 - `POST /rest/ext/library/sessions/redeem` `{ "code" }` → `204` +
-  `Set-Cookie: libraryToken`. Generic `401` on failure. Five misses burn
-  that pending row. 10 attempts/min per IP.
+  `Set-Cookie: libraryToken`. Generic `401` on failure. 10 attempts/min per
+  proxy-observed IP. Wrong guesses do not burn a live pending code; a matched
+  code hash that fails redeem five times burns that pending row.
 - Cookie Path=`/rest/ext/library`, HttpOnly, Secure on HTTPS, SameSite=Lax.
 - Code is 8 Crockford chars, display `XXXX-XXXX`. Hyphen optional. Case
   insensitive. `O`→`0`, `I`/`L`→`1`. Never in the page URL.

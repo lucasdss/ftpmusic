@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.data.preferences
 
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
@@ -50,10 +52,42 @@ class PreferenceBootstrap @Inject constructor(
     }
 
     companion object {
-        /** Parse `k=v||k2=v2` encoding used by Settings. */
-        fun parseCustomHeaders(raw: String): List<Pair<String, String>> = raw.split("||").mapNotNull { part ->
-            val eq = part.indexOf('=')
-            if (eq > 0) part.substring(0, eq) to part.substring(eq + 1) else null
-        }.filter { it.first.isNotBlank() && it.second.isNotBlank() }.take(5)
+        private val gson = Gson()
+        private val listType = object : TypeToken<List<List<String>>>() {}.type
+
+        /**
+         * Encode headers as JSON `[["k","v"],...]` so values may contain `=` or `||`.
+         * Falls back readers still accept legacy `k=v||k2=v2`.
+         */
+        fun encodeCustomHeaders(headers: List<Pair<String, String>>): String {
+            val sanitized = CustomHeadersInterceptor.sanitizeHeaders(headers)
+            val payload = sanitized.map { listOf(it.first, it.second) }
+            return gson.toJson(payload)
+        }
+
+        /** Parse JSON encoding, or legacy `k=v||k2=v2`. */
+        fun parseCustomHeaders(raw: String): List<Pair<String, String>> {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            if (trimmed.startsWith("[")) {
+                return runCatching {
+                    val lists: List<List<String>> = gson.fromJson(trimmed, listType) ?: emptyList()
+                    CustomHeadersInterceptor.sanitizeHeaders(
+                        lists.mapNotNull { row ->
+                            if (row.size >= 2) row[0] to row[1] else null
+                        },
+                    )
+                }.getOrElse { parseLegacyCustomHeaders(trimmed) }
+            }
+            return parseLegacyCustomHeaders(trimmed)
+        }
+
+        private fun parseLegacyCustomHeaders(raw: String): List<Pair<String, String>> =
+            CustomHeadersInterceptor.sanitizeHeaders(
+                raw.split("||").mapNotNull { part ->
+                    val eq = part.indexOf('=')
+                    if (eq > 0) part.substring(0, eq) to part.substring(eq + 1) else null
+                },
+            )
     }
 }

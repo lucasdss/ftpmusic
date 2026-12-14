@@ -330,14 +330,13 @@ class MetadataSyncWorker(
     val homeRecentRevision: StateFlow<Long> = _homeRecentRevision.asStateFlow()
 
     fun start(initialDelayMs: Long = 2000L) {
-        // Empty library stays SyncingScreen-owned (SplashRouter → first-login lock).
-        // Soft-stop / incomplete drain with cached albums heals in the background
-        // so returning users are not trapped on SyncingScreen.
+        // Empty catalog: Home owns first-login FULL sync (ambient banner). Soft-stop /
+        // incomplete drain with cached albums heals here so returning users stay on Home.
         syncJob = scope.launch {
             delay(initialDelayMs)
             if (SubsonicCredentials.username.isEmpty()) return@launch
             if (!hasMetadata()) {
-                android.util.Log.d(TAG, "start(): empty library — SyncingScreen owns first sync")
+                android.util.Log.d(TAG, "start(): empty library — Home owns first sync")
                 DiagnosticLog.d(TAG, "start skip — empty library")
                 return@launch
             }

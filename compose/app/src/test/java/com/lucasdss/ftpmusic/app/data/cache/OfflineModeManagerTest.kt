@@ -19,6 +19,7 @@ class OfflineModeManagerTest {
     private fun storageWith(value: String?): SecureStorage {
         val s = mockk<SecureStorage>(relaxed = true)
         every { s.get(SecureStorage.KEY_OFFLINE_MODE) } returns value
+        every { s.put(any(), any()) } returns true
         return s
     }
 

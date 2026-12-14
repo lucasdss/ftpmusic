@@ -63,20 +63,24 @@ class NetworkPolicyHolder @Inject constructor(
         }
     }
 
-    fun setCellularMediaPolicy(policy: CellularMediaPolicy) {
+    /** @return false when durable write failed (in-memory state unchanged). */
+    fun setCellularMediaPolicy(policy: CellularMediaPolicy): Boolean {
+        if (!storage.put(SecureStorage.KEY_CELLULAR_MEDIA_POLICY, policy.storageKey)) return false
         _cellularMediaPolicy.value = policy
         NetworkPolicyState.cellularMediaPolicy = policy
-        storage.put(SecureStorage.KEY_CELLULAR_MEDIA_POLICY, policy.storageKey)
         DownloadManager.allowMobileData = policy == CellularMediaPolicy.AUTO_CACHE
         android.util.Log.i("ftpmusic-netpolicy", "cellularMediaPolicy=$policy")
+        return true
     }
 
-    fun setLibrarySyncWifiOnly(enabled: Boolean) {
+    /** @return false when durable write failed (in-memory state unchanged). */
+    fun setLibrarySyncWifiOnly(enabled: Boolean): Boolean {
+        if (!storage.put(SecureStorage.KEY_LIBRARY_SYNC_WIFI_ONLY, enabled.toString())) return false
         _librarySyncWifiOnly.value = enabled
         NetworkPolicyState.librarySyncWifiOnly = enabled
-        storage.put(SecureStorage.KEY_LIBRARY_SYNC_WIFI_ONLY, enabled.toString())
         rescheduleMetadataSync()
         android.util.Log.i("ftpmusic-netpolicy", "librarySyncWifiOnly=$enabled")
+        return true
     }
 
     fun isCellularActive(): Boolean {

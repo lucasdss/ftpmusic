@@ -140,6 +140,66 @@ class SecureStorageInstanceTest {
     }
 
     @Test
+    fun `isLikelyCorruption distinguishes decrypt failures from transient keystore errors`() {
+        val storage = SecureStorage(context)
+        assertTrue(storage.isLikelyCorruption(javax.crypto.AEADBadTagException("bad")))
+        assertTrue(
+            storage.isLikelyCorruption(
+                java.security.GeneralSecurityException("Signature/MAC verification failed"),
+            ),
+        )
+        assertTrue(
+            !storage.isLikelyCorruption(java.security.ProviderException("Keystore temporarily unavailable")),
+        )
+        assertTrue(!storage.isLikelyCorruption(RuntimeException("simulated keystore corruption")))
+    }
+
+    @Test
+    fun `transient keystore open failure does not delete prefs file`() {
+        var createCalls = 0
+        every {
+            EncryptedSharedPreferences.create(
+                any<String>(),
+                any<String>(),
+                any<Context>(),
+                any<EncryptedSharedPreferences.PrefKeyEncryptionScheme>(),
+                any<EncryptedSharedPreferences.PrefValueEncryptionScheme>(),
+            )
+        } answers {
+            createCalls++
+            throw java.security.ProviderException("Keystore temporarily unavailable")
+        }
+        every { context.deleteSharedPreferences(any()) } returns true
+
+        try {
+            SecureStorage(context).get("server_url")
+        } catch (_: Exception) {
+            // Expected — open fails closed without wipe.
+        }
+
+        io.mockk.verify(exactly = 0) { context.deleteSharedPreferences(any()) }
+        assertTrue(createCalls >= 2)
+        stubCreateReturnsDefault()
+    }
+
+    @Test
+    fun `put and putAll return false when encrypted prefs unavailable`() {
+        every {
+            EncryptedSharedPreferences.create(
+                any<String>(),
+                any<String>(),
+                any<Context>(),
+                any<EncryptedSharedPreferences.PrefKeyEncryptionScheme>(),
+                any<EncryptedSharedPreferences.PrefValueEncryptionScheme>(),
+            )
+        } throws RuntimeException("simulated keystore corruption")
+        val storage = SecureStorage(context)
+        assertTrue(!storage.put("k", "v"))
+        assertTrue(!storage.putAll(mapOf("a" to "1")))
+        stubCreateReturnsDefault()
+    }
+
+    @Test
     fun `methods degrade gracefully when encrypted prefs creation fails`() {
         // Simulate keystore corruption: every create throws, so the internal
         // lazy delete-and-recreate also fails. All public methods must no-op

@@ -150,7 +150,16 @@ class FtpmusicApp :
             // crossfade(false): Lazy list fling must not pay appear-anim cost
             // on every recycled cell (ADR 0096 / SCROLL_FPS). CoverArtImage
             // already forces sized decode + no crossfade; defaults match.
+            // Dedicated OkHttp client for Coil — same custom headers as Subsonic
+            // REST, separate pool so cover fetches do not starve API maxRequestsPerHost.
+            val coilHttp = okhttp3.OkHttpClient.Builder()
+                .addInterceptor(com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor())
+                .addInterceptor(com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor())
+                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
             coil.ImageLoader.Builder(this)
+                .okHttpClient(coilHttp)
                 .diskCache {
                     coil.disk.DiskCache.Builder()
                         .directory(cacheDir.resolve("coil_cover_cache"))
@@ -187,6 +196,11 @@ class FtpmusicApp :
         // Start metadata sync — initial run, then periodic via WorkManager
         metadataSyncWorker.start()
         schedulePeriodicMetadataSync()
+        try {
+            com.lucasdss.ftpmusic.app.ui.library.FirstLoginSyncNotifier.install(this)
+        } catch (e: Exception) {
+            Log.w("ftpmusic-sync", "First-login sync notifier install failed: ${e.message}")
+        }
         try {
             backupScheduler.sync(backupScheduleStore.enabled())
         } catch (e: Exception) {

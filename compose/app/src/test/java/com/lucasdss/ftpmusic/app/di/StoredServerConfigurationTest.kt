@@ -8,7 +8,9 @@ import io.mockk.mockk
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoredServerConfigurationTest {
@@ -26,12 +28,14 @@ class StoredServerConfigurationTest {
             else -> SecretRead.Missing
         }
 
-        override fun put(key: String, value: String) {
+        override fun put(key: String, value: String): Boolean {
             values[key] = value
+            return true
         }
 
-        override fun putAll(values: Map<String, String>) {
+        override fun putAll(values: Map<String, String>): Boolean {
             this.values.putAll(values)
+            return true
         }
 
         override fun remove(key: String) {
@@ -53,6 +57,13 @@ class StoredServerConfigurationTest {
         SubsonicCredentials.username = ""
         SubsonicCredentials.password = ""
         ServerConfigState.value = ServerConfig()
+    }
+
+    @Test
+    fun `isConfigured requires url username and password`() {
+        assertFalse(ServerConfig(url = "https://x", username = "u", password = "").isConfigured)
+        assertFalse(ServerConfig(url = "https://x", username = "", password = "p").isConfigured)
+        assertTrue(ServerConfig(url = "https://x", username = "u", password = "p").isConfigured)
     }
 
     @Test

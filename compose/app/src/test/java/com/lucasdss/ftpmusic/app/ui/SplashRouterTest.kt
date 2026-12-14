@@ -12,8 +12,8 @@ class SplashRouterTest {
     }
 
     @Test
-    fun `credentials but no metadata routes to syncing with returnTo home`() {
-        assertEquals(syncingRoute("home"), SplashRouter.resolveRoute(hasCredentials = true, albumCount = 0))
+    fun `credentials with empty catalog routes home — first sync is ambient`() {
+        assertEquals("home", SplashRouter.resolveRoute(hasCredentials = true, albumCount = 0))
     }
 
     @Test
@@ -40,13 +40,13 @@ class SplashRouterTest {
     }
 
     @Test
-    fun `empty library still routes to syncing regardless of drain flag`() {
+    fun `empty library routes home regardless of drain flag`() {
         assertEquals(
-            syncingRoute("home"),
+            "home",
             SplashRouter.resolveRoute(hasCredentials = true, albumCount = 0, drainIncomplete = false),
         )
         assertEquals(
-            syncingRoute("home"),
+            "home",
             SplashRouter.resolveRoute(hasCredentials = true, albumCount = 0, drainIncomplete = true),
         )
     }

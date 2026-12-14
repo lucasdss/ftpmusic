@@ -144,7 +144,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.svc.CreateSession(r.Context(), creds, req)
 	if err != nil {
 		if errors.Is(err, party.ErrSessionLimit) {
-			s.fail(w, r, http.StatusForbidden, "party session limit", err)
+			s.fail(w, r, http.StatusConflict, "party session limit", err)
 			return
 		}
 		s.fail(w, r, http.StatusUnauthorized, err.Error(), err)
@@ -434,6 +434,10 @@ func (s *Server) handleKick(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, conflict.Session)
 			return
 		}
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
+			return
+		}
 		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}
@@ -454,6 +458,10 @@ func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.EndSession(r.Context(), id, member); err != nil {
+		if errors.Is(err, kv.ErrSessionEnded) {
+			s.fail(w, r, http.StatusGone, "session ended", err)
+			return
+		}
 		s.fail(w, r, http.StatusForbidden, err.Error(), err)
 		return
 	}

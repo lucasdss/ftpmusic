@@ -213,7 +213,7 @@ class SearchViewModelTest {
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
         coEvery { repository.search(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             SearchResults()
-        every { storage.put(any(), any()) } returns Unit
+        every { storage.put(any(), any()) } returns true
 
         // Perform searches to populate recents (explicit commit)
         viewModel.onQueryChanged("rock")
@@ -242,7 +242,7 @@ class SearchViewModelTest {
             SearchResults()
 
         // Perform 12 committed searches — each saveRecentSearch caps at 10
-        every { storage.put(any(), any()) } returns Unit
+        every { storage.put(any(), any()) } returns true
         for (i in 1..12) {
             viewModel.onQueryChanged("query$i")
             viewModel.search(commitRecent = true)
@@ -260,7 +260,7 @@ class SearchViewModelTest {
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
         coEvery { repository.search(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             SearchResults()
-        every { storage.put(any(), any()) } returns Unit
+        every { storage.put(any(), any()) } returns true
 
         // pre-populate with some queries
         viewModel.onQueryChanged("rock")
@@ -286,7 +286,7 @@ class SearchViewModelTest {
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
         coEvery { repository.search(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             SearchResults()
-        every { storage.put(any(), any()) } returns Unit
+        every { storage.put(any(), any()) } returns true
 
         viewModel.onQueryChanged("ro")
         advanceTimeBy(300)
@@ -317,7 +317,7 @@ class SearchViewModelTest {
         every { offlineManager.isOffline } returns offlineFlow
         every { storage.get(SecureStorage.KEY_USERNAME) } returns "user"
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
-        every { storage.put(any(), any()) } returns Unit
+        every { storage.put(any(), any()) } returns true
 
         val trackDao = mockk<TrackDao>(relaxed = true)
         val metadataDao = mockk<com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao>(relaxed = true)

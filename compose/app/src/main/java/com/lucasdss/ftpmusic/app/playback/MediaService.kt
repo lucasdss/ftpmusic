@@ -22,7 +22,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
@@ -2578,10 +2577,7 @@ class MediaService : MediaLibraryService() {
             val cacheDataSourceFactory = CacheDataSource.Factory()
                 .setCache(simpleCache)
                 .setUpstreamDataSourceFactory(
-                    OfflineAwareHttpDataSourceFactory(
-                        offlineModeManager,
-                        DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true),
-                    ),
+                    OfflineAwareHttpDataSourceFactory(offlineModeManager),
                 )
                 .setCacheWriteDataSinkFactory(
                     CacheDataSink.Factory().setCache(simpleCache).setFragmentSize(1024L * 1024L),

@@ -28,7 +28,7 @@ class NetworkPolicyHolderTest {
         every { storage.get(any()) } answers { prefs[firstArg()] }
         every { storage.put(any(), any()) } answers {
             prefs[firstArg()] = secondArg()
-            Unit
+            true
         }
         every { storage.remove(any()) } answers {
             prefs.remove(firstArg<String>())
@@ -96,5 +96,27 @@ class NetworkPolicyHolderTest {
         val holder = NetworkPolicyHolder(storage, context)
         holder.initialize()
         assertTrue(holder.periodicSyncConstraints().requiresBatteryNotLow())
+    }
+
+    @Test
+    fun `setCellularMediaPolicy fails closed when put returns false`() {
+        val holder = NetworkPolicyHolder(storage, context)
+        holder.initialize()
+        val before = holder.cellularMediaPolicy.value
+        every { storage.put(SecureStorage.KEY_CELLULAR_MEDIA_POLICY, any()) } returns false
+
+        assertTrue(!holder.setCellularMediaPolicy(CellularMediaPolicy.MINIMAL))
+        assertEquals(before, holder.cellularMediaPolicy.value)
+    }
+
+    @Test
+    fun `setLibrarySyncWifiOnly fails closed when put returns false`() {
+        val holder = NetworkPolicyHolder(storage, context)
+        holder.initialize()
+        assertTrue(!holder.librarySyncWifiOnly.value)
+        every { storage.put(SecureStorage.KEY_LIBRARY_SYNC_WIFI_ONLY, any()) } returns false
+
+        assertTrue(!holder.setLibrarySyncWifiOnly(true))
+        assertTrue(!holder.librarySyncWifiOnly.value)
     }
 }

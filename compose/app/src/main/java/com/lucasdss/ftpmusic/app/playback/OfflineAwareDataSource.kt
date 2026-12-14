@@ -4,12 +4,15 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
+import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
 import com.lucasdss.ftpmusic.app.di.ReachabilityStateHolder
 import java.io.IOException
+import okhttp3.OkHttpClient
 
 /**
  * Upstream data source that fails fast (IOException) before opening a socket when:
@@ -52,16 +55,29 @@ class OfflineAwareHttpDataSource(
  * [DataSource.Factory] for [OfflineAwareHttpDataSource]. Wraps the default
  * HTTP factory so ExoPlayer's upstream can never open a socket while offline
  * mode is on, OS network is down, or the server is known unreachable.
+ *
+ * Default upstream is OkHttp with [CustomHeadersInterceptor] so reverse-proxy
+ * headers match the Subsonic Retrofit client.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OfflineAwareHttpDataSourceFactory(
     private val offlineModeManager: OfflineModeManager,
-    private val upstreamFactory: DataSource.Factory = DefaultHttpDataSource.Factory(),
+    private val upstreamFactory: DataSource.Factory = defaultUpstreamFactory(),
 ) : DataSource.Factory {
     override fun createDataSource(): DataSource {
         val upstream = upstreamFactory.createDataSource()
         val traced = (upstream as? DefaultHttpDataSource)?.let { TracingHttpDataSource(it) } ?: upstream
         return OfflineAwareHttpDataSource(offlineModeManager, traced)
+    }
+
+    companion object {
+        fun defaultUpstreamFactory(): DataSource.Factory {
+            val client = OkHttpClient.Builder()
+                .addInterceptor(RequestTraceInterceptor())
+                .addInterceptor(CustomHeadersInterceptor())
+                .build()
+            return OkHttpDataSource.Factory(client)
+        }
     }
 }
 

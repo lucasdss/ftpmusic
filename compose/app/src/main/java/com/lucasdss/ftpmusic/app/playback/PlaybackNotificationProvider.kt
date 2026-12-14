@@ -92,6 +92,12 @@ class PlaybackNotificationProvider(
     private var lastPostedKey: String? = null
     private val scope = CoroutineScope(Dispatchers.IO)
     private val imageLoader = ImageLoader.Builder(context)
+        .okHttpClient {
+            okhttp3.OkHttpClient.Builder()
+                .addInterceptor(com.lucasdss.ftpmusic.app.data.network.RequestTraceInterceptor())
+                .addInterceptor(com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor())
+                .build()
+        }
         .crossfade(true)
         .build()
 
