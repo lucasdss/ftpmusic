@@ -100,7 +100,7 @@ class PartySessionController @Inject constructor(
                         Log.w(TAG, "party restore register failed: ${e.message}")
                         // Auth-ish failures → orphan clear; others keep creds.
                         val msg = e.message.orEmpty()
-                        if (msg.contains("401") || msg.contains("403") || msg.contains("404")) {
+                        if (PartyApiClient.messageImpliesGoneSession(msg)) {
                             runCatching { api.endSession(persisted.sessionId, persisted.memberToken) }
                             abandonLocal(restorePersistedQueue = true)
                         }

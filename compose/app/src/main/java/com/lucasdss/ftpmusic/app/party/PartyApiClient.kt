@@ -99,6 +99,31 @@ class PartyApiClient @Inject constructor(
             val path = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
             return "$base$path"
         }
+
+        /**
+         * Classify GET /sessions/{id} status before parsing the body.
+         * Soft-ended parties return 410; treat like deleted for restore cleanup.
+         */
+        fun classifySessionGetStatus(code: Int): PartySessionFetch? =
+            when (code) {
+                401, 403, 404, 410 -> PartySessionFetch.Gone
+                in 200..299 -> null // caller parses body → Ok / Transient
+                else -> PartySessionFetch.Transient
+            }
+
+        fun isGoneHttpCode(code: Int): Boolean =
+            classifySessionGetStatus(code) === PartySessionFetch.Gone
+
+        /**
+         * Restore register failures embed the status as `register node <code>:…`.
+         * Match whole codes so "4100ms" does not clear party state.
+         */
+        fun messageImpliesGoneSession(message: String): Boolean {
+            val match = GONE_HTTP_IN_MESSAGE.find(message) ?: return false
+            return isGoneHttpCode(match.groupValues[1].toInt())
+        }
+
+        private val GONE_HTTP_IN_MESSAGE = Regex("""\b(401|403|404|410)\b""")
     }
 
     fun registerPlaybackNode(sessionId: String, memberToken: String, deviceId: String) {
@@ -181,15 +206,10 @@ class PartyApiClient @Inject constructor(
             .build()
         return try {
             http.newCall(req).execute().use { resp ->
-                when (resp.code) {
-                    401, 403, 404 -> PartySessionFetch.Gone
-                    in 200..299 -> {
-                        val raw = resp.body?.string().orEmpty()
-                        val session = runCatching { PartyJson.parseSession(JSONObject(raw)) }.getOrNull()
-                        if (session != null) PartySessionFetch.Ok(session) else PartySessionFetch.Transient
-                    }
-                    else -> PartySessionFetch.Transient
-                }
+                classifySessionGetStatus(resp.code)?.let { return@use it }
+                val raw = resp.body?.string().orEmpty()
+                val session = runCatching { PartyJson.parseSession(JSONObject(raw)) }.getOrNull()
+                if (session != null) PartySessionFetch.Ok(session) else PartySessionFetch.Transient
             }
         } catch (_: Exception) {
             PartySessionFetch.Transient

@@ -167,7 +167,7 @@ sealed class PartyHeartbeatResult {
 /** Session GET for cold-start rebind (distinguish gone vs transient). */
 sealed class PartySessionFetch {
     data class Ok(val session: PartySessionDocument) : PartySessionFetch()
-    /** 401/403/404 — clear persisted party creds. */
+    /** 401/403/404/410 — clear persisted party creds (410 = soft-ended). */
     data object Gone : PartySessionFetch()
     data object Transient : PartySessionFetch()
 }
