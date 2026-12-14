@@ -66,6 +66,7 @@ fun FirstSyncBanner(
         when (state) {
             FirstSyncBannerState.Hidden -> Unit
             is FirstSyncBannerState.Running -> {
+                val display = state.toDisplay()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
@@ -82,18 +83,17 @@ fun FirstSyncBanner(
                         )
                         Spacer(Modifier.height(spacingXS()))
                         Text(
-                            runningSubtitle(state),
+                            runningSubtitle(display.subtitle),
                             color = Dimmed,
                             fontSize = textBodyM(),
                         )
                     }
                 }
-                if (state.albumsTotal > 0) {
+                val bar = display.barFraction
+                if (bar != null) {
                     Spacer(Modifier.height(spacingS()))
                     LinearProgressIndicator(
-                        progress = {
-                            (state.albums.toFloat() / state.albumsTotal.toFloat()).coerceIn(0f, 1f)
-                        },
+                        progress = { bar },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
@@ -223,14 +223,19 @@ fun FirstSyncBanner(
 }
 
 @Composable
-private fun runningSubtitle(state: FirstSyncBannerState.Running): String = when {
-    state.albumsTotal > 0 ->
-        stringResource(R.string.sync_banner_running_progress, state.albums, state.albumsTotal)
-    state.albums > 0 ->
-        stringResource(R.string.sync_banner_running_albums, state.albums)
-    state.tracks > 0 ->
-        stringResource(R.string.sync_banner_running_tracks, state.tracks)
-    else -> stringResource(R.string.sync_banner_running_body)
+private fun runningSubtitle(subtitle: FirstSyncRunningSubtitle): String = when (subtitle) {
+    FirstSyncRunningSubtitle.Working ->
+        stringResource(R.string.sync_banner_running_body)
+    is FirstSyncRunningSubtitle.AlbumsSoFar ->
+        stringResource(R.string.sync_banner_running_albums, subtitle.count)
+    is FirstSyncRunningSubtitle.AlbumsOfTotal ->
+        stringResource(R.string.sync_banner_running_progress, subtitle.current, subtitle.total)
+    is FirstSyncRunningSubtitle.TrackDrain ->
+        stringResource(R.string.sync_banner_running_track_drain, subtitle.current, subtitle.total)
+    is FirstSyncRunningSubtitle.TracksSoFar ->
+        stringResource(R.string.sync_banner_running_tracks, subtitle.count)
+    is FirstSyncRunningSubtitle.Phase ->
+        stringResource(R.string.sync_banner_running_phase, subtitle.phase)
 }
 
 /** Shimmer-ish placeholders while first sync runs and Home has no catalog yet. */

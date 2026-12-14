@@ -16,7 +16,12 @@ import androidx.core.app.ServiceCompat
 import com.lucasdss.ftpmusic.app.MainActivity
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.db.MetadataSyncWorker
+import com.lucasdss.ftpmusic.app.data.db.SyncStatus
 import com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog
+import com.lucasdss.ftpmusic.app.ui.library.FirstSyncBannerState
+import com.lucasdss.ftpmusic.app.ui.library.FirstSyncRunningSubtitle
+import com.lucasdss.ftpmusic.app.ui.library.toDisplay
+import com.lucasdss.ftpmusic.app.ui.library.toFirstSyncBanner
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -71,27 +76,7 @@ class LibrarySyncService : Service() {
                 } else {
                     getString(R.string.library_sync_notif_title)
                 }
-                val body = when {
-                    status.albumsTotal > 0 ->
-                        getString(
-                            R.string.sync_banner_notif_progress,
-                            status.albums,
-                            status.albumsTotal,
-                        )
-                    status.albums > 0 ->
-                        getString(R.string.sync_banner_notif_albums, status.albums)
-                    status.phase == "tracks" && status.albumTracksProgressTotal > 0 ->
-                        getString(
-                            R.string.sync_banner_notif_tracks,
-                            status.albumTracksProgress,
-                        )
-                    status.trackCount > 0 ->
-                        getString(R.string.sync_banner_notif_tracks, status.trackCount)
-                    status.phase.isNotBlank() && status.phase != "idle" ->
-                        getString(R.string.library_sync_notif_phase, status.phase)
-                    firstLogin -> getString(R.string.sync_banner_notif_working)
-                    else -> getString(R.string.library_sync_notif_body)
-                }
+                val body = progressBody(status, firstLogin)
                 val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(NOTIFICATION_ID, buildNotification(title, body, status))
                 if (!status.isRunning &&
@@ -177,10 +162,42 @@ class LibrarySyncService : Service() {
         }
     }
 
+    private fun progressBody(status: SyncStatus, firstLogin: Boolean): String {
+        val mapped = status.toFirstSyncBanner(active = true)
+        if (mapped is FirstSyncBannerState.Running) {
+            return when (val subtitle = mapped.toDisplay().subtitle) {
+                FirstSyncRunningSubtitle.Working ->
+                    if (firstLogin) {
+                        getString(R.string.sync_banner_notif_working)
+                    } else {
+                        getString(R.string.library_sync_notif_body)
+                    }
+                is FirstSyncRunningSubtitle.AlbumsSoFar ->
+                    getString(R.string.sync_banner_notif_albums, subtitle.count)
+                is FirstSyncRunningSubtitle.AlbumsOfTotal ->
+                    getString(R.string.sync_banner_notif_progress, subtitle.current, subtitle.total)
+                is FirstSyncRunningSubtitle.TrackDrain ->
+                    getString(R.string.sync_banner_notif_track_drain, subtitle.current, subtitle.total)
+                is FirstSyncRunningSubtitle.TracksSoFar ->
+                    getString(R.string.sync_banner_notif_tracks, subtitle.count)
+                is FirstSyncRunningSubtitle.Phase ->
+                    getString(R.string.sync_banner_notif_phase, subtitle.phase)
+            }
+        }
+        if (status.phase.isNotBlank() && status.phase != "idle") {
+            return getString(R.string.library_sync_notif_phase, status.phase)
+        }
+        return if (firstLogin) {
+            getString(R.string.sync_banner_notif_working)
+        } else {
+            getString(R.string.library_sync_notif_body)
+        }
+    }
+
     private fun buildNotification(
         title: String,
         body: String,
-        status: com.lucasdss.ftpmusic.app.data.db.SyncStatus?,
+        status: SyncStatus?,
     ): Notification {
         val launch = Intent(this, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
@@ -198,12 +215,23 @@ class LibrarySyncService : Service() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-        val total = status?.albumsTotal ?: 0
-        val albums = status?.albums ?: 0
-        if (total > 0) {
-            builder.setProgress(total, albums.coerceAtMost(total), false)
-        } else if (status?.isRunning == true) {
-            builder.setProgress(0, 0, true)
+        val running = status?.takeIf { it.isRunning }?.toFirstSyncBanner(active = true)
+            as? FirstSyncBannerState.Running
+        val display = running?.toDisplay()
+        when {
+            display?.barFraction != null -> {
+                when (val subtitle = display.subtitle) {
+                    is FirstSyncRunningSubtitle.AlbumsOfTotal ->
+                        builder.setProgress(subtitle.total, subtitle.current, false)
+                    is FirstSyncRunningSubtitle.TrackDrain ->
+                        builder.setProgress(subtitle.total, subtitle.current, false)
+                    else -> {
+                        val pct = (display.barFraction * 100).toInt().coerceIn(0, 100)
+                        builder.setProgress(100, pct, false)
+                    }
+                }
+            }
+            status?.isRunning == true -> builder.setProgress(0, 0, true)
         }
         return builder.build()
     }

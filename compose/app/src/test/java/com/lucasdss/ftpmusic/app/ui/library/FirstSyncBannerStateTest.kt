@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.ui.library
 
 import com.lucasdss.ftpmusic.app.data.db.SyncStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,15 +17,27 @@ class FirstSyncBannerStateTest {
     }
 
     @Test
-    fun `running maps albums and tracks`() {
+    fun `running maps albums tracks phase and drain`() {
         val mapped = SyncStatus(
             isRunning = true,
-            phase = "albums",
+            phase = "tracks",
             albums = 12,
             albumsTotal = 100,
             trackCount = 40,
+            albumTracksProgress = 7,
+            albumTracksProgressTotal = 50,
         ).toFirstSyncBanner(active = true)
-        assertEquals(FirstSyncBannerState.Running(albums = 12, albumsTotal = 100, tracks = 40), mapped)
+        assertEquals(
+            FirstSyncBannerState.Running(
+                albums = 12,
+                albumsTotal = 100,
+                tracks = 40,
+                phase = "tracks",
+                albumTracksProgress = 7,
+                albumTracksProgressTotal = 50,
+            ),
+            mapped,
+        )
     }
 
     @Test
@@ -89,5 +102,77 @@ class FirstSyncBannerStateTest {
     fun `paused cellular hardLocal flag`() {
         assertTrue(FirstSyncBannerState.PausedCellular(hardLocal = true).hardLocal)
         assertTrue(!FirstSyncBannerState.PausedCellular(hardLocal = false).hardLocal)
+    }
+
+    @Test
+    fun `placeholder 0 of 1 is Working not AlbumsOfTotal`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 0,
+            albumsTotal = 1,
+            phase = "albums",
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.Working, display.subtitle)
+        assertNull(display.barFraction)
+    }
+
+    @Test
+    fun `albums so far when total unknown`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 120,
+            albumsTotal = 0,
+            phase = "albums",
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.AlbumsSoFar(120), display.subtitle)
+        assertNull(display.barFraction)
+    }
+
+    @Test
+    fun `albums of total with real denominator`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 12,
+            albumsTotal = 100,
+            phase = "albums",
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.AlbumsOfTotal(12, 100), display.subtitle)
+        assertEquals(0.12f, display.barFraction!!, 0.001f)
+    }
+
+    @Test
+    fun `tracks phase prefers drain over frozen album totals`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 100,
+            albumsTotal = 100,
+            tracks = 400,
+            phase = "tracks",
+            albumTracksProgress = 25,
+            albumTracksProgressTotal = 100,
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.TrackDrain(25, 100), display.subtitle)
+        assertEquals(0.25f, display.barFraction!!, 0.001f)
+    }
+
+    @Test
+    fun `tracks phase falls back to corpus count without drain total`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 50,
+            albumsTotal = 50,
+            tracks = 900,
+            phase = "tracks",
+            albumTracksProgress = 0,
+            albumTracksProgressTotal = 0,
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.TracksSoFar(900), display.subtitle)
+        assertNull(display.barFraction)
+    }
+
+    @Test
+    fun `other phases show phase label without bar`() {
+        val display = FirstSyncBannerState.Running(
+            albums = 50,
+            albumsTotal = 50,
+            phase = "artists",
+        ).toDisplay()
+        assertEquals(FirstSyncRunningSubtitle.Phase("artists"), display.subtitle)
+        assertNull(display.barFraction)
     }
 }

@@ -12,6 +12,8 @@
     <string name="sync_banner_running_progress">Albums %1$d of %2$d</string>
     <string name="sync_banner_running_albums">%1$d albums so far</string>
     <string name="sync_banner_running_tracks">%1$d tracks so far</string>
+    <string name="sync_banner_running_track_drain">Album tracks %1$d of %2$d</string>
+    <string name="sync_banner_running_phase">Syncing %1$s…</string>
     <string name="sync_banner_done_title">Library ready</string>
     <string name="sync_banner_done_body">%1$d albums · %2$d tracks</string>
     <string name="sync_banner_error_title">Sync failed</string>
@@ -38,6 +40,8 @@
     <string name="sync_banner_notif_progress">%1$d of %2$d albums</string>
     <string name="sync_banner_notif_albums">%1$d albums so far</string>
     <string name="sync_banner_notif_tracks">%1$d tracks so far</string>
+    <string name="sync_banner_notif_track_drain">%1$d of %2$d album tracks</string>
+    <string name="sync_banner_notif_phase">Syncing %1$s…</string>
     <string name="sync_banner_notif_complete_title">Library ready</string>
     <string name="sync_banner_notif_complete_text">%1$d albums · %2$d tracks</string>
     <string name="sync_banner_notif_error_title">Library sync failed</string>

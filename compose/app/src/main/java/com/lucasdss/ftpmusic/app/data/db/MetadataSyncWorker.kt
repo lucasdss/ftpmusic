@@ -844,6 +844,13 @@ class MetadataSyncWorker(
                 }
             }
             page++
+            // Home first-login banner: live “N albums so far” (total unknown until walk ends).
+            _status.value = _status.value.copy(
+                phase = "albums",
+                albums = allAlbums.size,
+                albumsTotal = 0,
+                isRunning = true,
+            )
             if (albums.size < PAGE_SIZE) break
             if (newOnPage == 0) {
                 // Offset-ignoring / looping servers: partial walk must not FULL-diff-delete.
