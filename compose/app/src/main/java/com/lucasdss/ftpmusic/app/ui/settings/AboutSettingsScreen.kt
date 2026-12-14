@@ -222,6 +222,62 @@ fun AboutSettingsScreen(
 
             Spacer(Modifier.height(24.dp))
 
+            SectionLabel(stringResource(R.string.settings_session_sidecar_label))
+            SectionCard {
+                Column(
+                    Modifier
+                        .padding(horizontal = spacingL(), vertical = spacingM())
+                        .testTag("settings_session_sidecar"),
+                ) {
+                    if (!state.sessionSidecarAvailable) {
+                        MetricRow(
+                            stringResource(R.string.settings_session_sidecar_label),
+                            stringResource(R.string.settings_session_sidecar_unavailable),
+                        )
+                    } else {
+                        MetricRow(
+                            stringResource(R.string.settings_session_version),
+                            state.sessionVersion.ifBlank { "—" },
+                            state.sessionBuild.takeIf { it.isNotBlank() }?.let {
+                                "${stringResource(R.string.settings_session_build)}: $it"
+                            },
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_protocol),
+                            state.sessionProtocolVersion.toString(),
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_push),
+                            state.sessionPush.ifBlank { "—" },
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_nd),
+                            if (state.sessionNdReachable) "yes" else "no",
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_capabilities),
+                            state.sessionCapabilities.joinToString(", ").ifBlank { "—" },
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_party),
+                            if (state.partyAvailable) "on" else "off",
+                        )
+                        SectionDivider()
+                        MetricRow(
+                            stringResource(R.string.settings_session_library_upload),
+                            if (state.libraryUploadAvailable) "on" else "off",
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
             SectionLabel("Advanced / Developer")
             SectionCard {
                 SectionToggleRow(

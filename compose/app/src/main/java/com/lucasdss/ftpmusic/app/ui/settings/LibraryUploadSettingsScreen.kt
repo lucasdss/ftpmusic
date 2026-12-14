@@ -104,6 +104,15 @@ fun LibraryUploadSettingsScreen(
                 fontSize = textBodyM(),
                 modifier = Modifier.padding(bottom = 16.dp),
             )
+            if (!state.uploadAvailable) {
+                Text(
+                    stringResource(R.string.settings_library_upload_unavailable),
+                    color = Color.White,
+                    fontSize = textBodyM(),
+                    modifier = Modifier.testTag("library_upload_unavailable"),
+                )
+                return@Column
+            }
             if (!state.signedIn) {
                 Text(
                     stringResource(R.string.settings_library_upload_offline),

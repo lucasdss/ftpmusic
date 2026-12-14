@@ -37,7 +37,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok, version, protocolVersion]
+                required: [ok, version, protocolVersion, capabilities]
                 properties:
                   ok: { type: boolean }
                   version:
@@ -50,6 +50,17 @@ paths:
                     description: SSE welcome/delta contract (2 = compact deltas; ADR-0178)
                   ndReachable: { type: boolean }
                   push: { type: string, enum: [sse, sse+ws], example: sse }
+                  build:
+                    type: string
+                    description: Gateway build stamp (git describe / revision)
+                  capabilities:
+                    type: array
+                    items: { type: string }
+                    description: >
+                      Feature tokens. Clients enable UI only for advertised caps.
+                      Known: party, party.listen_along, library.upload, library.pair.
+                      library.* only when MUSIC_UPLOAD_ROOT is configured.
+                    example: [party, party.listen_along]
 
   /rest/ext/party/sessions:
     post:

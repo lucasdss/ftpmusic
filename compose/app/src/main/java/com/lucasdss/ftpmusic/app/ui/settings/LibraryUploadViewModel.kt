@@ -8,6 +8,7 @@ import com.lucasdss.ftpmusic.app.data.library.LibraryPairSession
 import com.lucasdss.ftpmusic.app.data.library.LibrarySessionApi
 import com.lucasdss.ftpmusic.app.data.library.LibrarySessionClient
 import com.lucasdss.ftpmusic.app.data.library.LibrarySessionException
+import com.lucasdss.ftpmusic.app.party.PartyHealthProbe
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -20,6 +21,7 @@ import kotlinx.coroutines.withContext
 
 data class LibraryUploadUiState(
     val signedIn: Boolean = false,
+    val uploadAvailable: Boolean = false,
     val loading: Boolean = false,
     val errorRes: Int? = null,
     val pendingCode: String? = null,
@@ -32,14 +34,23 @@ data class LibraryUploadUiState(
 class LibraryUploadViewModel(
     private val api: LibrarySessionApi,
     private val io: CoroutineDispatcher,
+    private val probeUploadAvailable: suspend () -> Boolean,
     private val deviceLabel: () -> String = {
         Build.MODEL.take(64).ifBlank { "Android" }
     },
 ) : ViewModel() {
     @Inject
-    constructor(client: LibrarySessionClient, io: CoroutineDispatcher) : this(
+    constructor(
+        client: LibrarySessionClient,
+        io: CoroutineDispatcher,
+        healthProbe: PartyHealthProbe,
+    ) : this(
         api = client,
         io = io,
+        probeUploadAvailable = {
+            healthProbe.probe()
+            healthProbe.isLibraryUploadAvailable()
+        },
     )
 
     private val _state = MutableStateFlow(LibraryUploadUiState())
@@ -50,16 +61,28 @@ class LibraryUploadViewModel(
     }
 
     fun refresh() {
-        if (!api.signedIn()) {
-            _state.value = LibraryUploadUiState(signedIn = false)
-            return
-        }
         viewModelScope.launch {
+            val uploadAvailable = runCatching { probeUploadAvailable() }.getOrDefault(false)
+            if (!api.signedIn()) {
+                _state.value = LibraryUploadUiState(
+                    signedIn = false,
+                    uploadAvailable = uploadAvailable,
+                )
+                return@launch
+            }
+            if (!uploadAvailable) {
+                _state.value = LibraryUploadUiState(
+                    signedIn = true,
+                    uploadAvailable = false,
+                    errorRes = R.string.settings_library_upload_unavailable,
+                )
+                return@launch
+            }
             runCatching { withContext(io) { api.list() } }
                 .onSuccess { sessions ->
                     val now = System.currentTimeMillis()
-                    val hasPending = sessions.any { row -> row.status == "pending" }
                     _state.update { st ->
+                        val hasPending = sessions.any { row -> row.status == "pending" }
                         val expired = st.pendingExpiresAtMillis != 0L && now >= st.pendingExpiresAtMillis
                         val pendingCode = when {
                             hasPending -> st.pendingCode
@@ -69,6 +92,7 @@ class LibraryUploadViewModel(
                         }
                         st.copy(
                             signedIn = true,
+                            uploadAvailable = true,
                             loading = false,
                             sessions = sessions,
                             pendingCode = pendingCode,
@@ -78,7 +102,12 @@ class LibraryUploadViewModel(
                 }
                 .onFailure { e ->
                     _state.update {
-                        it.copy(signedIn = true, loading = false, errorRes = mapError(e))
+                        it.copy(
+                            signedIn = true,
+                            uploadAvailable = true,
+                            loading = false,
+                            errorRes = mapError(e),
+                        )
                     }
                 }
         }
@@ -87,7 +116,18 @@ class LibraryUploadViewModel(
     fun start() {
         if (!api.signedIn() || _state.value.loading) return
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorRes = null) }
+            val uploadAvailable = runCatching { probeUploadAvailable() }.getOrDefault(false)
+            if (!uploadAvailable) {
+                _state.update {
+                    it.copy(
+                        uploadAvailable = false,
+                        loading = false,
+                        errorRes = R.string.settings_library_upload_unavailable,
+                    )
+                }
+                return@launch
+            }
+            _state.update { it.copy(loading = true, errorRes = null, uploadAvailable = true) }
             runCatching {
                 withContext(io) {
                     api.start(deviceLabel())
@@ -96,6 +136,7 @@ class LibraryUploadViewModel(
                 _state.update {
                     it.copy(
                         loading = false,
+                        uploadAvailable = true,
                         pendingCode = started.code,
                         pendingExpiresAtMillis = System.currentTimeMillis() + started.expiresIn * 1000L,
                         pageUrl = started.pageUrl,

@@ -47,6 +47,36 @@ class DiagnosticLogTest {
     }
 
     @Test
+    fun snapshot_sessionSidecarUnavailable() {
+        val snap = DiagnosticLog.snapshot(
+            context,
+            offline = false,
+            reachable = true,
+            sessionSidecarAvailable = false,
+        )
+        assertTrue(snap.contains("sessionSidecar=unavailable"))
+        assertFalse(snap.contains("sessionCapabilities="))
+    }
+
+    @Test
+    fun snapshot_sessionSidecarCapabilities() {
+        val snap = DiagnosticLog.snapshot(
+            context,
+            offline = false,
+            reachable = true,
+            sessionSidecarAvailable = true,
+            sessionVersion = "1",
+            sessionBuild = "deadbeef",
+            sessionProtocolVersion = 2,
+            sessionPush = "sse",
+            sessionNdReachable = true,
+            sessionCapabilities = listOf("party", "library.upload"),
+        )
+        assertTrue(snap.contains("sessionSidecar version=1 build=deadbeef protocolVersion=2"))
+        assertTrue(snap.contains("sessionCapabilities=party,library.upload"))
+    }
+
+    @Test
     fun snapshot_omitsLibraryCountsWhenUnset() {
         val snap = DiagnosticLog.snapshot(context, offline = false, reachable = true)
         assertFalse(snap.contains("albums="))

@@ -71,10 +71,25 @@ data class PartyHealth(
     val push: String = "sse",
     /** SSE/CAS wire contract; absent on legacy sidecars → 0. */
     val protocolVersion: Int = 0,
+    /** REST ext generation ("1"); empty when health missing. */
+    val version: String = "",
+    /** Gateway build stamp; empty when unavailable. */
+    val build: String = "",
+    /** Feature tokens from /rest/ext/party/health; empty = ND-only or legacy. */
+    val capabilities: List<String> = emptyList(),
 ) {
-    /** Feature-detect gate: process up and protocol at least [EXPECTED_PROTOCOL_VERSION]. */
-    fun isUsable(): Boolean =
-        ok && protocolVersion >= EXPECTED_PROTOCOL_VERSION
+    /** Party chrome: protocol floor, plus `party` when capabilities are advertised. */
+    fun isUsable(): Boolean {
+        if (!ok || protocolVersion < EXPECTED_PROTOCOL_VERSION) return false
+        if (capabilities.isEmpty()) return true // pre-capabilities sidecars
+        return hasCapability(CAP_PARTY)
+    }
+
+    fun isLibraryUploadAvailable(): Boolean =
+        ok && hasCapability(CAP_LIBRARY_UPLOAD)
+
+    fun hasCapability(token: String): Boolean =
+        capabilities.any { it.equals(token, ignoreCase = true) }
 
     fun isProtocolOutdated(): Boolean =
         ok && protocolVersion < EXPECTED_PROTOCOL_VERSION
@@ -82,6 +97,10 @@ data class PartyHealth(
     companion object {
         /** Matches SSE welcome.protocolVersion (ADR-0178 compact deltas). */
         const val EXPECTED_PROTOCOL_VERSION: Int = 2
+        const val CAP_PARTY = "party"
+        const val CAP_PARTY_LISTEN_ALONG = "party.listen_along"
+        const val CAP_LIBRARY_UPLOAD = "library.upload"
+        const val CAP_LIBRARY_PAIR = "library.pair"
     }
 }
 

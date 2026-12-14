@@ -76,6 +76,13 @@ object DiagnosticLog {
         lastSyncOutcome: String = "",
         softStopStreak: Int = -1,
         lastDrainCompleteMs: Long = -1L,
+        sessionSidecarAvailable: Boolean? = null,
+        sessionVersion: String = "",
+        sessionBuild: String = "",
+        sessionProtocolVersion: Int = -1,
+        sessionPush: String = "",
+        sessionNdReachable: Boolean? = null,
+        sessionCapabilities: List<String> = emptyList(),
     ): String {
         val header = buildString {
             appendLine("ftpmusic diagnostics")
@@ -83,6 +90,24 @@ object DiagnosticLog {
             appendLine("sdk=${Build.VERSION.SDK_INT} model=${Build.MODEL}")
             appendLine("offline=$offline reachable=$reachable")
             appendLine("lastFullSyncMs=$lastFullSyncMs lastDeltaSyncMs=$lastDeltaSyncMs")
+            if (sessionSidecarAvailable != null) {
+                if (sessionSidecarAvailable) {
+                    appendLine(
+                        "sessionSidecar version=${sessionVersion.ifEmpty { "-" }} " +
+                            "build=${sessionBuild.ifEmpty { "-" }} " +
+                            "protocolVersion=$sessionProtocolVersion " +
+                            "push=${sessionPush.ifEmpty { "-" }} " +
+                            "ndReachable=${sessionNdReachable == true}",
+                    )
+                    appendLine(
+                        "sessionCapabilities=${
+                            if (sessionCapabilities.isEmpty()) "-" else sessionCapabilities.joinToString(",")
+                        }",
+                    )
+                } else {
+                    appendLine("sessionSidecar=unavailable")
+                }
+            }
             if (syncIntervalHours >= 0) {
                 appendLine("syncIntervalHours=$syncIntervalHours")
             }

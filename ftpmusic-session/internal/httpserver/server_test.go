@@ -46,6 +46,61 @@ func TestHealthEndpoints(t *testing.T) {
 	if !body.OK || body.Version != "1" || body.ProtocolVersion != 2 || body.Push != "sse" {
 		t.Fatalf("%+v", body)
 	}
+	if body.Build == "" {
+		t.Fatal("expected build stamp")
+	}
+	wantCaps := map[string]bool{model.CapParty: true, model.CapPartyListenAlong: true}
+	if len(body.Capabilities) != 2 {
+		t.Fatalf("capabilities without upload root: %+v", body.Capabilities)
+	}
+	for _, c := range body.Capabilities {
+		if !wantCaps[c] {
+			t.Fatalf("unexpected cap %q in %+v", c, body.Capabilities)
+		}
+	}
+}
+
+func TestPartyHealthAdvertisesLibraryWhenUploadConfigured(t *testing.T) {
+	dir := t.TempDir()
+	store, err := kv.Open(filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gw, err := proxy.New("http://127.0.0.1:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := sse.NewHub()
+	svc := party.NewService(store, hub, gw, auth.NewValidator(gw, time.Minute), 4*time.Hour, 45*time.Second, "http://example.test", 30)
+	cfg := config.Config{
+		StaticDir:       filepath.Join(dir, "static"),
+		SSEHeartbeat:    time.Second,
+		PublicBaseURL:   "http://example.test",
+		MusicUploadRoot: filepath.Join(dir, "music"),
+	}
+	api := New(cfg, gw, svc, hub, slog.Default())
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+
+	res, err := http.Get(srv.URL + "/rest/ext/party/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body model.HealthResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range body.Capabilities {
+		got[c] = true
+	}
+	for _, need := range []string{model.CapParty, model.CapPartyListenAlong, model.CapLibraryUpload, model.CapLibraryPair} {
+		if !got[need] {
+			t.Fatalf("missing %s in %+v", need, body.Capabilities)
+		}
+	}
 }
 
 func TestMetricsEndpoint(t *testing.T) {

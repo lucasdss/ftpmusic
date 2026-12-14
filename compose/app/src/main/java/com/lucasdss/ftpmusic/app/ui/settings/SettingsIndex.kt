@@ -41,6 +41,8 @@ data class SettingNode(
     val defaultAnchor: String? = null,
     /** Keyword fragment → scroll anchor (first match wins). */
     val keywordAnchors: Map<String, String> = emptyMap(),
+    /** When false, hub/search omit the row (capability-gated leaves). */
+    val visibleWhen: (SettingsUiState) -> Boolean = { true },
     val summaryProvider: (SettingsUiState, Context) -> String,
 )
 
@@ -95,7 +97,14 @@ object SettingsIndex {
                 "revoke",
             ),
             testTag = "settings_nav_library_upload",
-            summaryProvider = { _, ctx -> ctx.getString(R.string.settings_summary_library_upload) },
+            visibleWhen = { it.libraryUploadAvailable },
+            summaryProvider = { state, ctx ->
+                if (state.libraryUploadAvailable) {
+                    ctx.getString(R.string.settings_summary_library_upload)
+                } else {
+                    ctx.getString(R.string.settings_summary_library_upload_unavailable)
+                }
+            },
         ),
         SettingNode(
             id = "playback",
@@ -420,10 +429,14 @@ object SettingsIndex {
     /**
      * Case-insensitive match on title (resolved), live summary, and curated keywords.
      */
+    fun visibleNodes(state: SettingsUiState): List<SettingNode> =
+        nodes.filter { it.visibleWhen(state) }
+
     fun filter(query: String, state: SettingsUiState, context: Context): List<SettingNode> {
+        val visible = visibleNodes(state)
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return nodes
-        return nodes.filter { node ->
+        if (q.isEmpty()) return visible
+        return visible.filter { node ->
             val title = context.getString(node.titleRes).lowercase()
             val summary = node.summaryProvider(state, context).lowercase()
             title.contains(q) ||

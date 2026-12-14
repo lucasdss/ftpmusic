@@ -41,9 +41,12 @@ class SettingsIndexTest {
     }
 
     @Test
-    fun `empty query returns all nodes`() {
-        val all = SettingsIndex.filter("", SettingsUiState(), context)
+    fun `empty query returns visible nodes`() {
+        val all = SettingsIndex.filter("", SettingsUiState(libraryUploadAvailable = true), context)
         assertTrue(all.size == SettingsIndex.nodes.size)
+        val withoutUpload = SettingsIndex.filter("", SettingsUiState(libraryUploadAvailable = false), context)
+        assertTrue(withoutUpload.none { it.route == SettingsRoutes.LIBRARY_UPLOAD })
+        assertEquals(SettingsIndex.nodes.size - 1, withoutUpload.size)
     }
 
     @Test
@@ -124,7 +127,17 @@ class SettingsIndexTest {
         val node = SettingsIndex.nodes.first { it.route == SettingsRoutes.LIBRARY_UPLOAD }
         assertEquals(R.string.settings_group_account, node.groupRes)
         assertTrue(node.keywords.any { it.contains("pairing", ignoreCase = true) })
-        val hits = SettingsIndex.filter("upload code", SettingsUiState(), context)
+        val hits = SettingsIndex.filter(
+            "upload code",
+            SettingsUiState(libraryUploadAvailable = true),
+            context,
+        )
         assertTrue(hits.any { it.route == SettingsRoutes.LIBRARY_UPLOAD })
+        val hidden = SettingsIndex.filter(
+            "upload code",
+            SettingsUiState(libraryUploadAvailable = false),
+            context,
+        )
+        assertTrue(hidden.none { it.route == SettingsRoutes.LIBRARY_UPLOAD })
     }
 }

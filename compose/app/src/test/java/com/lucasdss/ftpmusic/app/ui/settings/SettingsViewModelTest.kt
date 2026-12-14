@@ -120,7 +120,10 @@ class SettingsViewModelTest {
         },
         mockk(relaxed = true), // coverStylePackPreference
         mockk(relaxed = true), // coverCatalog
-        mockk(relaxed = true), // partyHealthProbe
+        mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
+            every { probe.last } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+            coEvery { probe.probe() } returns null
+        },
         mockk(relaxed = true), // partySessionController
     )
 

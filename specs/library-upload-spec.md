@@ -24,7 +24,9 @@ link, not an admin upload scope.
 3. A process-wide pipeline sniffs magic bytes before any operator script and
    publishes with `link(2)`.
 4. Empty `MUSIC_UPLOAD_ROOT` leaves the feature off (`501` before the body
-   is read). A missing private directory is a clear `503`.
+   is read). A missing private directory is a clear `503`. Health
+   `capabilities` omit `library.upload` / `library.pair` when upload is off;
+   see [session-capabilities-spec.md](session-capabilities-spec.md).
 
 ## Non-goals
 

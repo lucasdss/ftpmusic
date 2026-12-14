@@ -41,6 +41,7 @@
     <string name="settings_summary_profile">Listening stats &amp; recently played</string>
     <string name="settings_summary_shares">Guest links anyone can play</string>
     <string name="settings_summary_library_upload">Pair a browser to upload tracks</string>
+    <string name="settings_summary_library_upload_unavailable">Uploads not available on this server</string>
     <string name="settings_summary_server_empty">Not configured</string>
     <string name="settings_shares_title">Shared links</string>
     <string name="settings_shares_hint">Guest links from Share on a track. Anyone with the URL can play until it expires.</string>
@@ -136,6 +137,17 @@
     <string name="settings_library_upload_failed">Could not talk to the library service</string>
     <string name="settings_library_upload_limit">Too many sessions. Revoke one first.</string>
     <string name="settings_library_upload_disabled">Uploads are turned off on this server</string>
+    <string name="settings_library_upload_unavailable">Uploads not available on this server</string>
+    <string name="settings_session_sidecar_label">SESSION SIDECAR</string>
+    <string name="settings_session_sidecar_unavailable">Unavailable (Navidrome-only or offline)</string>
+    <string name="settings_session_version">API version</string>
+    <string name="settings_session_build">Build</string>
+    <string name="settings_session_protocol">Protocol</string>
+    <string name="settings_session_push">Push</string>
+    <string name="settings_session_nd">Navidrome reachable</string>
+    <string name="settings_session_capabilities">Capabilities</string>
+    <string name="settings_session_party">Party</string>
+    <string name="settings_session_library_upload">Library upload</string>
     <string name="settings_library_upload_revoke">Revoke</string>
     <string name="settings_library_upload_stop_all">Stop all</string>
     <string name="settings_library_upload_stop_title">Stop all upload sessions?</string>

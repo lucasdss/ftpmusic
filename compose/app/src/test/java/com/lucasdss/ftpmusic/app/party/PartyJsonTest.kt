@@ -16,7 +16,38 @@ class PartyJsonTest {
         assertTrue(h.ndReachable)
         assertEquals("sse", h.push)
         assertEquals(2, h.protocolVersion)
+        assertTrue(h.isUsable()) // legacy empty capabilities still unlock party
+        assertFalse(h.isLibraryUploadAvailable())
+    }
+
+    @Test
+    fun parseHealth_withCapabilities() {
+        val h = PartyJson.parseHealth(
+            """
+            {
+              "ok":true,"ndReachable":true,"push":"sse","version":"1","protocolVersion":2,
+              "build":"abc123","capabilities":["party","party.listen_along","library.upload","library.pair"]
+            }
+            """.trimIndent(),
+        )
+        assertEquals("1", h.version)
+        assertEquals("abc123", h.build)
+        assertEquals(4, h.capabilities.size)
         assertTrue(h.isUsable())
+        assertTrue(h.isLibraryUploadAvailable())
+        assertTrue(h.hasCapability(PartyHealth.CAP_PARTY))
+    }
+
+    @Test
+    fun parseHealth_partyCapMissing_notUsable() {
+        val h = PartyJson.parseHealth(
+            """
+            {"ok":true,"ndReachable":true,"push":"sse","version":"1","protocolVersion":2,
+             "capabilities":["library.upload"]}
+            """.trimIndent(),
+        )
+        assertFalse(h.isUsable())
+        assertTrue(h.isLibraryUploadAvailable())
     }
 
     @Test

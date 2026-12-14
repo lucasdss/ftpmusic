@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/buildinfo"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/config"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/model"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/party"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
@@ -114,12 +116,18 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePartyHealth(w http.ResponseWriter, r *http.Request) {
 	reachable := s.gw.Ping("ftpmusic-session", "1.16.1")
 	metrics.SetNDReachable(reachable)
+	caps := []string{model.CapParty, model.CapPartyListenAlong}
+	if strings.TrimSpace(s.cfg.MusicUploadRoot) != "" {
+		caps = append(caps, model.CapLibraryUpload, model.CapLibraryPair)
+	}
 	writeJSON(w, http.StatusOK, party.HealthResponse{
 		OK:              true,
 		Version:         "1",
 		ProtocolVersion: 2,
 		NDReachable:     reachable,
 		Push:            "sse",
+		Build:           buildinfo.String(),
+		Capabilities:    caps,
 	})
 }
 

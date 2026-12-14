@@ -9,8 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
- * Feature-detects Web Jam sidecar via GET /rest/ext/party/health.
- * Call after successful server connect/save.
+ * Feature-detects the session sidecar via GET /rest/ext/party/health.
+ * Call after successful server connect/save (and on Settings refresh).
+ * Missing/404 health ⇒ empty capabilities (ND-only Subsonic still works).
  */
 @Singleton
 class PartyHealthProbe @Inject constructor(
@@ -19,6 +20,9 @@ class PartyHealthProbe @Inject constructor(
     private val _available = MutableStateFlow(false)
     val available: StateFlow<Boolean> = _available.asStateFlow()
 
+    private val _libraryUploadAvailable = MutableStateFlow(false)
+    val libraryUploadAvailable: StateFlow<Boolean> = _libraryUploadAvailable.asStateFlow()
+
     private val _last = MutableStateFlow<PartyHealth?>(null)
     val last: StateFlow<PartyHealth?> = _last.asStateFlow()
 
@@ -26,8 +30,11 @@ class PartyHealthProbe @Inject constructor(
         val health = api.probeHealth()
         _last.value = health
         _available.value = health?.isUsable() == true
+        _libraryUploadAvailable.value = health?.isLibraryUploadAvailable() == true
         health
     }
 
     fun isAvailable(): Boolean = _available.value
+
+    fun isLibraryUploadAvailable(): Boolean = _libraryUploadAvailable.value
 }

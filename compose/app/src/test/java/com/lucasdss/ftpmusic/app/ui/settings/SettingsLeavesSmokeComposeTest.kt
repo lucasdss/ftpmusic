@@ -194,7 +194,7 @@ class SettingsLeavesSmokeComposeTest {
     fun `library upload leaf shows start and empty sessions when signed in`() {
         composeRule.setContent {
             LibraryUploadSettingsScreen(
-                state = LibraryUploadUiState(signedIn = true),
+                state = LibraryUploadUiState(signedIn = true, uploadAvailable = true),
             )
         }
         composeRule.waitForIdle()
@@ -207,10 +207,24 @@ class SettingsLeavesSmokeComposeTest {
     @Test
     fun `library upload leaf shows offline when not signed in`() {
         composeRule.setContent {
-            LibraryUploadSettingsScreen(state = LibraryUploadUiState(signedIn = false))
+            LibraryUploadSettingsScreen(
+                state = LibraryUploadUiState(signedIn = false, uploadAvailable = true),
+            )
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library_upload_offline").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_upload_start").assertDoesNotExist()
+    }
+
+    @Test
+    fun `library upload leaf shows unavailable when capability missing`() {
+        composeRule.setContent {
+            LibraryUploadSettingsScreen(
+                state = LibraryUploadUiState(signedIn = true, uploadAvailable = false),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_upload_unavailable").assertIsDisplayed()
         composeRule.onNodeWithTag("library_upload_start").assertDoesNotExist()
     }
 
@@ -220,6 +234,7 @@ class SettingsLeavesSmokeComposeTest {
             LibraryUploadSettingsScreen(
                 state = LibraryUploadUiState(
                     signedIn = true,
+                    uploadAvailable = true,
                     pendingCode = "AB7K-2P9Q",
                     pendingExpiresAtMillis = System.currentTimeMillis() + 60_000,
                     pageUrl = "https://host/library",
@@ -251,6 +266,7 @@ class SettingsLeavesSmokeComposeTest {
             LibraryUploadSettingsScreen(
                 state = LibraryUploadUiState(
                     signedIn = true,
+                    uploadAvailable = true,
                     pendingCode = "AB7K-2P9Q",
                     pendingExpiresAtMillis = System.currentTimeMillis() + 60_000,
                     pageUrl = "https://host/library",

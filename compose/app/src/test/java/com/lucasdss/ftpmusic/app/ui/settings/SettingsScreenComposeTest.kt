@@ -107,11 +107,18 @@ class SettingsScreenComposeTest {
 
     @Test
     fun `hub navigates to library upload route`() {
-        val vm = mockViewModel(SettingsUiState())
+        val vm = mockViewModel(SettingsUiState(libraryUploadAvailable = true))
         var route: String? = null
         render(vm) { route = it }
         composeRule.onNodeWithTag("settings_nav_library_upload").performScrollTo().performClick()
         assert(route == settingsLeafRoute(SettingsRoutes.LIBRARY_UPLOAD))
+    }
+
+    @Test
+    fun `hub hides library upload when capability missing`() {
+        val vm = mockViewModel(SettingsUiState(libraryUploadAvailable = false))
+        render(vm)
+        composeRule.onNodeWithTag("settings_nav_library_upload").assertDoesNotExist()
     }
 
     @Test

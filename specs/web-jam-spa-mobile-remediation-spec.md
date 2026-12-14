@@ -71,7 +71,7 @@ Use reactive media-query subscription (not one-shot `matchMedia` during render).
 
 | Step | Behavior |
 |------|----------|
-| Health | `GET /rest/ext/party/health` gates Start Party |
+| Health | `GET /rest/ext/party/health` gates Start Party (`protocolVersion` + `capabilities`; see [session-capabilities-spec.md](session-capabilities-spec.md)) |
 | Create | `POST …/sessions` with host Subsonic auth + Dual `seedTrackIds` (ordered merge) |
 | Register | `POST …/playback-node` with `deviceId` |
 | Listen | SSE `…/events?role=playbackNode` → apply queue/transport to Dual/Cast |

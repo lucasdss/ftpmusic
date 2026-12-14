@@ -343,13 +343,25 @@ type ResolveResponse struct {
 // HealthResponse is the feature-detect payload.
 // Version is the REST ext API generation ("1"); ProtocolVersion matches SSE
 // welcome.protocolVersion (ADR-0178 compact deltas = 2).
+// Capabilities lists optional features (party, library.upload, …). Absent or
+// empty means the client must not enable those surfaces (ND-only bases).
 type HealthResponse struct {
-	OK              bool   `json:"ok"`
-	Version         string `json:"version"`
-	ProtocolVersion int    `json:"protocolVersion"`
-	NDReachable     bool   `json:"ndReachable"`
-	Push            string `json:"push"`
+	OK              bool     `json:"ok"`
+	Version         string   `json:"version"`
+	ProtocolVersion int      `json:"protocolVersion"`
+	NDReachable     bool     `json:"ndReachable"`
+	Push            string   `json:"push"`
+	Build           string   `json:"build,omitempty"`
+	Capabilities    []string `json:"capabilities"`
 }
+
+// Well-known capability tokens advertised on /rest/ext/party/health.
+const (
+	CapParty            = "party"
+	CapPartyListenAlong = "party.listen_along"
+	CapLibraryUpload    = "library.upload"
+	CapLibraryPair      = "library.pair"
+)
 
 // ConflictError carries a 409 snapshot.
 type ConflictError struct {

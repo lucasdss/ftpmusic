@@ -6,11 +6,22 @@ import org.json.JSONObject
 internal object PartyJson {
     fun parseHealth(raw: String): PartyHealth {
         val o = JSONObject(raw)
+        val caps = mutableListOf<String>()
+        val arr = o.optJSONArray("capabilities")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val c = arr.optString(i).trim()
+                if (c.isNotEmpty()) caps += c
+            }
+        }
         return PartyHealth(
             ok = o.optBoolean("ok", false),
             ndReachable = o.optBoolean("ndReachable", false),
             push = o.optString("push", "sse"),
             protocolVersion = o.optInt("protocolVersion", 0),
+            version = o.optString("version", ""),
+            build = o.optString("build", ""),
+            capabilities = caps,
         )
     }
 

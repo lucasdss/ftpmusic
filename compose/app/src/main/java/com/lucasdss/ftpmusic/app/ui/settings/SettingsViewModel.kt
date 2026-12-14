@@ -155,6 +155,16 @@ data class SettingsUiState(
     val defaultMusicRoleAvailable: Boolean = false,
     /** Play Store update check (Settings → About; ADR-0113). */
     val updateCheck: UpdateCheckUi = UpdateCheckUi.Idle,
+    /** Session sidecar probe (`GET /rest/ext/party/health`); false on ND-only. */
+    val sessionSidecarAvailable: Boolean = false,
+    val sessionVersion: String = "",
+    val sessionBuild: String = "",
+    val sessionProtocolVersion: Int = 0,
+    val sessionPush: String = "",
+    val sessionNdReachable: Boolean = false,
+    val sessionCapabilities: List<String> = emptyList(),
+    val partyAvailable: Boolean = false,
+    val libraryUploadAvailable: Boolean = false,
 )
 
 /** UI state for manual Play update check. */
@@ -664,8 +674,10 @@ class SettingsViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
+            runCatching { partyHealthProbe.probe() }
             val prefs = context.getSharedPreferences(MetadataSyncWorker.PREFS_NAME, Context.MODE_PRIVATE)
             val totalAlbums = metadataDao.albumCount()
+            val health = partyHealthProbe.last.value
             _state.value = _state.value.copy(
                 autoCacheBytes = cacheService.getAutoCacheBytes(),
                 downloadBytes = cacheService.getDownloadBytes(),
@@ -687,6 +699,15 @@ class SettingsViewModel @Inject constructor(
                 lyricsCount = lyricsCacheDao.count(),
                 genreCount = genreMixDao.genreCount(),
                 castDeviceName = com.lucasdss.ftpmusic.app.playback.PlayerHolder.castDeviceName,
+                sessionSidecarAvailable = health?.ok == true,
+                sessionVersion = health?.version.orEmpty(),
+                sessionBuild = health?.build.orEmpty(),
+                sessionProtocolVersion = health?.protocolVersion ?: 0,
+                sessionPush = health?.push.orEmpty(),
+                sessionNdReachable = health?.ndReachable == true,
+                sessionCapabilities = health?.capabilities.orEmpty(),
+                partyAvailable = health?.isUsable() == true,
+                libraryUploadAvailable = health?.isLibraryUploadAvailable() == true,
             )
         }
     }
@@ -1162,6 +1183,13 @@ class SettingsViewModel @Inject constructor(
             lastSyncOutcome = prefs.getString(MetadataSyncWorker.PREF_LAST_SYNC_OUTCOME, "") ?: "",
             softStopStreak = prefs.getInt(MetadataSyncWorker.PREF_SOFT_STOP_STREAK, -1),
             lastDrainCompleteMs = prefs.getLong(MetadataSyncWorker.PREF_LAST_DRAIN_COMPLETE_MS, -1L),
+            sessionSidecarAvailable = s.sessionSidecarAvailable,
+            sessionVersion = s.sessionVersion,
+            sessionBuild = s.sessionBuild,
+            sessionProtocolVersion = s.sessionProtocolVersion,
+            sessionPush = s.sessionPush,
+            sessionNdReachable = s.sessionNdReachable,
+            sessionCapabilities = s.sessionCapabilities,
         )
     }
 
