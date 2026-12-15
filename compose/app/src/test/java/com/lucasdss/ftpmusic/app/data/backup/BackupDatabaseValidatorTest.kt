@@ -22,7 +22,7 @@ class BackupDatabaseValidatorTest {
         val result = BackupDatabaseValidator.validate(
             dbFile = db,
             expectedUserVersion = 70,
-            maxUserVersion = 73,
+            maxUserVersion = 74,
         )
         assertTrue(result is BackupDatabaseValidator.Result.Ok)
     }
@@ -34,7 +34,7 @@ class BackupDatabaseValidatorTest {
         val result = BackupDatabaseValidator.validate(
             dbFile = db,
             expectedUserVersion = 1,
-            maxUserVersion = 73,
+            maxUserVersion = 74,
         )
         assertTrue(result is BackupDatabaseValidator.Result.Failed)
         assertTrue(
@@ -49,24 +49,36 @@ class BackupDatabaseValidatorTest {
         val result = BackupDatabaseValidator.validate(
             dbFile = db,
             expectedUserVersion = 1,
-            maxUserVersion = 73,
+            maxUserVersion = 74,
         )
         assertTrue(result is BackupDatabaseValidator.Result.Failed)
     }
 
     @Test
-    fun `rejects user_version mismatch with manifest`() {
+    fun `rejects manifest claiming newer than sqlite file`() {
         val db = tmp.newFile("mismatch.db")
         BackupTestFixtures.writeSqliteDb(db, userVersion = 70)
         val result = BackupDatabaseValidator.validate(
             dbFile = db,
             expectedUserVersion = 71,
-            maxUserVersion = 73,
+            maxUserVersion = 74,
         )
         assertTrue(result is BackupDatabaseValidator.Result.Failed)
         assertTrue(
             (result as BackupDatabaseValidator.Result.Failed).message.contains("does not match"),
         )
+    }
+
+    @Test
+    fun `accepts under-reported manifest roomDbVersion`() {
+        val db = tmp.newFile("underreport.db")
+        BackupTestFixtures.writeSqliteDb(db, userVersion = 74)
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 73,
+            maxUserVersion = 74,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Ok)
     }
 
     @Test
@@ -76,7 +88,7 @@ class BackupDatabaseValidatorTest {
         val result = BackupDatabaseValidator.validate(
             dbFile = db,
             expectedUserVersion = 99,
-            maxUserVersion = 73,
+            maxUserVersion = 74,
         )
         assertTrue(result is BackupDatabaseValidator.Result.Failed)
         assertTrue(

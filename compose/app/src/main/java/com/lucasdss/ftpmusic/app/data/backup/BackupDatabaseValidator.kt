@@ -41,10 +41,14 @@ object BackupDatabaseValidator {
                 "Backup database v$userVersion is newer than this app (v$maxUserVersion)",
             )
         }
+        // SQLite user_version is authoritative. Allow under-reported manifests
+        // (export once wrote AppDatabase.VERSION while Room already bumped).
         if (userVersion != expectedUserVersion) {
-            return Result.Failed(
-                "Database user_version ($userVersion) does not match manifest roomDbVersion ($expectedUserVersion)",
-            )
+            if (expectedUserVersion < 1 || expectedUserVersion > userVersion) {
+                return Result.Failed(
+                    "Database user_version ($userVersion) does not match manifest roomDbVersion ($expectedUserVersion)",
+                )
+            }
         }
         return Result.Ok(userVersion)
     }

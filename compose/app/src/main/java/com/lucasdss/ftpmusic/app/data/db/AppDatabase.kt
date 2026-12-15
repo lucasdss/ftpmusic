@@ -72,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Keep in sync with `@Database(version = …)`. Used by config backup/restore. */
-        const val VERSION = 73
+        const val VERSION = 74
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

@@ -26,4 +26,8 @@
 # ── Retrofit/Gson models (serialized by Gson reflection) ─────────────────
 -keepattributes Signature
 -keepattributes *Annotation*
+# Gson TypeToken subclasses need their generic signature at runtime; R8 can
+# otherwise crash PreferenceBootstrap / similar on cold start.
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
 -keep class com.lucasdss.ftpmusic.app.data.network.** { *; }

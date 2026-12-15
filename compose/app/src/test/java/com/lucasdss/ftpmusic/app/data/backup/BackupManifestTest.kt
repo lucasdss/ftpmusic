@@ -11,7 +11,7 @@ class BackupManifestTest {
         val original = BackupManifest(
             schemaVersion = 1,
             appVersion = "2.3.1",
-            roomDbVersion = 73,
+            roomDbVersion = 74,
             createdAt = 1_700_000_000_000L,
             includeSecrets = true,
             downloadedTrackIds = listOf("t1", "t2"),
@@ -30,7 +30,7 @@ class BackupManifestTest {
             includeSecrets = false,
             downloadedTrackIds = emptyList(),
         )
-        val result = validateManifestForRestore(manifest, currentRoomVersion = 73)
+        val result = validateManifestForRestore(manifest, currentRoomVersion = 74)
         assertTrue(result is BackupValidation.Failed)
         assertTrue((result as BackupValidation.Failed).reason.contains("newer"))
     }
@@ -45,7 +45,7 @@ class BackupManifestTest {
             includeSecrets = false,
             downloadedTrackIds = listOf("a"),
         )
-        val result = validateManifestForRestore(manifest, currentRoomVersion = 73)
+        val result = validateManifestForRestore(manifest, currentRoomVersion = 74)
         assertTrue(result is BackupValidation.Ok)
     }
 
@@ -54,12 +54,12 @@ class BackupManifestTest {
         val manifest = BackupManifest(
             schemaVersion = 99,
             appVersion = "x",
-            roomDbVersion = 73,
+            roomDbVersion = 74,
             createdAt = 0L,
             includeSecrets = false,
             downloadedTrackIds = emptyList(),
         )
-        val result = validateManifestForRestore(manifest, currentRoomVersion = 73)
+        val result = validateManifestForRestore(manifest, currentRoomVersion = 74)
         assertTrue(result is BackupValidation.Failed)
     }
 }

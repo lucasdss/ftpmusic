@@ -1,7 +1,6 @@
 package com.lucasdss.ftpmusic.app.data.preferences
 
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
@@ -53,15 +52,17 @@ class PreferenceBootstrap @Inject constructor(
 
     companion object {
         private val gson = Gson()
-        private val listType = object : TypeToken<List<List<String>>>() {}.type
 
         /**
          * Encode headers as JSON `[["k","v"],...]` so values may contain `=` or `||`.
          * Falls back readers still accept legacy `k=v||k2=v2`.
+         *
+         * Uses `Array<Array<String>>` (not Gson TypeToken) so R8 minify cannot
+         * strip generic signatures and crash [FtpmusicApp] on cold start.
          */
         fun encodeCustomHeaders(headers: List<Pair<String, String>>): String {
             val sanitized = CustomHeadersInterceptor.sanitizeHeaders(headers)
-            val payload = sanitized.map { listOf(it.first, it.second) }
+            val payload = sanitized.map { arrayOf(it.first, it.second) }.toTypedArray()
             return gson.toJson(payload)
         }
 
@@ -71,9 +72,10 @@ class PreferenceBootstrap @Inject constructor(
             if (trimmed.isEmpty()) return emptyList()
             if (trimmed.startsWith("[")) {
                 return runCatching {
-                    val lists: List<List<String>> = gson.fromJson(trimmed, listType) ?: emptyList()
+                    val rows = gson.fromJson(trimmed, Array<Array<String>>::class.java)
+                        ?: emptyArray()
                     CustomHeadersInterceptor.sanitizeHeaders(
-                        lists.mapNotNull { row ->
+                        rows.mapNotNull { row ->
                             if (row.size >= 2) row[0] to row[1] else null
                         },
                     )

@@ -1,7 +1,6 @@
 package com.lucasdss.ftpmusic.app.playback
 
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.lucasdss.ftpmusic.app.data.db.QueueJournalEntity
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import kotlin.math.min
@@ -64,13 +63,14 @@ object JournalTrackSelector {
         if (entries.isEmpty() || entryCap <= 0 || poolCap <= 0) return ParsedJournal(0, emptyList())
         val capped = entries.take(entryCap)
         val gson = Gson()
-        val type = object : TypeToken<List<String>>() {}.type
         val seen = HashSet<String>(min(poolCap, 256))
         val candidates = ArrayList<Candidate>(min(poolCap, 256))
         var truncated = false
         outer@ for ((entryIndex, entry) in capped.withIndex()) {
+            // Array<String> avoids Gson TypeToken + R8 Signature stripping.
             val ids: List<String> = try {
-                gson.fromJson(entry.trackIdsJson, type) ?: emptyList()
+                gson.fromJson(entry.trackIdsJson, Array<String>::class.java)?.toList()
+                    ?: emptyList()
             } catch (_: Exception) {
                 emptyList()
             }

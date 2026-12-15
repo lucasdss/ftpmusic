@@ -94,10 +94,12 @@ class ConfigBackupService @Inject constructor(
             dbCopy = snapshotDatabase()
             val downloadIds = readDownloadedTrackIdsFromCopy(dbCopy)
                 ?: throw IllegalStateException(MSG_SNAPSHOT)
+            val roomDbVersion = readUserVersionFromCopy(dbCopy)
+                ?: throw IllegalStateException(MSG_SNAPSHOT)
             val manifest = BackupManifest(
                 schemaVersion = BackupManifest.CURRENT_SCHEMA,
                 appVersion = BuildConfig.VERSION_NAME,
-                roomDbVersion = AppDatabase.VERSION,
+                roomDbVersion = roomDbVersion,
                 createdAt = System.currentTimeMillis(),
                 includeSecrets = includeSecrets,
                 downloadedTrackIds = downloadIds,
@@ -205,6 +207,22 @@ class ConfigBackupService @Inject constructor(
                         }
                     }
                 }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Prefer the snapshot's PRAGMA user_version so export cannot drift from Room. */
+    private fun readUserVersionFromCopy(dbFile: File): Int? {
+        return try {
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.path,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            ).use { sqlite ->
+                val version = sqlite.version
+                if (version < 1) null else version
             }
         } catch (_: Exception) {
             null
