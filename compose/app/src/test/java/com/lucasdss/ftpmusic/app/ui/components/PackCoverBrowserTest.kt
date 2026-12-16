@@ -28,8 +28,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
 import com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog
 import com.lucasdss.ftpmusic.app.ui.FtpmusicTheme
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,6 +129,36 @@ class PackCoverBrowserTest {
                 unselected = unselected,
             ),
         )
+        // Threshold is strictly greater than 0.6 — L<=0.6 keeps primary.
+        var atOrBelow = Color.Black
+        var justOver = Color.White
+        for (i in 0..255) {
+            val v = i / 255f
+            val grey = Color(v, v, v)
+            val lum = grey.luminance()
+            if (lum <= 0.6f) atOrBelow = grey
+            if (lum > 0.6f && justOver == Color.White) justOver = grey
+        }
+        assertTrue(atOrBelow.luminance() <= 0.6f)
+        assertTrue(justOver.luminance() > 0.6f)
+        assertEquals(
+            atOrBelow,
+            galleryThumbBorderColor(
+                highlighted = true,
+                primary = atOrBelow,
+                secondary = noirSecondary,
+                unselected = unselected,
+            ),
+        )
+        assertEquals(
+            noirSecondary,
+            galleryThumbBorderColor(
+                highlighted = true,
+                primary = justOver,
+                secondary = noirSecondary,
+                unselected = unselected,
+            ),
+        )
     }
 
     @Test
@@ -176,8 +209,10 @@ class PackCoverBrowserTest {
     @Test
     fun `empty pack explains that there is nothing to pick`() {
         // Wrap FtpmusicTheme so empty copy reads LocalFtpColors.muted (not only Classic default).
+        var providedMuted: Color? = null
         composeRule.setContent {
             FtpmusicTheme(themeId = "noir") {
+                providedMuted = LocalFtpColors.current.muted
                 Box(Modifier.width(360.dp).height(640.dp)) {
                     PackCoverBrowser(
                         packLabel = "Noir",
@@ -193,6 +228,31 @@ class PackCoverBrowserTest {
         }
         composeRule.onNodeWithText("No images in this pack").assertIsDisplayed()
         composeRule.onNodeWithTag("collection_cover_pack_browser").assertDoesNotExist()
+        assertEquals(ThemeCatalog.colors("noir").muted, providedMuted)
+    }
+
+    @Test
+    fun `empty pack under watercolor provides themed muted`() {
+        var providedMuted: Color? = null
+        composeRule.setContent {
+            FtpmusicTheme(themeId = "watercolor") {
+                providedMuted = LocalFtpColors.current.muted
+                Box(Modifier.width(360.dp).height(640.dp)) {
+                    PackCoverBrowser(
+                        packLabel = "Watercolor",
+                        loading = false,
+                        assets = emptyList(),
+                        imageData = { it.assetPath },
+                        onBack = {},
+                        onPick = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("No images in this pack").assertIsDisplayed()
+        assertEquals(ThemeCatalog.colors("watercolor").muted, providedMuted)
+        assertTrue(providedMuted != ThemeCatalog.colors("classic").muted)
     }
 
     @Test

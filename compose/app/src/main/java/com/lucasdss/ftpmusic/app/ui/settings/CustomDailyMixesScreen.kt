@@ -567,7 +567,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
 
             // Name
             Column {
-                Text("MIX NAME", color = LocalFtpColors.current.muted, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+                Text("MIX NAME", color = LocalFtpColors.current.dimmed, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = editor.name,
@@ -609,7 +609,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
 
             // Source tabs (cumulative — switching keeps every dimension)
             Column {
-                Text("SOURCE (combine freely)", color = LocalFtpColors.current.muted, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+                Text("SOURCE (combine freely)", color = LocalFtpColors.current.dimmed, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SourceTab(
@@ -1018,7 +1018,7 @@ private fun MixCoverEditorSection(editor: MixEditorState, viewModel: CustomDaily
         Column(Modifier.semantics { testTag = "mix_cover_section" }) {
             Text(
                 "COVER IMAGE",
-                color = LocalFtpColors.current.muted,
+                color = LocalFtpColors.current.dimmed,
                 fontSize = textLabelS(),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp),

@@ -21,10 +21,11 @@ import com.lucasdss.ftpmusic.app.ui.*
 
 /**
  * Tint for quiet download statuses (cached / queued). Shared by [DownloadDot] and
- * [AlbumDownloadBadge] so list and cover overlay stay in token parity. Prefer
- * [FtpColors.muted] (≥4.5); overlay plates may stay translucent (UI ≥3:1).
+ * [AlbumDownloadBadge] so list and cover overlay stay in token parity. Uses
+ * [FtpColors.navUnselected] (idle chrome glyphs / UI ≥3:1 on translucent plates);
+ * [FtpColors.muted] stays reserved for readable secondary text.
  */
-internal fun quietDownloadStatusInk(colors: FtpColors): Color = colors.muted
+internal fun quietDownloadStatusInk(colors: FtpColors): Color = colors.navUnselected
 
 /** Inline download status indicator — design v3 DownloadDot component. */
 @Composable

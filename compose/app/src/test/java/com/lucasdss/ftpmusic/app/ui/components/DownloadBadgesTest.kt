@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import com.lucasdss.ftpmusic.app.ui.art.CoverScheme
 import org.junit.Assert.assertEquals
@@ -56,14 +58,35 @@ class DownloadBadgesTest {
     }
 
     @Test
-    fun `quiet download ink is muted for every pack`() {
+    fun `quiet download ink is navUnselected for every pack`() {
         for (id in ThemeCatalog.knownIds()) {
             val colors = ThemeCatalog.colors(id)
             assertEquals(
-                "$id Dot and overlay must share muted for cached/queued",
-                colors.muted,
+                "$id Dot and overlay must share navUnselected for cached/queued",
+                colors.navUnselected,
                 quietDownloadStatusInk(colors),
             )
         }
+    }
+
+    @Test
+    fun `quiet download ink clears UI contrast on translucent plate over white art`() {
+        for (id in ThemeCatalog.knownIds()) {
+            val colors = ThemeCatalog.colors(id)
+            val ink = quietDownloadStatusInk(colors)
+            val plate = colors.surface.copy(alpha = 0.88f).compositeOver(Color.White)
+            assertTrue(
+                "$id quiet ink must clear 3:1 vs surface@0.88 over white",
+                CoverScheme.contrastRatio(ink, plate) >= 3.0f,
+            )
+        }
+    }
+
+    @Test
+    fun `quiet download ink tracks navUnselected across theme flip`() {
+        val classic = ThemeCatalog.colors("classic")
+        val noir = ThemeCatalog.colors("noir")
+        assertEquals(classic.navUnselected, quietDownloadStatusInk(classic))
+        assertEquals(noir.navUnselected, quietDownloadStatusInk(noir))
     }
 }

@@ -220,7 +220,11 @@ fun OverwriteBehaviorOption(label: String, subtitle: String, selected: Boolean, 
             Modifier
                 .size(18.dp)
                 .clip(CircleShape)
-                .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else Color(0xFF444444), CircleShape)
+                .border(
+                    2.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.dimmed,
+                    CircleShape,
+                )
                 .padding(3.dp),
             contentAlignment = Alignment.Center,
         ) {

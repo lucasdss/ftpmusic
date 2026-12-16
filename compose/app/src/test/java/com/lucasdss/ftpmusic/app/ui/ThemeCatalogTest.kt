@@ -118,6 +118,8 @@ class ThemeCatalogTest {
             )
         }
         assertEquals(Color(0xFF7C7C9C), FtpColors.Classic.muted)
+        assertEquals(Color(0xFF7A7A7A), FtpColors.Noir.muted)
+        assertNotEquals(FtpColors.Noir.navUnselected, FtpColors.Noir.muted)
     }
 
     @Test

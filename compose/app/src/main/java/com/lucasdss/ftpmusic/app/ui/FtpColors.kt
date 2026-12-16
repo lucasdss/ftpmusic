@@ -110,7 +110,8 @@ data class FtpColors(
             surfaceChipIdle = Color(0xFF121212),
             // ≥4.5:1 vs background so unselected nav labels stay AA.
             navUnselected = Color(0xFF888888),
-            muted = Color(0xFF888888),
+            // Quieter than navUnselected so Noir still has a subtitle rung (≥4.5:1).
+            muted = Color(0xFF7A7A7A),
             // ≥3:1 vs background for decorative borders / disabled chrome.
             dimmed = Color(0xFF666666),
         )

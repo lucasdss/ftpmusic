@@ -55,14 +55,17 @@ Classic-specific cover art generation; per-screen overrides.
   unselected nav labels (Classic base `#888888`; inherited by other packs).
 - Chrome ladder: prefer `muted` (≥4.5:1) for readable secondary copy
   (empty states, section hints, settings subtitles); `navUnselected` (≥4.5:1)
-  for interactive idle (nav); `dimmed` (≥3:1) for decorative / disabled chrome
-  (borders, section eyebrows, disabled content). Migrate remaining screens
-  opportunistically — do not flatten hierarchy with a blanket `dimmed`→`muted`
-  sweep.
+  for interactive idle (nav) and quiet download glyphs; `dimmed` (≥3:1) for
+  decorative / disabled chrome (borders, `SectionLabel` / Mix eyebrows,
+  disabled content). Migrate remaining screens opportunistically — do not
+  flatten hierarchy with a blanket `dimmed`→`muted` sweep. Accepted out of
+  scope: EditSheet Hilt, Library/Home opportunistic dimmed body,
+  PlayerBar/Search greys, CoverScheme BrandTeal, Classic≈Anime.
 - Downloaded `AlbumDownloadBadge` uses opaque secondary fill so
   `onAccentFor` AA applies to painted pixels. Cached/queued overlays keep a
   translucent surface plate (quiet on art); list Dot and overlay share
-  `quietDownloadStatusInk` → `muted` (UI icons, not 4.5 text on the blend).
+  `quietDownloadStatusInk` → `navUnselected` (UI icons ≥3:1 on
+  `surface@0.88` over white art).
 - Watercolor overrides `surfaceChipIdle` (not Classic idle grey).
 - Missing/aliased WebP falls through to lettermark / MusicNote fallbacks
   (theme-independent lettermark hue; icon tint uses `LocalFtpColors`).
@@ -72,20 +75,24 @@ Classic-specific cover art generation; per-screen overrides.
 - `DefaultCollectionCoverCatalogTest` — default `classic`; classic alias
   (mix/genre/playlist/`listAssets`); `packsWithOwnCoverAssets` excludes
   classic; blank `coverAssetPackId` → classic.
-- `CollectionCoverPackOrderTest` — gallery highlight classic → anime.
+- `CollectionCoverPackOrderTest` — gallery highlight classic → anime;
+  live classic→noir flip reorders thumbs.
 - `ThemeCatalogTest` — known ids; unknown → Classic; primary/secondary
   contrast ≥ 3:1; all packs `onAccentFor(primary|secondary)` ≥4.5:1;
   black rung pinned for Classic secondary; Vintage secondary → `#101010`;
   all packs `navUnselected` / `muted` ≥4.5:1; `dimmed` ≥3:1;
+  Classic muted `#7C7C9C`; Noir muted `#7A7A7A` ≠ navUnselected;
   Watercolor `surfaceChipIdle` ≠ Classic.
 - `ThemeSurfaceTokensComposeTest` — `queueTrackRowIdleBackground` /
   `artBackdropFallback` under Classic/Noir and Vintage/Watercolor.
 - `DownloadBadgesTest` — opaque downloaded fill + AA ink;
-  `quietDownloadStatusInk` → `muted` for every pack (Dot/overlay parity).
+  `quietDownloadStatusInk` → `navUnselected`; blend ≥3:1 over white art;
+  classic→noir quiet-ink flip.
 - Catalog ↔ `ThemeCatalog.knownIds` parity (every `packs.json` id).
 - Gallery live-flip harness — classic→noir reorders thumbs / highlight;
   `galleryThumbBorderColor` flips Noir and Futuristic (L>0.6) to secondary;
-  empty pack under `FtpmusicTheme(noir)`.
+  L=0.6 boundary keeps primary; empty pack under `FtpmusicTheme(noir)` and
+  watercolor with `LocalFtpColors.muted` probe.
 - Backup — export prefs round-trips every pack id; restore `applyPrefs`
   writes `cover_style_pack`.
 - `CoverStylePackPreference` — blank/whitespace → classic; anime preserved;
@@ -95,6 +102,9 @@ Classic-specific cover art generation; per-screen overrides.
 - Appearance compose — six pack tags; Active subtitle; Classic selected
   semantics; empty `coverStylePacks` fallback; ThemeSwatch silent
   (`assertHasNoClickAction`) under radio; futuristic/watercolor/noir click.
+- SettingsComponents — readable subtitles (`SectionToggleRow` /
+  `OverwriteBehaviorOption` / `MetricRow`) use `muted`; unselected radio
+  rings use `dimmed`; `SectionLabel` eyebrows stay `dimmed`.
 - About / AppHeader compose — decorative logo beside title text (no logo CD).
 - `FtpmusicThemeComposeTest` — live themeId flip (primary/surface/brandBg);
   Noir `onPrimary` dark.
@@ -102,6 +112,4 @@ Classic-specific cover art generation; per-screen overrides.
   splash-style CD.
 - `PlayerCoverSchemeTest` / `CoverSchemeTest` — theme `accentFallback`;
   lettermark accent; Noir NP fallback AA.
-- `CollectionCoverPackOrderTest` — classic→anime highlight; live classic→noir
-  flip reorders thumbs.
 - `SettingsIndexTest` — theme/colors/classic keywords; hub summary.
