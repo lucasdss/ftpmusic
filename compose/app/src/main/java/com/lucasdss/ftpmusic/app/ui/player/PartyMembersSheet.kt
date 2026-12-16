@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyMember
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -46,19 +47,23 @@ fun PartyMembersSheet(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.testTag("party_members_sheet"),
     ) {
-        PartyMembersContent(
-            members = members,
-            onInviteMore = onInviteMore,
-        )
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .testTag("party_members_done"),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .ftpSheetBody(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.player_party_invite_done))
+            PartyMembersContent(
+                members = members,
+                onInviteMore = onInviteMore,
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("party_members_done"),
+            ) {
+                Text(stringResource(R.string.player_party_invite_done))
+            }
         }
-        Spacer(Modifier.height(spacingM()))
     }
 }
 

@@ -63,6 +63,7 @@ import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.StatusOk
 import com.lucasdss.ftpmusic.app.ui.StatusWarn
 import com.lucasdss.ftpmusic.app.ui.cornerS
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.settings.UpdateCheckUi
 import com.lucasdss.ftpmusic.app.ui.spacingL
@@ -496,7 +497,12 @@ fun ConfirmationSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(horizontal = spacingL(), vertical = spacingXL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .padding(horizontal = spacingL())
+                .padding(top = spacingXL()),
+        ) {
             Text(title, color = Color.White, fontSize = textHeadingL(), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Text(message, color = Color(0xFFAAAAAA), fontSize = textBodyM(), lineHeight = 20.sp)
@@ -514,7 +520,6 @@ fun ConfirmationSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = DestructiveRed),
                 ) { Text(confirmLabel, color = Color.White) }
             }
-            Spacer(Modifier.height(spacingXL()))
         }
     }
 }

@@ -4064,6 +4064,7 @@ private fun RowScope.QueueTrackBody(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueTrackActionsMenu(
     expanded: Boolean,
@@ -4078,59 +4079,116 @@ private fun QueueTrackActionsMenu(
     onShare: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        OverflowMenuRow(
-            label = stringResource(R.string.player_play),
-            icon = Icons.Default.PlayArrow,
-            onClick = onPlay,
-            modifier = Modifier.testTag("queue_track_menu_play"),
-        )
-        if (!track.trackId.isNullOrBlank()) {
-            OverflowMenuRow(
-                label = stringResource(
-                    if (downloaded) R.string.player_downloaded else R.string.player_download,
-                ),
-                icon = if (downloaded) Icons.Default.Check else Icons.Default.Download,
-                onClick = { if (downloaded) onDismiss() else onDownload() },
-                modifier = Modifier.testTag("queue_track_menu_download"),
+    if (!expanded) return
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LocalFtpColors.current.surface,
+        shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
+        modifier = Modifier.testTag("queue_track_actions_sheet"),
+    ) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
+                FittingText(
+                    text = track.title,
+                    color = LocalFtpColors.current.foreground,
+                    fontSize = textHeadingS(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                track.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                    FittingText(
+                        text = artist,
+                        color = LocalFtpColors.current.navUnselected,
+                        fontSize = textBodyM(),
+                        minFontSize = textMicro(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.06f),
+                modifier = Modifier.padding(horizontal = spacingL()),
             )
-            OverflowMenuRow(
-                label = stringResource(R.string.player_add_to_playlist),
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                onClick = onAddToPlaylist,
-                modifier = Modifier.testTag("queue_track_menu_playlist"),
+            QueueSheetAction(
+                label = stringResource(R.string.player_play),
+                icon = Icons.Default.PlayArrow,
+                onClick = onPlay,
+                modifier = Modifier.testTag("queue_track_menu_play"),
             )
-            OverflowMenuRow(
-                label = stringResource(R.string.player_share_track),
-                icon = Icons.Default.Share,
-                onClick = onShare,
-                modifier = Modifier.testTag("queue_track_menu_share"),
+            if (!track.trackId.isNullOrBlank()) {
+                QueueSheetAction(
+                    label = stringResource(
+                        if (downloaded) R.string.player_downloaded else R.string.player_download,
+                    ),
+                    icon = if (downloaded) Icons.Default.Check else Icons.Default.Download,
+                    onClick = { if (downloaded) onDismiss() else onDownload() },
+                    modifier = Modifier.testTag("queue_track_menu_download"),
+                )
+                QueueSheetAction(
+                    label = stringResource(R.string.player_add_to_playlist),
+                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.testTag("queue_track_menu_playlist"),
+                )
+                QueueSheetAction(
+                    label = stringResource(R.string.player_share_track),
+                    icon = Icons.Default.Share,
+                    onClick = onShare,
+                    modifier = Modifier.testTag("queue_track_menu_share"),
+                )
+            }
+            if (!track.artistId.isNullOrBlank()) {
+                QueueSheetAction(
+                    label = stringResource(R.string.player_go_to_artist),
+                    icon = Icons.Default.Person,
+                    onClick = onArtist,
+                    modifier = Modifier.testTag("queue_track_menu_artist"),
+                )
+            }
+            if (!track.albumId.isNullOrBlank()) {
+                QueueSheetAction(
+                    label = stringResource(R.string.player_go_to_album),
+                    icon = Icons.Default.Album,
+                    onClick = onAlbum,
+                    modifier = Modifier.testTag("queue_track_menu_album"),
+                )
+            }
+            QueueSheetAction(
+                label = stringResource(R.string.player_remove),
+                icon = Icons.Default.Delete,
+                onClick = onRemove,
+                tint = DestructiveRed,
+                modifier = Modifier.testTag("queue_track_menu_remove"),
             )
         }
-        if (!track.artistId.isNullOrBlank()) {
-            OverflowMenuRow(
-                label = stringResource(R.string.player_go_to_artist),
-                icon = Icons.Default.Person,
-                onClick = onArtist,
-                modifier = Modifier.testTag("queue_track_menu_artist"),
-            )
-        }
-        if (!track.albumId.isNullOrBlank()) {
-            OverflowMenuRow(
-                label = stringResource(R.string.player_go_to_album),
-                icon = Icons.Default.Album,
-                onClick = onAlbum,
-                modifier = Modifier.testTag("queue_track_menu_album"),
-            )
-        }
-        OverflowMenuRow(
-            label = stringResource(R.string.player_remove),
-            icon = Icons.Default.Delete,
-            onClick = onRemove,
-            tint = DestructiveRed,
-            modifier = Modifier.testTag("queue_track_menu_remove"),
-        )
     }
+}
+
+@Composable
+private fun QueueSheetAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White.copy(alpha = 0.85f),
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacingL(), vertical = adp(14f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSmall()))
+        Spacer(Modifier.width(spacingM()))
+        Text(label, color = LocalFtpColors.current.foreground, fontSize = textBodyM(), fontWeight = FontWeight.Medium)
+    }
+    HorizontalDivider(color = Color.White.copy(alpha = 0.04f), modifier = Modifier.padding(horizontal = spacingL()))
 }
 
 /** Recently Played band row — no drag. Play Next is the trailing icon only. */
@@ -4213,7 +4271,12 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .padding(horizontal = spacingXL())
+                .padding(top = spacingM()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
@@ -4291,7 +4354,6 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
                     )
                 }
             }
-            Spacer(Modifier.height(spacingXL()))
         }
     }
 }

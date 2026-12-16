@@ -1,7 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.party.PartyMember
 import com.lucasdss.ftpmusic.app.party.PartySuggestion
 import com.lucasdss.ftpmusic.app.party.PartySuggestionAction
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingXL
@@ -74,7 +77,8 @@ fun PartyHubSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(bottom = spacingM()),
+                .fillMaxHeight(0.92f)
+                .ftpSheetBody(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             ScrollableTabRow(
@@ -109,38 +113,45 @@ fun PartyHubSheet(
                 }
             }
             Spacer(Modifier.height(spacingL()))
-            when (tab) {
-                PartyHubTab.Invite -> PartyInviteContent(
-                    spaUrl = spaUrl,
-                    joinCode = joinCode,
-                    listeningMode = listeningMode,
-                    memberCount = members.size,
-                    onCopy = onCopy,
-                    onShare = onShare,
-                    onCopyJoinCode = onCopyJoinCode,
-                    onPeople = { onTabChange(PartyHubTab.People) },
-                    onHistory = { onTabChange(PartyHubTab.History) },
-                    showChromeLinks = false,
-                )
-                PartyHubTab.People -> PartyMembersContent(
-                    members = members,
-                    onInviteMore = { onTabChange(PartyHubTab.Invite) },
-                )
-                PartyHubTab.Suggestions -> PartySuggestionInboxContent(
-                    pending = pendingSuggestions,
-                    resolved = resolvedSuggestions,
-                    resolvingIds = resolvingSuggestionIds,
-                    onResolve = onResolveSuggestion,
-                )
-                PartyHubTab.History -> PartyHistoryContent(
-                    items = historyItems,
-                    detail = historyDetail,
-                    loading = historyLoading,
-                    error = historyError,
-                    onOpen = onOpenHistoryDetail,
-                    onBackToList = onBackHistoryList,
-                    onRetry = onRetryHistory,
-                )
+            // Bound tab bodies so tall invite/QR scrolls and footer stays pinned above nav.
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when (tab) {
+                    PartyHubTab.Invite -> PartyInviteContent(
+                        spaUrl = spaUrl,
+                        joinCode = joinCode,
+                        listeningMode = listeningMode,
+                        memberCount = members.size,
+                        onCopy = onCopy,
+                        onShare = onShare,
+                        onCopyJoinCode = onCopyJoinCode,
+                        onPeople = { onTabChange(PartyHubTab.People) },
+                        onHistory = { onTabChange(PartyHubTab.History) },
+                        showChromeLinks = false,
+                    )
+                    PartyHubTab.People -> PartyMembersContent(
+                        members = members,
+                        onInviteMore = { onTabChange(PartyHubTab.Invite) },
+                    )
+                    PartyHubTab.Suggestions -> PartySuggestionInboxContent(
+                        pending = pendingSuggestions,
+                        resolved = resolvedSuggestions,
+                        resolvingIds = resolvingSuggestionIds,
+                        onResolve = onResolveSuggestion,
+                    )
+                    PartyHubTab.History -> PartyHistoryContent(
+                        items = historyItems,
+                        detail = historyDetail,
+                        loading = historyLoading,
+                        error = historyError,
+                        onOpen = onOpenHistoryDetail,
+                        onBackToList = onBackHistoryList,
+                        onRetry = onRetryHistory,
+                    )
+                }
             }
             PartyHubFooter(
                 tab = tab,

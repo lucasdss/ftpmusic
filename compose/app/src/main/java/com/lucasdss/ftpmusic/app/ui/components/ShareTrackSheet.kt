@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,7 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.repository.ShareExpiryPreset
-import com.lucasdss.ftpmusic.app.ui.spacing3XL
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.spacingXL
@@ -72,7 +74,8 @@ fun ShareTrackSheet(
     ) {
         Column(
             Modifier
-                .padding(bottom = spacing3XL())
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState())
                 .testTag("share_track_sheet"),
         ) {
             // Single M3 dragHandle (default) — no duplicate custom handle bar.

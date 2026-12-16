@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.ui.player
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.google.android.gms.cast.CastDevice
@@ -189,5 +190,19 @@ class CastDevicePickerComposeTest {
         composeRule.onNodeWithText("This phone").assertExists()
         composeRule.onNodeWithText("This phone").performClick()
         assertTrue(phone)
+    }
+
+    @Test
+    fun `cancel button tagged and dismisses`() {
+        var dismissed = false
+        composeRule.setContent {
+            CastDevicePickerDialog(
+                devices = listOf(mockDevice("Speaker", "Google Home Mini")),
+                onDismiss = { dismissed = true },
+                onDeviceSelected = {},
+            )
+        }
+        composeRule.onNodeWithTag("cast_picker_cancel").assertExists().performClick()
+        assertTrue(dismissed)
     }
 }

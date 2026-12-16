@@ -33,6 +33,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyHistoryDetail
 import com.lucasdss.ftpmusic.app.party.PartyHistorySummary
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -57,24 +58,28 @@ fun PartyHistorySheet(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.testTag("party_history_sheet"),
     ) {
-        PartyHistoryContent(
-            items = items,
-            detail = detail,
-            loading = loading,
-            error = error,
-            onOpen = onOpen,
-            onBackToList = onBackToList,
-            onRetry = onRetry,
-        )
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .testTag("party_history_done"),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .ftpSheetBody(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.player_party_invite_done))
+            PartyHistoryContent(
+                items = items,
+                detail = detail,
+                loading = loading,
+                error = error,
+                onOpen = onOpen,
+                onBackToList = onBackToList,
+                onRetry = onRetry,
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("party_history_done"),
+            ) {
+                Text(stringResource(R.string.player_party_invite_done))
+            }
         }
-        Spacer(Modifier.height(spacingM()))
     }
 }
 

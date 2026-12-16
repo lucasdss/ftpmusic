@@ -11,8 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -678,7 +680,11 @@ private fun TrackActionSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             // Drag handle
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
@@ -785,7 +791,11 @@ private fun AlbumActionSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
             }
@@ -908,7 +918,12 @@ private fun CreatePlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Un
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .padding(horizontal = spacingXL())
+                .padding(top = spacingM()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.width(
@@ -993,7 +1008,11 @@ fun AddFromServerSheet(onImport: (String, String) -> Unit, onDismiss: () -> Unit
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.width(

@@ -806,8 +806,7 @@ internal fun ArtistAboutSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = spacing3XL())
+                .ftpSheetBody()
                 .verticalScroll(rememberScrollState()),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
@@ -894,7 +893,8 @@ private fun ArtistSongsSortSheet(sort: ArtistSongsSort, onSelect: (ArtistSongsSo
     ) {
         Column(
             Modifier
-                .padding(bottom = spacing3XL())
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState())
                 .testTag("artist_songs_sort_sheet"),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
@@ -1045,7 +1045,11 @@ private fun ArtistActionSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
             }
@@ -1105,7 +1109,11 @@ private fun ArtistTrackActionSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
             }

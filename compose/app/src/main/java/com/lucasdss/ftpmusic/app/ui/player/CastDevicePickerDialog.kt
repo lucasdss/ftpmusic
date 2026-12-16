@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +61,7 @@ fun CastDevicePickerDialog(
         containerColor = LocalFtpColors.current.surface,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF333333)) },
     ) {
-        Column(modifier = Modifier.padding(bottom = spacing3XL())) {
+        Column(modifier = Modifier.ftpSheetBody()) {
             // ── Header ──
             Row(
                 Modifier.padding(horizontal = spacingXL()),
@@ -252,7 +253,10 @@ fun CastDevicePickerDialog(
                 }
                 Button(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(adp(48f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(adp(48f))
+                        .testTag("cast_picker_cancel"),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.08f)),
                     shape = MaterialTheme.shapes.medium,
                 ) {

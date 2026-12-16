@@ -14,8 +14,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -744,52 +746,7 @@ fun LibraryContent(
                                                     )
                                                 }
                                             }
-                                            // Long-press / overflow manage menu (cover LP stays cover-edit)
-                                            DropdownMenu(
-                                                expanded = menuPlaylist?.id == pl.id,
-                                                onDismissRequest = { menuPlaylist = null },
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Rename") },
-                                                    onClick = {
-                                                        renamePlaylistTarget = pl
-                                                        renamePlaylistDraft = pl.name
-                                                        menuPlaylist = null
-                                                        showRenamePlaylistDialog = true
-                                                    },
-                                                    leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Sync from Server") },
-                                                    onClick = {
-                                                        viewModel.syncPlaylistFromServer(pl.id)
-                                                        menuPlaylist = null
-                                                    },
-                                                    leadingIcon = { Icon(Icons.Default.CloudDownload, null) },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Delete Playlist") },
-                                                    onClick = {
-                                                        pendingDeletePlaylist = pl
-                                                        menuPlaylist = null
-                                                        showDeletePlaylistConfirm = true
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Default.DeleteForever, null, tint = DestructiveRed)
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Remove Locally") },
-                                                    onClick = {
-                                                        pendingRemovePlaylist = pl
-                                                        menuPlaylist = null
-                                                        showRemovePlaylistConfirm = true
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Default.Delete, null, tint = DestructiveRed)
-                                                    },
-                                                )
-                                            }
+                                            // Long-press opens LibraryPlaylistActionSheet (nav-bar safe).
                                         }
                                     }
                                 }
@@ -1045,6 +1002,34 @@ fun LibraryContent(
         }
     }
 
+    // ── Playlist long-press action sheet (nav-bar safe) ──
+    menuPlaylist?.let { pl ->
+        LibraryPlaylistActionSheet(
+            playlistName = pl.name,
+            onRename = {
+                renamePlaylistTarget = pl
+                renamePlaylistDraft = pl.name
+                menuPlaylist = null
+                showRenamePlaylistDialog = true
+            },
+            onSyncFromServer = {
+                viewModel.syncPlaylistFromServer(pl.id)
+                menuPlaylist = null
+            },
+            onDelete = {
+                pendingDeletePlaylist = pl
+                menuPlaylist = null
+                showDeletePlaylistConfirm = true
+            },
+            onRemoveLocal = {
+                pendingRemovePlaylist = pl
+                menuPlaylist = null
+                showRemovePlaylistConfirm = true
+            },
+            onDismiss = { menuPlaylist = null },
+        )
+    }
+
     // ── Remove from device confirmation ──
     if (showRemovePlaylistConfirm) {
         AlertDialog(
@@ -1212,7 +1197,11 @@ fun LibraryContent(
             containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
-            Column(Modifier.padding(bottom = 32.dp)) {
+            Column(
+                Modifier
+                    .ftpSheetBody()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.width(32.dp).height(4.dp)
@@ -1400,7 +1389,11 @@ fun LibraryContent(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             when (createStep) {
-                CreateSheetStep.NAME -> Column(Modifier.padding(bottom = 32.dp)) {
+                CreateSheetStep.NAME -> Column(
+                    Modifier
+                        .ftpSheetBody()
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     // Handle
                     Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                         Box(
@@ -1624,7 +1617,11 @@ fun LibraryContent(
                     )
                 }
 
-                CreateSheetStep.CREATED -> Column(Modifier.padding(bottom = 32.dp)) {
+                CreateSheetStep.CREATED -> Column(
+                    Modifier
+                        .ftpSheetBody()
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     // Handle
                     Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                         Box(
@@ -1706,7 +1703,11 @@ fun LibraryContent(
             containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
-            Column(Modifier.padding(bottom = 32.dp)) {
+            Column(
+                Modifier
+                    .ftpSheetBody()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
                 }
@@ -1771,7 +1772,11 @@ fun LibraryContent(
             containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
-            Column(Modifier.padding(bottom = 32.dp)) {
+            Column(
+                Modifier
+                    .ftpSheetBody()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
                 }
@@ -1839,7 +1844,11 @@ fun LibraryContent(
             containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
-            Column(Modifier.padding(bottom = 32.dp)) {
+            Column(
+                Modifier
+                    .ftpSheetBody()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
                 }
@@ -1937,6 +1946,77 @@ fun LibraryContent(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryPlaylistActionSheet(
+    playlistName: String,
+    onRename: () -> Unit,
+    onSyncFromServer: () -> Unit,
+    onDelete: () -> Unit,
+    onRemoveLocal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LocalFtpColors.current.surface,
+        shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
+        modifier = Modifier.semantics { testTag = "library_playlist_action_sheet" },
+    ) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)),
+                )
+            }
+            Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
+                FittingText(
+                    text = playlistName,
+                    color = Color.White,
+                    fontSize = textHeadingS(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.06f),
+                modifier = Modifier.padding(horizontal = spacingL()),
+            )
+            LibraryPlaylistSheetAction("Rename", Icons.Default.Edit, Color(0xFFCCCCCC), onRename)
+            LibraryPlaylistSheetAction(
+                "Sync from Server",
+                Icons.Default.CloudDownload,
+                MaterialTheme.colorScheme.primary,
+                onSyncFromServer,
+            )
+            LibraryPlaylistSheetAction("Delete Playlist", Icons.Default.DeleteForever, DestructiveRed, onDelete)
+            LibraryPlaylistSheetAction("Remove Locally", Icons.Default.Delete, DestructiveRed, onRemoveLocal)
+        }
+    }
+}
+
+@Composable
+private fun LibraryPlaylistSheetAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = spacingL(), vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Color.White, fontSize = textBodyM(), fontWeight = FontWeight.Medium)
+    }
+    HorizontalDivider(color = Color.White.copy(alpha = 0.04f), modifier = Modifier.padding(horizontal = spacingL()))
 }
 
 @Composable

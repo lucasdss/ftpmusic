@@ -83,6 +83,7 @@ import com.lucasdss.ftpmusic.app.di.ServerConfigState
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.TextRole
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.onAccentFor
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
@@ -182,8 +183,8 @@ private fun UnsavedMixSheet(
     ) {
         Column(
             Modifier
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .ftpSheetBody()
+                .padding(horizontal = 20.dp),
         ) {
             Text(
                 "Save this mix?",

@@ -49,6 +49,7 @@ import coil.compose.AsyncImage
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartySuggestion
 import com.lucasdss.ftpmusic.app.party.PartySuggestionAction
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
@@ -71,21 +72,25 @@ fun PartySuggestionSheet(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.testTag("party_suggestion_sheet"),
     ) {
-        PartySuggestionInboxContent(
-            pending = pending,
-            resolved = resolved,
-            resolvingIds = resolvingIds,
-            onResolve = onResolve,
-        )
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .testTag("party_suggestion_inbox_done"),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .ftpSheetBody(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.player_party_invite_done))
+            PartySuggestionInboxContent(
+                pending = pending,
+                resolved = resolved,
+                resolvingIds = resolvingIds,
+                onResolve = onResolve,
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("party_suggestion_inbox_done"),
+            ) {
+                Text(stringResource(R.string.player_party_invite_done))
+            }
         }
-        Spacer(Modifier.height(spacingM()))
     }
 }
 

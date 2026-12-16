@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.party.PartyQrEncoder
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -64,27 +67,31 @@ fun PartyInviteSheet(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.testTag("party_invite_sheet"),
     ) {
-        PartyInviteContent(
-            spaUrl = spaUrl,
-            joinCode = joinCode,
-            listeningMode = listeningMode,
-            memberCount = memberCount,
-            onCopy = onCopy,
-            onShare = onShare,
-            onCopyJoinCode = onCopyJoinCode,
-            onPeople = onPeople,
-            onHistory = onHistory,
-            showChromeLinks = true,
-        )
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .testTag("party_invite_done"),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .ftpSheetBody(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.player_party_invite_done))
+            PartyInviteContent(
+                spaUrl = spaUrl,
+                joinCode = joinCode,
+                listeningMode = listeningMode,
+                memberCount = memberCount,
+                onCopy = onCopy,
+                onShare = onShare,
+                onCopyJoinCode = onCopyJoinCode,
+                onPeople = onPeople,
+                onHistory = onHistory,
+                showChromeLinks = true,
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("party_invite_done"),
+            ) {
+                Text(stringResource(R.string.player_party_invite_done))
+            }
         }
-        Spacer(Modifier.height(spacingM()))
     }
 }
 
@@ -112,6 +119,7 @@ fun PartyInviteContent(
     Column(
         Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = spacingXL(), vertical = spacingL()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

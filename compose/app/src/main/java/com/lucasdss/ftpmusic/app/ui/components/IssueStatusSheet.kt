@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssue
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueAction
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueKind
@@ -46,8 +47,8 @@ fun IssueStatusSheet(issues: List<AppIssue>, onDismiss: () -> Unit, onAction: (A
         Column(
             Modifier
                 .fillMaxWidth()
+                .ftpSheetBody()
                 .padding(horizontal = spacingL())
-                .padding(bottom = spacingL())
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(

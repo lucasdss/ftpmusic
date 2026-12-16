@@ -21,8 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -99,14 +101,14 @@ fun PlaylistDetailScreen(
     currentTrackId: String? = null,
     isPlaying: Boolean = false,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
+    playbackViewModel: PlaybackViewModel = hiltViewModel(
+        viewModelStoreOwner = LocalContext.current as ComponentActivity,
+    ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     LaunchedEffect(playlistId) { viewModel.loadPlaylist(playlistId) }
     val context = LocalContext.current
-    val playbackViewModel: PlaybackViewModel = hiltViewModel(
-        viewModelStoreOwner = LocalContext.current as ComponentActivity,
-    )
     LaunchedEffect(toast) {
         toast?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
@@ -322,6 +324,7 @@ fun PlaylistDetailScreen(
                                 onShuffle = { viewModel.shuffle() },
                                 onMore = { showPlaylistSheet = true },
                                 enabled = PlaylistDetailChrome.showPlayShuffle(state.tracks.size),
+                                moreTestTag = "playlist_detail_more",
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         }
@@ -585,109 +588,6 @@ fun PlaylistDetailScreen(
                                 null
                             },
                         )
-
-                        // Long-press menu
-                        Box {
-                            DropdownMenu(
-                                expanded = menuTrackIndex == index,
-                                onDismissRequest = { menuTrackIndex = -1 },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Play Next") },
-                                    onClick = {
-                                        viewModel.playNext(index)
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "Playing next",
-                                            android.widget.Toast.LENGTH_SHORT,
-                                        ).show()
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.SkipNext, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Add to Queue") },
-                                    onClick = {
-                                        val url = viewModel.buildStreamUrl(track.id)
-                                        viewModel.addToQueueTrack(track, url)
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "Added to queue",
-                                            android.widget.Toast.LENGTH_SHORT,
-                                        ).show()
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Download") },
-                                    onClick = {
-                                        viewModel.downloadTrack(track)
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.Download, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Move Up") },
-                                    onClick = {
-                                        viewModel.moveTrack(index, index - 1)
-                                        menuTrackIndex = -1
-                                    },
-                                    enabled = canStructuralReorder && index > 0,
-                                    leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Move Down") },
-                                    onClick = {
-                                        viewModel.moveTrack(index, index + 1)
-                                        menuTrackIndex = -1
-                                    },
-                                    enabled = canStructuralReorder && index < state.tracks.lastIndex,
-                                    leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, null) },
-                                )
-                                HorizontalDivider()
-                                if (!track.albumId.isNullOrEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text("Go to Album") },
-                                        onClick = {
-                                            onNavigateToAlbum(track.albumId!!)
-                                            menuTrackIndex = -1
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.Album, null) },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Add to Playlist") },
-                                    onClick = {
-                                        addToPlaylistTrackIds = resolvePickerSelection(
-                                            mode = PlaylistPickerSeedMode.SINGLE,
-                                            tracks = state.tracks,
-                                            menuIndex = index,
-                                        ).toList()
-                                        viewModel.loadAvailablePlaylists()
-                                        showAddToPlaylistPicker = true
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_share_track)) },
-                                    onClick = {
-                                        shareTrack = track
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.Share, null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Remove from Playlist") },
-                                    onClick = {
-                                        viewModel.removeFromPlaylist(track.id)
-                                        menuTrackIndex = -1
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.Remove, null, tint = Color(0xFFE84040)) },
-                                )
-                            }
-                        }
                         } // ReorderableItem
                     }
 
@@ -846,6 +746,64 @@ fun PlaylistDetailScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } },
+        )
+    }
+
+    // ── Per-track action sheet (replaces DropdownMenu so last actions clear the nav bar) ──
+    menuTrackIndex.takeIf { it >= 0 }?.let { index ->
+        val track = state.tracks.getOrNull(index) ?: return@let
+        PlaylistTrackActionSheet(
+            track = track,
+            canMoveUp = canStructuralReorder && index > 0,
+            canMoveDown = canStructuralReorder && index < state.tracks.lastIndex,
+            onPlayNext = {
+                viewModel.playNext(index)
+                Toast.makeText(context, "Playing next", Toast.LENGTH_SHORT).show()
+                menuTrackIndex = -1
+            },
+            onAddToQueue = {
+                val url = viewModel.buildStreamUrl(track.id)
+                viewModel.addToQueueTrack(track, url)
+                Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
+                menuTrackIndex = -1
+            },
+            onDownload = {
+                viewModel.downloadTrack(track)
+                menuTrackIndex = -1
+            },
+            onMoveUp = {
+                viewModel.moveTrack(index, index - 1)
+                menuTrackIndex = -1
+            },
+            onMoveDown = {
+                viewModel.moveTrack(index, index + 1)
+                menuTrackIndex = -1
+            },
+            onGoToAlbum = track.albumId?.takeIf { it.isNotEmpty() }?.let { albumId ->
+                {
+                    onNavigateToAlbum(albumId)
+                    menuTrackIndex = -1
+                }
+            },
+            onAddToPlaylist = {
+                addToPlaylistTrackIds = resolvePickerSelection(
+                    mode = PlaylistPickerSeedMode.SINGLE,
+                    tracks = state.tracks,
+                    menuIndex = index,
+                ).toList()
+                viewModel.loadAvailablePlaylists()
+                showAddToPlaylistPicker = true
+                menuTrackIndex = -1
+            },
+            onShare = {
+                shareTrack = track
+                menuTrackIndex = -1
+            },
+            onRemove = {
+                viewModel.removeFromPlaylist(track.id)
+                menuTrackIndex = -1
+            },
+            onDismiss = { menuTrackIndex = -1 },
         )
     }
 
@@ -1052,7 +1010,11 @@ private fun PlaylistActionSheet(
         containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
-        Column(Modifier.padding(bottom = spacing3XL())) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.width(
@@ -1138,15 +1100,161 @@ private fun PlaylistActionSheet(
                 Icons.Default.Delete,
                 Color(0xFFE84040),
                 onDelete,
+                testTag = "playlist_action_delete",
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistTrackActionSheet(
+    track: Track,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onDownload: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onGoToAlbum: (() -> Unit)?,
+    onAddToPlaylist: () -> Unit,
+    onShare: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LocalFtpColors.current.surface,
+        shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
+    ) {
+        Column(
+            Modifier
+                .ftpSheetBody()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.width(adp(32f)).height(adp(4f)).clip(RoundedCornerShape(adp(2f)))
+                        .background(Color(0xFF444444)),
+                )
+            }
+            Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
+                FittingText(
+                    text = track.title,
+                    color = Color.White,
+                    fontSize = textHeadingS(),
+                    minFontSize = textMicro(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                track.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                    FittingText(
+                        text = artist,
+                        color = Color(0xFF888888),
+                        fontSize = textBodyM(),
+                        minFontSize = textMicro(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.06f),
+                modifier = Modifier.padding(horizontal = spacingL()),
+            )
+            PlaylistSheetAction(
+                "Play Next",
+                "Insert after current track",
+                Icons.Default.SkipNext,
+                MaterialTheme.colorScheme.primary,
+                onPlayNext,
+            )
+            PlaylistSheetAction(
+                "Add to Queue",
+                "Append to play queue",
+                Icons.AutoMirrored.Filled.QueueMusic,
+                MaterialTheme.colorScheme.secondary,
+                onAddToQueue,
+            )
+            PlaylistSheetAction(
+                "Download",
+                "Save for offline playback",
+                Icons.Default.Download,
+                Color(0xFF888888),
+                onDownload,
+            )
+            if (canMoveUp) {
+                PlaylistSheetAction(
+                    "Move Up",
+                    "Move earlier in this playlist",
+                    Icons.Default.KeyboardArrowUp,
+                    Color(0xFFCCCCCC),
+                    onMoveUp,
+                )
+            }
+            if (canMoveDown) {
+                PlaylistSheetAction(
+                    "Move Down",
+                    "Move later in this playlist",
+                    Icons.Default.KeyboardArrowDown,
+                    Color(0xFFCCCCCC),
+                    onMoveDown,
+                )
+            }
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.06f),
+                modifier = Modifier.padding(horizontal = spacingL()),
+            )
+            if (onGoToAlbum != null) {
+                PlaylistSheetAction(
+                    "Go to Album",
+                    "Open the album for this track",
+                    Icons.Default.Album,
+                    Color(0xFFCCCCCC),
+                    onGoToAlbum,
+                )
+            }
+            PlaylistSheetAction(
+                "Add to Playlist",
+                "Save to another playlist",
+                Icons.AutoMirrored.Filled.PlaylistAdd,
+                Color(0xFF5B8DEE),
+                onAddToPlaylist,
+            )
+            PlaylistSheetAction(
+                stringResource(R.string.player_share_track),
+                stringResource(R.string.player_share_track_subtitle),
+                Icons.Default.Share,
+                Color(0xFF5B8DEE),
+                onShare,
+            )
+            PlaylistSheetAction(
+                "Remove from Playlist",
+                "Remove this track from the list",
+                Icons.Default.Remove,
+                Color(0xFFE84040),
+                onRemove,
+                testTag = "playlist_track_action_remove",
             )
         }
     }
 }
 
 @Composable
-private fun PlaylistSheetAction(label: String, subtitle: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+private fun PlaylistSheetAction(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    color: Color,
+    onClick: () -> Unit,
+    testTag: String? = null,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = spacingL(), vertical = adp(14f)),
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = spacingL(), vertical = adp(14f))
+            .then(if (testTag != null) Modifier.semantics { this.testTag = testTag } else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

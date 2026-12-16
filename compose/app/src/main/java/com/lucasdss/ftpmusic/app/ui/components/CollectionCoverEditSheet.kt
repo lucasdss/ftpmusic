@@ -33,8 +33,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
@@ -81,7 +83,7 @@ import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverPackOrder
 import com.lucasdss.ftpmusic.app.data.cover.CoverStylePackPreference
 import com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog
 import com.lucasdss.ftpmusic.app.data.cover.UserCoverLibrary
-import com.lucasdss.ftpmusic.app.ui.spacing3XL
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -221,7 +223,14 @@ fun CollectionCoverEditSheet(
         Column(
             Modifier
                 .then(if (browsePack != null) Modifier.fillMaxHeight() else Modifier)
-                .padding(bottom = spacing3XL()),
+                .ftpSheetBody()
+                .then(
+                    if (browsePack == null) {
+                        Modifier.verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
                 Box(

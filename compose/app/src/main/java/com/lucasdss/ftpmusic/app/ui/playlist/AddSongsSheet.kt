@@ -118,7 +118,9 @@ fun AddSongsPickerContent(
     // the window on some devices, and ModalBottomSheet does not scroll by
     // default — previously the Add button ended up off-screen).
     Column(
-        Modifier.fillMaxWidth().padding(bottom = spacing3XL())
+        Modifier
+            .fillMaxWidth()
+            .ftpSheetBody()
             .verticalScroll(rememberScrollState()),
     ) {
         // Handle
