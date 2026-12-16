@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.google.android.gms.cast.CastDevice
 import com.lucasdss.ftpmusic.app.ui.LocalTypographyPrefs
@@ -84,7 +85,9 @@ class AppHeaderComposeTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("app_header_settings").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("FTP Music").assertIsDisplayed()
+        // Logo is decorative beside the title (ADR-0194); title Text announces the brand.
+        composeRule.onNodeWithContentDescription("FTP Music").assertDoesNotExist()
+        composeRule.onNodeWithText("FTP Music").assertIsDisplayed()
     }
 
     @Test

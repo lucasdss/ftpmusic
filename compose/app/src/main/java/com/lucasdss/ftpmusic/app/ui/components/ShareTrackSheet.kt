@@ -95,7 +95,7 @@ fun ShareTrackSheet(
                     ?: stringResource(R.string.player_share_track_unknown_artist)
                 Text(
                     subtitleArtist,
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -106,7 +106,7 @@ fun ShareTrackSheet(
                         ShareSheetMode.FILE -> stringResource(R.string.player_share_track_subtitle_file)
                         ShareSheetMode.DOWNLOADS -> stringResource(R.string.player_share_track_subtitle_downloads)
                     },
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     modifier = Modifier.padding(top = spacingS()),
                 )
@@ -201,7 +201,10 @@ fun ShareTrackSheet(
                     }
                 },
                 enabled = !preparing,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = spacingXL())

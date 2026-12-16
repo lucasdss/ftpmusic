@@ -45,7 +45,8 @@ data class FtpColors(
             // ≥4.5:1 vs background so unselected nav labels stay AA (ADR-0194).
             navUnselected = Color(0xFF888888),
             foreground = Color(0xFFE8E8F0),
-            muted = Color(0xFF7A7A9A),
+            // ≥4.5:1 vs background for secondary labels (empty states, section hints).
+            muted = Color(0xFF7C7C9C),
             dimmed = Color(0xFF666666),
         )
 
@@ -110,7 +111,8 @@ data class FtpColors(
             // ≥4.5:1 vs background so unselected nav labels stay AA.
             navUnselected = Color(0xFF888888),
             muted = Color(0xFF888888),
-            dimmed = Color(0xFF555555),
+            // ≥3:1 vs background for decorative borders / disabled chrome.
+            dimmed = Color(0xFF666666),
         )
     }
 }

@@ -426,7 +426,7 @@ private fun CoverStylePackOption(
                     .clip(CircleShape)
                     .border(
                         2.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else Color(0xFF444444),
+                        if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.dimmed,
                         CircleShape,
                     )
                     .padding(3.dp),
@@ -452,7 +452,7 @@ private fun CoverStylePackOption(
                 )
                 FittingText(
                     text = subtitle,
-                    color = LocalFtpColors.current.dimmed,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     minFontSize = textMicro(),
                     maxLines = 2,
@@ -503,7 +503,7 @@ private fun ThemeSwatch(
                 .size(14.dp)
                 .clip(CircleShape)
                 .background(surface)
-                .border(1.dp, Color(0xFF444444), CircleShape),
+                .border(1.dp, LocalFtpColors.current.dimmed, CircleShape),
         )
     }
 }

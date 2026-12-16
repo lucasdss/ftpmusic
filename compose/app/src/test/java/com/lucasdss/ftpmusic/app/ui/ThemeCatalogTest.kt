@@ -85,6 +85,16 @@ class ThemeCatalogTest {
         }
         // Mid-luminance Vintage gold must not keep failing white-on-fill.
         assertEquals(Color(0xFF101010), onAccentFor(FtpColors.Vintage.primary))
+        // Classic purple: white and #101010 both miss AA → black third rung.
+        assertEquals(Color.Black, onAccentFor(FtpColors.Classic.secondary))
+        // Vintage terracotta sits just above the #101010 AA floor — pin the ink.
+        assertEquals(Color(0xFF101010), onAccentFor(FtpColors.Vintage.secondary))
+        assertTrue(
+            CoverScheme.contrastRatio(Color(0xFF101010), FtpColors.Vintage.secondary) >= 4.5f,
+        )
+        // Ladder preconditions for the black rung (Classic secondary).
+        assertTrue(CoverScheme.contrastRatio(Color.White, FtpColors.Classic.secondary) < 4.5f)
+        assertTrue(CoverScheme.contrastRatio(Color(0xFF101010), FtpColors.Classic.secondary) < 4.5f)
     }
 
     @Test
@@ -94,6 +104,29 @@ class ThemeCatalogTest {
             assertTrue(
                 "$id navUnselected must clear AA for labels",
                 CoverScheme.contrastRatio(c.navUnselected, c.background) >= 4.5f,
+            )
+        }
+    }
+
+    @Test
+    fun `muted clears AA against background for every pack`() {
+        for (id in ThemeCatalog.knownIds()) {
+            val c = ThemeCatalog.colors(id)
+            assertTrue(
+                "$id muted must clear AA for secondary labels",
+                CoverScheme.contrastRatio(c.muted, c.background) >= 4.5f,
+            )
+        }
+        assertEquals(Color(0xFF7C7C9C), FtpColors.Classic.muted)
+    }
+
+    @Test
+    fun `dimmed clears UI contrast against background for every pack`() {
+        for (id in ThemeCatalog.knownIds()) {
+            val c = ThemeCatalog.colors(id)
+            assertTrue(
+                "$id dimmed must clear 3:1 for decorative / disabled chrome",
+                CoverScheme.contrastRatio(c.dimmed, c.background) >= 3.0f,
             )
         }
     }

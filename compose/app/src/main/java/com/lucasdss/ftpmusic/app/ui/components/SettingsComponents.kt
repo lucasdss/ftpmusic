@@ -174,7 +174,7 @@ fun SectionToggleRow(
             if (subtitle.isNotBlank()) {
                 FittingText(
                     text = subtitle,
-                    color = LocalFtpColors.current.dimmed,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     minFontSize = textMicro(),
                     maxLines = 2,
@@ -239,7 +239,7 @@ fun OverwriteBehaviorOption(label: String, subtitle: String, selected: Boolean, 
             )
             FittingText(
                 text = subtitle,
-                color = LocalFtpColors.current.dimmed,
+                color = LocalFtpColors.current.muted,
                 fontSize = textLabelM(),
                 minFontSize = textMicro(),
                 maxLines = 2,
@@ -276,7 +276,7 @@ fun MetricRow(label: String, value: String, subtitle: String? = null) {
             if (subtitle != null) {
                 FittingText(
                     text = subtitle,
-                    color = LocalFtpColors.current.dimmed,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     minFontSize = textMicro(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,

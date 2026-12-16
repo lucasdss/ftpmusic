@@ -19,9 +19,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.ui.*
 
+/**
+ * Tint for quiet download statuses (cached / queued). Shared by [DownloadDot] and
+ * [AlbumDownloadBadge] so list and cover overlay stay in token parity. Prefer
+ * [FtpColors.muted] (≥4.5); overlay plates may stay translucent (UI ≥3:1).
+ */
+internal fun quietDownloadStatusInk(colors: FtpColors): Color = colors.muted
+
 /** Inline download status indicator — design v3 DownloadDot component. */
 @Composable
 fun DownloadDot(status: String, modifier: Modifier = Modifier) {
+    val quietInk = quietDownloadStatusInk(LocalFtpColors.current)
     when (status) {
         "downloaded" -> Icon(
             Icons.Filled.CheckCircle,
@@ -30,12 +38,12 @@ fun DownloadDot(status: String, modifier: Modifier = Modifier) {
             modifier = modifier.size(knobSize()),
         )
 
-        "cached" -> Icon(Icons.Filled.Check, "cached", tint = LocalFtpColors.current.muted, modifier = modifier.size(knobSize()))
+        "cached" -> Icon(Icons.Filled.Check, "cached", tint = quietInk, modifier = modifier.size(knobSize()))
 
         "queued" -> Icon(
             Icons.Filled.HourglassEmpty,
             "queued",
-            tint = LocalFtpColors.current.dimmed,
+            tint = quietInk,
             modifier = modifier.size(knobSize()),
         )
 
@@ -43,32 +51,52 @@ fun DownloadDot(status: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Fill + ink for the downloaded album badge. Fill stays opaque so [onAccentFor]
+ * contrast is measured against the painted pixels (not an alpha-blended secondary).
+ */
+internal fun albumDownloadedBadgeColors(secondary: Color): Pair<Color, Color> {
+    val fill = secondary
+    return fill to onAccentFor(fill)
+}
+
 /** Overlay badge on album art — design v3 AlbumDownloadBadge. */
 @Composable
 fun AlbumDownloadBadge(status: String, modifier: Modifier = Modifier) {
+    val colors = LocalFtpColors.current
+    val quietInk = quietDownloadStatusInk(colors)
     when (status) {
-        "downloaded" -> Box(
-            modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.90f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.CheckCircle, null, tint = Color.White, modifier = Modifier.size(knobSize()))
+        "downloaded" -> {
+            val (fill, ink) = albumDownloadedBadgeColors(MaterialTheme.colorScheme.secondary)
+            Box(
+                modifier = modifier.size(iconSmall()).clip(CircleShape)
+                    .background(fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    null,
+                    tint = ink,
+                    modifier = Modifier.size(knobSize()),
+                )
+            }
         }
 
+        // Translucent plate keeps status quiet on art; ink matches DownloadDot.
         "cached" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(LocalFtpColors.current.surface.copy(alpha = 0.88f)),
+                .background(colors.surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Check, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.Check, null, tint = quietInk, modifier = Modifier.size(knobSize()))
         }
 
         "queued" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(LocalFtpColors.current.surface.copy(alpha = 0.88f)),
+                .background(colors.surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.HourglassEmpty, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.HourglassEmpty, null, tint = quietInk, modifier = Modifier.size(knobSize()))
         }
 
         else -> { /* "none" — render nothing */ }

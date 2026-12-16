@@ -29,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog
+import com.lucasdss.ftpmusic.app.ui.FtpmusicTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,6 +114,18 @@ class PackCoverBrowserTest {
                 unselected = unselected,
             ),
         )
+        // Futuristic cyan (L≈0.63) also crosses the 0.6 threshold → secondary magenta.
+        val futuristicPrimary = Color(0xFF00E5FF)
+        val futuristicSecondary = Color(0xFFE040FF)
+        assertEquals(
+            futuristicSecondary,
+            galleryThumbBorderColor(
+                highlighted = true,
+                primary = futuristicPrimary,
+                secondary = futuristicSecondary,
+                unselected = unselected,
+            ),
+        )
     }
 
     @Test
@@ -162,17 +175,20 @@ class PackCoverBrowserTest {
 
     @Test
     fun `empty pack explains that there is nothing to pick`() {
+        // Wrap FtpmusicTheme so empty copy reads LocalFtpColors.muted (not only Classic default).
         composeRule.setContent {
-            Box(Modifier.width(360.dp).height(640.dp)) {
-                PackCoverBrowser(
-                    packLabel = "Noir",
-                    loading = false,
-                    assets = emptyList(),
-                    imageData = { it.assetPath },
-                    onBack = {},
-                    onPick = {},
-                    modifier = Modifier.fillMaxSize(),
-                )
+            FtpmusicTheme(themeId = "noir") {
+                Box(Modifier.width(360.dp).height(640.dp)) {
+                    PackCoverBrowser(
+                        packLabel = "Noir",
+                        loading = false,
+                        assets = emptyList(),
+                        imageData = { it.assetPath },
+                        onBack = {},
+                        onPick = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         composeRule.onNodeWithText("No images in this pack").assertIsDisplayed()

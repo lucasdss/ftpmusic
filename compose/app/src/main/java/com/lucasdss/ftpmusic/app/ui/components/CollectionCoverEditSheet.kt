@@ -229,7 +229,7 @@ fun CollectionCoverEditSheet(
                         .width(32.dp)
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF444444)),
+                        .background(LocalFtpColors.current.dimmed),
                 )
             }
             Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
@@ -480,8 +480,9 @@ internal fun packBrowseIsLoading(selectedPackId: String?, loadedPackId: String?)
     selectedPackId != null && selectedPackId != loadedPackId
 
 /**
- * Gallery thumb border: near-white primaries (Noir) use [secondary] so the
- * highlight still reads; unselected uses [unselected] instead of faded primary.
+ * Gallery thumb border: high-luminance primaries (Noir, Futuristic cyan) use
+ * [secondary] so the highlight still reads; unselected uses [unselected]
+ * instead of faded primary.
  */
 internal fun galleryThumbBorderColor(
     highlighted: Boolean,
@@ -586,7 +587,7 @@ internal fun PackCoverBrowser(
                 ) {
                     Text(
                         "No images in this pack",
-                        color = Color(0xFF888888),
+                        color = LocalFtpColors.current.muted,
                         fontSize = textBodyM(),
                     )
                 }

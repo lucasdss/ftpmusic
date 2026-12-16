@@ -110,7 +110,6 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val ORANGE = Color(0xFFFFA726)
 private val RED = Color(0xFFE84040)
-private val MUTED = Color(0xFF888888)
 
 /** Settings page: manage up to 20 named Custom Daily Mixes with composite
  *  filters (genres + decades + artists). */
@@ -199,7 +198,7 @@ private fun UnsavedMixSheet(
                 } else {
                     "Add a name and at least one source to save. You can stay, or ignore these changes."
                 },
-                color = MUTED,
+                color = LocalFtpColors.current.muted,
                 fontSize = textBodyM(),
             )
             Spacer(Modifier.height(20.dp))
@@ -207,7 +206,10 @@ private fun UnsavedMixSheet(
                 onClick = onSave,
                 enabled = canSave && !saving,
                 modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_save" },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = LocalFtpColors.current.brandBg),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
@@ -224,7 +226,7 @@ private fun UnsavedMixSheet(
                 onClick = onIgnore,
                 modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_ignore" },
             ) {
-                Text("Ignore", color = MUTED, fontWeight = FontWeight.SemiBold)
+                Text("Ignore", color = LocalFtpColors.current.muted, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -250,9 +252,9 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
                 enabled = !state.atCapacity,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = LocalFtpColors.current.brandBg,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     disabledContainerColor = Color(0x14FFFFFF),
-                    disabledContentColor = Color(0xFF444444),
+                    disabledContentColor = LocalFtpColors.current.dimmed,
                 ),
                 shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -297,7 +299,7 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Tap \"Add\" to create your first custom Daily Mix.",
-                    color = Color(0xFF444444),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                 )
             }
@@ -565,7 +567,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
 
             // Name
             Column {
-                Text("MIX NAME", color = MUTED, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+                Text("MIX NAME", color = LocalFtpColors.current.muted, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = editor.name,
@@ -607,7 +609,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
 
             // Source tabs (cumulative — switching keeps every dimension)
             Column {
-                Text("SOURCE (combine freely)", color = MUTED, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+                Text("SOURCE (combine freely)", color = LocalFtpColors.current.muted, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SourceTab(
@@ -684,9 +686,9 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 enabled = viewModel.canSave(editor) && !state.isSaving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = LocalFtpColors.current.brandBg,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     disabledContainerColor = Color(0x14FFFFFF),
-                    disabledContentColor = Color(0xFF444444),
+                    disabledContentColor = LocalFtpColors.current.dimmed,
                 ),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
@@ -908,7 +910,12 @@ private fun ArtistResultRow(artist: ArtistOption, selected: Boolean, onToggle: (
             Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.secondary),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Icon(
+                Icons.Default.Person,
+                null,
+                tint = onAccentFor(MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.size(14.dp),
+            )
         }
         Spacer(Modifier.width(10.dp))
         FittingText(
@@ -940,7 +947,7 @@ private fun androidx.compose.foundation.layout.RowScope.SourceTab(
     tag: String,
 ) {
     val bg = if (selected) color else LocalFtpColors.current.surface
-    val fg = if (selected) onAccentFor(color) else MUTED
+    val fg = if (selected) onAccentFor(color) else LocalFtpColors.current.muted
     Box(
         Modifier.weight(1f)
             .clip(RoundedCornerShape(12.dp))
@@ -957,7 +964,7 @@ private fun androidx.compose.foundation.layout.RowScope.SourceTab(
 @Composable
 private fun PickChip(text: String, color: Color, selected: Boolean, onClick: () -> Unit, tag: String) {
     val bg = if (selected) color else LocalFtpColors.current.surface
-    val fg = if (selected) onAccentFor(color) else Color(0xFFBBBBBB)
+    val fg = if (selected) onAccentFor(color) else LocalFtpColors.current.navUnselected
     Box(
         Modifier.clip(RoundedCornerShape(20.dp))
             .background(bg)
@@ -980,7 +987,7 @@ private fun SuggestionChip(text: String, selected: Boolean, onClick: () -> Unit)
     ) {
         Text(
             text,
-            color = if (selected) onAccentFor(primary) else Color(0xFFAAAAAA),
+            color = if (selected) onAccentFor(primary) else LocalFtpColors.current.muted,
             fontSize = textLabelM(),
             fontWeight = FontWeight.SemiBold,
         )
@@ -1011,7 +1018,7 @@ private fun MixCoverEditorSection(editor: MixEditorState, viewModel: CustomDaily
         Column(Modifier.semantics { testTag = "mix_cover_section" }) {
             Text(
                 "COVER IMAGE",
-                color = MUTED,
+                color = LocalFtpColors.current.muted,
                 fontSize = textLabelS(),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp),

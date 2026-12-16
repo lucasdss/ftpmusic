@@ -105,8 +105,8 @@ class ConfigBackupRestoreRoundTripTest {
     }
 
     @Test
-    fun `export prefs round-trips classic and anime cover style pack`() = runBlocking {
-        for (packId in listOf("classic", "anime", "futuristic", "noir")) {
+    fun `export prefs round-trips every cover style pack id`() = runBlocking {
+        for (packId in listOf("classic", "anime", "futuristic", "vintage", "watercolor", "noir")) {
             every { storage.read(any()) } answers {
                 when (val key = firstArg<String>()) {
                     SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")

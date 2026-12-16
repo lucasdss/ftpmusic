@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
 import android.app.Application
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasStateDescription
@@ -169,13 +170,19 @@ class AppearanceSettingsScreenComposeTest {
         composeRule.onNode(
             hasStateDescription("Selected") and hasTestTag("settings_cover_pack_classic"),
         ).assertExists()
-        composeRule.onNodeWithTag("theme_swatch_classic", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("theme_swatch_classic", useUnmergedTree = true)
+            .assertExists()
+            .assertHasNoClickAction()
         // Swatch must not be its own selectable / spoken control.
         composeRule.onNode(
             hasTestTag("theme_swatch_classic") and hasStateDescription("Selected"),
             useUnmergedTree = true,
         ).assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Classic").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_swatch_noir", useUnmergedTree = true)
+            .assertExists()
+            .assertHasNoClickAction()
+        composeRule.onNodeWithContentDescription("Noir").assertDoesNotExist()
     }
 
     @Test

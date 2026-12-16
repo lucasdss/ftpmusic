@@ -45,4 +45,27 @@ class ThemeSurfaceTokensComposeTest {
         assertNotEquals(FtpColors.Classic.surfaceElevated, FtpColors.Noir.surfaceElevated)
         assertNotEquals(FtpColors.Classic.background, FtpColors.Noir.background)
     }
+
+    @Test
+    fun `queue idle and art backdrop follow Vintage then Watercolor`() {
+        var themeId by mutableStateOf("vintage")
+        var idle: Color? = null
+        var backdrop: Color? = null
+        composeRule.setContent {
+            FtpmusicTheme(themeId = themeId) {
+                idle = queueTrackRowIdleBackground()
+                backdrop = artBackdropFallback
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(FtpColors.Vintage.surfaceElevated, idle)
+        assertEquals(FtpColors.Vintage.background, backdrop)
+
+        themeId = "watercolor"
+        composeRule.waitForIdle()
+        assertEquals(FtpColors.Watercolor.surfaceElevated, idle)
+        assertEquals(FtpColors.Watercolor.background, backdrop)
+        assertNotEquals(FtpColors.Vintage.surfaceElevated, FtpColors.Watercolor.surfaceElevated)
+        assertNotEquals(FtpColors.Vintage.background, FtpColors.Watercolor.background)
+    }
 }

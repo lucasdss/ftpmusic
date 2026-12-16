@@ -138,7 +138,10 @@ fun LibraryUploadSettingsScreen(
             Button(
                 onClick = onStart,
                 enabled = !state.loading,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("library_upload_start"),
@@ -146,7 +149,7 @@ fun LibraryUploadSettingsScreen(
                 if (state.loading) {
                     CircularProgressIndicator(
                         modifier = Modifier.height(18.dp),
-                        color = Color.Black,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp,
                     )
                 } else {
