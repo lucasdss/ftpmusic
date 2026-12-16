@@ -77,9 +77,48 @@ input[name="code"] {
   font: inherit;
 }
 
+.hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+  padding: 1rem 0.85rem;
+  border: 1px dashed var(--line);
+  cursor: pointer;
+  color: var(--ink);
+  min-height: 5.5rem;
+}
+
+.dropzone-active {
+  border-color: var(--copper);
+  background: rgba(196, 122, 58, 0.08);
+}
+
+.dropzone-title {
+  font-size: 0.95rem;
+}
+
+.dropzone-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.dropzone input[type="file"] {
+  font: inherit;
+  color: var(--ink);
+  padding: 0.35rem 0 0;
+  max-width: 100%;
+}
+
 input[type="file"] {
   font: inherit;
-  color: var(--muted);
+  color: var(--ink);
   padding: 0.35rem 0;
 }
 

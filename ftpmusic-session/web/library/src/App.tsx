@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+} from 'react'
+import {
+  filterAudioFiles,
   listSessions,
   listShares,
   type LibrarySession,
@@ -7,21 +16,26 @@ import {
   revokeSession,
   signOut,
   unshareFile,
-  uploadThenMaybeShare,
+  uploadQueue,
 } from './client'
 import { copy } from './copy'
 
 export default function App() {
+  const [bootstrapping, setBootstrapping] = useState(true)
   const [signedIn, setSignedIn] = useState(false)
   const [code, setCode] = useState('')
   const [shares, setShares] = useState<string[]>([])
   const [sessions, setSessions] = useState<LibrarySession[]>([])
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
   const [alsoPublic, setAlsoPublic] = useState(false)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
+  const [queueLabel, setQueueLabel] = useState('')
   const [status, setStatus] = useState('')
+  const [dragging, setDragging] = useState(false)
   const formId = useId()
+  const codeHintId = `${formId}-code-hint`
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const signedRef = useRef(false)
   signedRef.current = signedIn
 
@@ -29,8 +43,12 @@ export default function App() {
     setSignedIn(false)
     setShares([])
     setSessions([])
-    setFile(null)
+    setFiles([])
     setProgress(null)
+    setQueueLabel('')
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
   }, [])
 
   const refresh = useCallback(async () => {
@@ -66,8 +84,25 @@ export default function App() {
   }, [onEnded])
 
   useEffect(() => {
-    void refresh()
+    void (async () => {
+      await refresh()
+      setBootstrapping(false)
+    })()
   }, [refresh])
+
+  function takeFiles(list: FileList | File[] | null) {
+    if (!list) {
+      setFiles([])
+      return
+    }
+    const { files: audio, trimmed } = filterAudioFiles(list)
+    setFiles(audio)
+    if (audio.length === 0) {
+      setStatus(copy.noAudio)
+      return
+    }
+    setStatus(trimmed ? copy.queueTrimmed : '')
+  }
 
   async function onRedeem(e: FormEvent) {
     e.preventDefault()
@@ -85,6 +120,9 @@ export default function App() {
   }
 
   async function onSignOut() {
+    if (busy) {
+      return
+    }
     setBusy(true)
     const got = await signOut()
     setBusy(false)
@@ -119,32 +157,53 @@ export default function App() {
 
   async function onUpload(e: FormEvent) {
     e.preventDefault()
-    if (!file || busy) {
+    if (files.length === 0 || busy) {
       return
     }
     setBusy(true)
     setStatus('')
     setProgress(0)
-    const result = await uploadThenMaybeShare(file, alsoPublic, (loaded, total) => {
-      if (total > 0) {
-        setProgress(Math.round((loaded / total) * 100))
+    const { files: queued, trimmed } = filterAudioFiles(files)
+    const result = await uploadQueue(queued, alsoPublic, (p) => {
+      setQueueLabel(copy.uploadingOf(p.index + 1, p.count))
+      if (p.total > 0) {
+        setProgress(Math.round((p.loaded / p.total) * 100))
+      } else {
+        setProgress(0)
       }
     })
     setBusy(false)
     setProgress(null)
-    if (!result.ok) {
-      if (result.status === 401) {
-        onEnded()
-      }
-      setStatus(result.message)
+    setQueueLabel('')
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+    setFiles([])
+
+    if (result.ended) {
+      onEnded()
+      const last = result.items[result.items.length - 1]
+      setStatus(last?.message || copy.sessionEnded)
       return
     }
-    const bits = [result.value.queued]
-    if (result.value.shared) {
-      bits.push(copy.published(result.value.shared))
+
+    const ok = result.items.filter((item) => item.ok).length
+    const failed = result.items.filter((item) => !item.ok).length
+    const bits: string[] = []
+    if (trimmed) {
+      bits.push(copy.queueTrimmed)
+    }
+    if (result.items.length === 1) {
+      bits.push(result.items[0].message)
+    } else {
+      bits.push(copy.queueSummary(ok, failed))
+      const detail =
+        result.items.find((item) => !item.ok) ?? result.items.find((item) => item.shareFailed)
+      if (detail) {
+        bits.push(detail.message)
+      }
     }
     setStatus(bits.join(' '))
-    setFile(null)
     await refresh()
   }
 
@@ -166,6 +225,39 @@ export default function App() {
     await refresh()
   }
 
+  function onDragOver(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragging(true)
+  }
+
+  function onDragLeave(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragging(false)
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragging(false)
+    if (busy) {
+      return
+    }
+    takeFiles(e.dataTransfer.files)
+  }
+
+  if (bootstrapping) {
+    return (
+      <main className="page">
+        <h1>Your library</h1>
+        <p className="lede" role="status" aria-live="polite">
+          Checking session…
+        </p>
+      </main>
+    )
+  }
+
   if (!signedIn) {
     return (
       <main className="page">
@@ -180,12 +272,18 @@ export default function App() {
             autoComplete="one-time-code"
             inputMode="text"
             spellCheck={false}
+            placeholder={copy.codeHint}
+            aria-describedby={codeHintId}
+            maxLength={16}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
           />
+          <p id={codeHintId} className="hint">
+            Format {copy.codeHint}; hyphen optional.
+          </p>
           <button type="submit" disabled={busy || code.trim() === ''}>
-            Continue
+            {busy ? 'Checking…' : 'Continue'}
           </button>
         </form>
         <p className="live" role="status" aria-live="polite">
@@ -199,25 +297,43 @@ export default function App() {
     <main className="page">
       <header className="top">
         <h1>Your library</h1>
-        <button type="button" className="quiet" onClick={() => void onSignOut()}>
+        <button type="button" className="quiet" disabled={busy} onClick={() => void onSignOut()}>
           Sign out
         </button>
       </header>
       <p className="lede">Files land in your private library. Publish is optional.</p>
-      <form className="stack" onSubmit={onUpload}>
-        <label htmlFor={`${formId}-file`}>Audio file</label>
-        <input
-          id={`${formId}-file`}
-          name="file"
-          type="file"
-          accept="audio/*"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        />
+      <form className="stack" onSubmit={(e) => void onUpload(e)}>
+        <label
+          htmlFor={`${formId}-file`}
+          className={dragging ? 'dropzone dropzone-active' : 'dropzone'}
+          onDragOver={onDragOver}
+          onDragEnter={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          <span className="dropzone-title">{copy.pickFiles}</span>
+          {files.length > 0 ? <span className="dropzone-meta">{copy.selectedCount(files.length)}</span> : null}
+          <input
+            ref={fileInputRef}
+            id={`${formId}-file`}
+            name="file"
+            type="file"
+            accept="audio/*"
+            multiple
+            disabled={busy}
+            onChange={(e) => takeFiles(e.target.files)}
+          />
+        </label>
         <label className="check">
-          <input type="checkbox" checked={alsoPublic} onChange={(e) => setAlsoPublic(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={alsoPublic}
+            disabled={busy}
+            onChange={(e) => setAlsoPublic(e.target.checked)}
+          />
           Also add to the public library
         </label>
-        <button type="submit" disabled={busy || !file}>
+        <button type="submit" disabled={busy || files.length === 0}>
           Upload
         </button>
         {progress !== null ? (
@@ -227,9 +343,9 @@ export default function App() {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress}
-            aria-label="Upload progress"
+            aria-label={queueLabel || 'Upload progress'}
           >
-            {progress}%
+            {queueLabel ? `${queueLabel} · ${progress}%` : `${progress}%`}
           </div>
         ) : null}
       </form>
@@ -242,23 +358,27 @@ export default function App() {
           <p className="empty">{copy.emptySessions}</p>
         ) : (
           <ul>
-            {sessions.map((row) => (
-              <li key={row.id}>
-                <span>
-                  {row.label || row.status}
-                  {row.current ? ' (this browser)' : ''}
-                  {row.status === 'pending' ? ' · waiting' : ''}
-                </span>
-                <button
-                  type="button"
-                  className="quiet"
-                  disabled={busy}
-                  onClick={() => void onRevoke(row.id, row.current)}
-                >
-                  Revoke
-                </button>
-              </li>
-            ))}
+            {sessions.map((row) => {
+              const label = row.label || row.status
+              return (
+                <li key={row.id}>
+                  <span>
+                    {label}
+                    {row.current ? ' (this browser)' : ''}
+                    {row.status === 'pending' ? ' · waiting' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={busy}
+                    aria-label={`Revoke ${label}`}
+                    onClick={() => void onRevoke(row.id, row.current)}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -271,7 +391,13 @@ export default function App() {
             {shares.map((name) => (
               <li key={name}>
                 <span>{name}</span>
-                <button type="button" className="quiet" disabled={busy} onClick={() => void onUnshare(name)}>
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={busy}
+                  aria-label={`Unshare ${name}`}
+                  onClick={() => void onUnshare(name)}
+                >
                   Unshare
                 </button>
               </li>

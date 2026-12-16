@@ -3,7 +3,6 @@ export const copy = {
   published: (filename: string) => `Published as ${filename}`,
   unshared: 'Removed from the public library; your private copy stays',
   badFile: 'File name or type not allowed',
-  unauthorized: 'Check username and password',
   badCode: 'That code did not work',
   sessionEnded: 'This session ended. Enter a new code from the app.',
   rateLimited: 'Too many tries. Wait a minute and try again.',
@@ -17,6 +16,22 @@ export const copy = {
   emptySessions: 'No connected sessions.',
   busy: 'Upload already in progress',
   signOutFailed: 'Could not sign out. Try again.',
+  codeHint: 'XXXX-XXXX',
+  pickFiles: 'Pick files or drop here',
+  noAudio: 'No audio files in that selection',
+  selectedCount: (n: number) => (n === 1 ? '1 file selected' : `${n} files selected`),
+  uploadingOf: (index: number, count: number) => `Uploading ${index} of ${count}`,
+  queueTrimmed: 'Only the first 200 audio files were queued',
+  queueSummary: (ok: number, failed: number) => {
+    if (failed === 0) {
+      return ok === 1 ? '1 file queued for indexing' : `${ok} files queued for indexing`
+    }
+    if (ok === 0) {
+      return failed === 1 ? '1 file failed' : `${failed} files failed`
+    }
+    return `${ok} queued, ${failed} failed`
+  },
+  sharePartial: (filename: string, err: string) => `${filename} stored; publish failed: ${err}`,
 }
 
 export function mapLibraryMessage(status: number, error?: string): string {

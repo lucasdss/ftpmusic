@@ -28,6 +28,9 @@ The Android app only reads the catalog. The phone starts the grant.
 - QR, WebAuthn, CAPTCHA, geolocation on the session list.
 - Password login on `/library`.
 - Party `memberToken` as upload auth.
+- Folder/directory path preserve under `private/{username}/` (`webkitdirectory`
+  relative paths). Catalog layout comes from audio tags, not upload paths.
+- Multipart multi-file in one request (still exactly one `file` part per POST).
 
 ## Pairing
 
@@ -59,10 +62,16 @@ List fields: `id`, `status` (`pending`|`active`), `label`, `createdAt`,
 
 ## Page
 
-Hero before redeem: type the code from Settings.
+Hero before redeem: type the code from Settings (`XXXX-XXXX`; hyphen optional).
 
-After redeem: pick one audio file, optional “Also add to the public library”,
-session list, published names. Sign out deletes the current session.
+After redeem: pick one or more audio files (file picker with `multiple`, or
+drag-and-drop onto the same control). Optional “Also add to the public library”.
+Uploads run **sequentially** — one existing `POST /rest/ext/library/upload` per
+file, flat basenames only. Soft client cap of 200 audio files per selection.
+Share failures after a successful private store are announced per file and do
+not stop the rest of the queue. Session ended (`401`) stops the queue.
+Session list and published names follow. Sign out deletes the current session
+and is disabled while an upload queue is running.
 
 Copy for upload/share errors stays as in the previous spec. Redeem failure:
 “That code did not work.” Idle/revoke `401`: return to the code form.

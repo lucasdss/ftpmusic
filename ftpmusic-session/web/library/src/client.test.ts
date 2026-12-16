@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { copy, mapLibraryMessage } from './copy'
 import {
+  filterAudioFiles,
+  isAudioFile,
   listSessions,
   redeemCode,
   resetUploadBusy,
   revokeSession,
   signOut,
+  UPLOAD_QUEUE_CAP,
   uploadFile,
+  uploadQueue,
   uploadThenMaybeShare,
 } from './client'
 
@@ -128,6 +132,121 @@ describe('uploadThenMaybeShare', () => {
       fetchImpl,
     )
     expect(got.ok).toBe(true)
+  })
+})
+
+describe('filterAudioFiles', () => {
+  it('keeps audio MIME and common extensions, drops others', () => {
+    const files = [
+      new File(['a'], 'a.mp3', { type: 'audio/mpeg' }),
+      new File(['b'], 'b.txt', { type: 'text/plain' }),
+      new File(['c'], 'c.flac', { type: '' }),
+      new File(['d'], 'd.bin', { type: '' }),
+    ]
+    const got = filterAudioFiles(files)
+    expect(got.files.map((f) => f.name)).toEqual(['a.mp3', 'c.flac'])
+    expect(got.trimmed).toBe(false)
+  })
+
+  it('trims at the soft cap', () => {
+    const files = Array.from({ length: UPLOAD_QUEUE_CAP + 3 }, (_, i) => new File(['x'], `t${i}.mp3`, { type: 'audio/mpeg' }))
+    const got = filterAudioFiles(files)
+    expect(got.files).toHaveLength(UPLOAD_QUEUE_CAP)
+    expect(got.trimmed).toBe(true)
+  })
+
+  it('isAudioFile accepts empty MIME with extension', () => {
+    expect(isAudioFile(new File(['x'], 'song.opus', { type: '' }))).toBe(true)
+    expect(isAudioFile(new File(['x'], 'readme.md', { type: '' }))).toBe(false)
+  })
+})
+
+describe('uploadQueue', () => {
+  it('uploads files serially and shares when asked', async () => {
+    const a = new File(['a'], 'a.mp3')
+    const b = new File(['b'], 'b.mp3')
+    let uploads = 0
+    let shares = 0
+    const fetchImpl: typeof fetch = async () => {
+      shares += 1
+      return jsonResponse(202, { filename: shares === 1 ? 'a.mp3' : 'b.mp3' })
+    }
+    const got = await uploadQueue(
+      [a, b],
+      true,
+      undefined,
+      () => {
+        uploads += 1
+        const name = uploads === 1 ? 'a.mp3' : 'b.mp3'
+        return fakeXhr({ status: 202, body: JSON.stringify({ filename: name }) })
+      },
+      fetchImpl,
+    )
+    expect(uploads).toBe(2)
+    expect(shares).toBe(2)
+    expect(got.ended).toBe(false)
+    expect(got.items).toHaveLength(2)
+    expect(got.items.every((item) => item.ok && item.shared)).toBe(true)
+  })
+
+  it('continues after a share failure', async () => {
+    const a = new File(['a'], 'a.mp3')
+    const b = new File(['b'], 'b.mp3')
+    let uploads = 0
+    let shareCalls = 0
+    const fetchImpl: typeof fetch = async () => {
+      shareCalls += 1
+      if (shareCalls === 1) {
+        return jsonResponse(500, { error: 'internal' })
+      }
+      return jsonResponse(202, { filename: 'b.mp3' })
+    }
+    const got = await uploadQueue(
+      [a, b],
+      true,
+      undefined,
+      () => {
+        uploads += 1
+        const name = uploads === 1 ? 'a.mp3' : 'b.mp3'
+        return fakeXhr({ status: 202, body: JSON.stringify({ filename: name }) })
+      },
+      fetchImpl,
+    )
+    expect(uploads).toBe(2)
+    expect(got.items[0].ok).toBe(true)
+    expect(got.items[0].shareFailed).toBe(true)
+    expect(got.items[1].ok).toBe(true)
+    expect(got.items[1].shared).toBe('b.mp3')
+  })
+
+  it('stops the queue on upload 401', async () => {
+    const a = new File(['a'], 'a.mp3')
+    const b = new File(['b'], 'b.mp3')
+    let uploads = 0
+    const got = await uploadQueue([a, b], false, undefined, () => {
+      uploads += 1
+      return fakeXhr({ status: 401, body: JSON.stringify({ error: 'unauthorized' }) })
+    })
+    expect(uploads).toBe(1)
+    expect(got.ended).toBe(true)
+    expect(got.items).toHaveLength(1)
+    expect(got.items[0].ok).toBe(false)
+  })
+
+  it('continues after a non-401 upload failure', async () => {
+    const a = new File(['a'], 'a.mp3')
+    const b = new File(['b'], 'b.mp3')
+    let uploads = 0
+    const got = await uploadQueue([a, b], false, undefined, () => {
+      uploads += 1
+      if (uploads === 1) {
+        return fakeXhr({ status: 400, body: JSON.stringify({ error: 'unsupportedMediaType' }) })
+      }
+      return fakeXhr({ status: 202, body: JSON.stringify({ filename: 'b.mp3' }) })
+    })
+    expect(uploads).toBe(2)
+    expect(got.items[0].ok).toBe(false)
+    expect(got.items[1].ok).toBe(true)
   })
 })
 

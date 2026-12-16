@@ -174,14 +174,65 @@ export async function revokeSession(
 export type ProgressFn = (loaded: number, total: number) => void
 export type XhrFactory = () => XMLHttpRequest
 
+export const UPLOAD_QUEUE_CAP = 200
+
+const AUDIO_EXT = /\.(mp3|m4a|flac|ogg|opus|wav|aac|wma|aiff?)$/i
+
+export function isAudioFile(file: File): boolean {
+  if (file.type.startsWith('audio/')) {
+    return true
+  }
+  return AUDIO_EXT.test(file.name)
+}
+
+/** Keep audio files only, stop at the soft UX cap. */
+export function filterAudioFiles(files: Iterable<File>, cap = UPLOAD_QUEUE_CAP): { files: File[]; trimmed: boolean } {
+  const out: File[] = []
+  let seen = 0
+  for (const file of files) {
+    if (!isAudioFile(file)) {
+      continue
+    }
+    seen += 1
+    if (out.length < cap) {
+      out.push(file)
+    }
+  }
+  return { files: out, trimmed: seen > cap }
+}
+
+export type QueueProgress = {
+  index: number
+  count: number
+  loaded: number
+  total: number
+}
+
+export type QueueItemResult = {
+  name: string
+  ok: boolean
+  message: string
+  status: number
+  shared?: string
+  shareFailed?: boolean
+}
+
+export type QueueResult = {
+  items: QueueItemResult[]
+  ended: boolean
+  trimmed: boolean
+}
+
 let uploadBusy = false
+let queueBusy = false
 
 export function isUploadBusy(): boolean {
-  return uploadBusy
+  return uploadBusy || queueBusy
 }
 
 export function resetUploadBusy(): void {
   uploadBusy = false
+  queueBusy = false
 }
 
 export function uploadFile(
@@ -261,4 +312,84 @@ export async function uploadThenMaybeShare(
       queued,
     },
   }
+}
+
+/**
+ * Upload files one POST each. Share failures after a successful upload are
+ * recorded and the queue continues; 401 ends the queue.
+ */
+export async function uploadQueue(
+  files: File[],
+  alsoPublic: boolean,
+  onProgress?: (p: QueueProgress) => void,
+  xhrFactory: XhrFactory = () => new XMLHttpRequest(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<QueueResult> {
+  if (queueBusy || uploadBusy) {
+    return { items: [], ended: false, trimmed: false }
+  }
+  queueBusy = true
+  const items: QueueItemResult[] = []
+  let ended = false
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      onProgress?.({ index: i, count: files.length, loaded: 0, total: 0 })
+      const uploaded = await uploadFile(
+        file,
+        (loaded, total) => {
+          onProgress?.({ index: i, count: files.length, loaded, total })
+        },
+        xhrFactory,
+      )
+      if (!uploaded.ok) {
+        items.push({
+          name: file.name,
+          ok: false,
+          message: uploaded.message,
+          status: uploaded.status,
+        })
+        if (uploaded.status === 401) {
+          ended = true
+          break
+        }
+        continue
+      }
+      const filename = uploaded.value.filename
+      if (!alsoPublic) {
+        items.push({
+          name: filename,
+          ok: true,
+          message: copy.uploadQueued(filename),
+          status: 202,
+        })
+        continue
+      }
+      const shared = await shareFile(filename, fetchImpl)
+      if (!shared.ok) {
+        items.push({
+          name: filename,
+          ok: true,
+          message: copy.sharePartial(filename, shared.message),
+          status: shared.status,
+          shareFailed: true,
+        })
+        if (shared.status === 401) {
+          ended = true
+          break
+        }
+        continue
+      }
+      items.push({
+        name: filename,
+        ok: true,
+        message: `${copy.uploadQueued(filename)} ${copy.published(shared.value.filename)}`,
+        status: 202,
+        shared: shared.value.filename,
+      })
+    }
+  } finally {
+    queueBusy = false
+  }
+  return { items, ended, trimmed: false }
 }
