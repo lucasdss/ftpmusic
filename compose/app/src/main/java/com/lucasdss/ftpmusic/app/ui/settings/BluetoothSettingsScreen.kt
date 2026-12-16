@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
@@ -33,8 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.OverwriteBehaviorOption
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
@@ -270,7 +271,7 @@ fun BluetoothSettingsScreen(
                                                 viewModel.setBtDeviceSelected(device.address, it)
                                             },
                                             colors = CheckboxDefaults.colors(
-                                                checkedColor = BrandTeal,
+                                                checkedColor = MaterialTheme.colorScheme.primary,
                                                 uncheckedColor = Color(0xFF666666),
                                             ),
                                         )
@@ -322,7 +323,7 @@ fun BluetoothSettingsScreen(
                     Icon(
                         Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = NavUnselected,
+                        tint = LocalFtpColors.current.navUnselected,
                         modifier = Modifier.size(iconSmall()),
                     )
                 }

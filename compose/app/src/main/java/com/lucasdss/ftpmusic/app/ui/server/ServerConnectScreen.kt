@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.server
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,9 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.di.isLoopbackUrl
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.StatusWarn
 import com.lucasdss.ftpmusic.app.ui.components.CustomHeadersSection
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
@@ -89,7 +89,7 @@ fun ServerConnectScreen(
         state.password.isNotEmpty() &&
         !state.isConnecting
 
-    Scaffold(containerColor = BrandBg) { padding ->
+    Scaffold(containerColor = LocalFtpColors.current.brandBg) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -215,18 +215,18 @@ fun ServerConnectScreen(
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Tune, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(
                     stringResource(R.string.connect_advanced_toggle),
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = textHeadingS(),
                 )
                 Spacer(Modifier.weight(1f))
                 if (activeHeaders > 0) {
                     Text(
                         stringResource(R.string.connect_advanced_badge, activeHeaders),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textMicro(),
                     )
                     Spacer(Modifier.size(8.dp))
@@ -234,7 +234,7 @@ fun ServerConnectScreen(
                 Icon(
                     if (state.advancedExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = Muted,
+                    tint = LocalFtpColors.current.muted,
                     modifier = Modifier.size(iconSmall()),
                 )
             }
@@ -261,7 +261,7 @@ fun ServerConnectScreen(
                     .fillMaxWidth()
                     .testTag("connect_button")
                     .semantics { contentDescription = connectCd },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(cornerS()),
             ) {
                 if (state.isConnecting) {

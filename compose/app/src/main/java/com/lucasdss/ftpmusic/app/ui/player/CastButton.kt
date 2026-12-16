@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyState
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 
 /**
  * Cast button — adaptively sized circle per design v4.
@@ -61,7 +62,7 @@ fun CastButton(
             .background(
                 when {
                     prominent -> Color.Black.copy(alpha = 0.35f)
-                    active -> BrandTeal.copy(alpha = 0.15f)
+                    active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                     else -> Color.White.copy(alpha = 0.06f)
                 },
             )
@@ -71,7 +72,7 @@ fun CastButton(
                 } else {
                     Modifier.border(
                         width = adp(1f),
-                        color = if (active) BrandTeal.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f),
+                        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f),
                         shape = CircleShape,
                     )
                 },
@@ -85,9 +86,9 @@ fun CastButton(
             imageVector = if (isCasting) Icons.Default.CastConnected else Icons.Default.Cast,
             contentDescription = description,
             tint = when {
-                prominent && active -> BrandTeal
+                prominent && active -> MaterialTheme.colorScheme.primary
                 prominent -> Color.White.copy(alpha = 0.85f)
-                active -> BrandTeal
+                active -> MaterialTheme.colorScheme.primary
                 else -> Color(0xFF666666)
             },
             modifier = Modifier.size(if (prominent) iconSmall() else adp(15f)),

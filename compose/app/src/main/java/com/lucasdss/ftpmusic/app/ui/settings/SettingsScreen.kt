@@ -31,9 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.ui.Background
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
-import com.lucasdss.ftpmusic.app.ui.Muted
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
@@ -103,7 +102,7 @@ fun SettingsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Background),
+            .background(LocalFtpColors.current.background),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -136,7 +135,7 @@ fun SettingsScreen(
         if (filtered.isEmpty()) {
             Text(
                 stringResource(R.string.settings_search_empty),
-                color = Muted,
+                color = LocalFtpColors.current.muted,
                 fontSize = textLabelM(),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
             )

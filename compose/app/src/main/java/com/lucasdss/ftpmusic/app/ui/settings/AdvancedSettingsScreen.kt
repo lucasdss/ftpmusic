@@ -79,12 +79,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.MetricRow

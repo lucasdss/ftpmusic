@@ -64,7 +64,7 @@ fun PartyHubSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val accent = PartyModeChrome.accent(listeningMode)
+    val accent = partyModeAccent(listeningMode)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

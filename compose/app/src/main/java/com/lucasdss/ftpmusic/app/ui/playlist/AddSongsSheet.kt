@@ -29,10 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
@@ -60,7 +57,7 @@ fun AddSongsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         AddSongsPickerContent(
@@ -146,13 +143,13 @@ fun AddSongsPickerContent(
             value = query,
             onValueChange = { query = it },
             placeholder = { Text("Search songs…", color = Color(0xFF666666)) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = NavUnselected) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = LocalFtpColors.current.navUnselected) },
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     Icon(
                         Icons.Default.Close,
                         "Clear",
-                        tint = NavUnselected,
+                        tint = LocalFtpColors.current.navUnselected,
                         modifier = Modifier.clickable {
                             query =
                                 ""
@@ -169,7 +166,7 @@ fun AddSongsPickerContent(
                 unfocusedBorderColor = Color.Transparent,
                 focusedContainerColor = Color(0xFF252538),
                 unfocusedContainerColor = Color(0xFF252538),
-                cursorColor = BrandTeal,
+                cursorColor = MaterialTheme.colorScheme.primary,
             ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingXS()),
             shape = RoundedCornerShape(cornerM()), singleLine = true,
@@ -180,7 +177,7 @@ fun AddSongsPickerContent(
 
         if (isSearching) {
             Box(Modifier.fillMaxWidth().height(adp(160f)), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandTeal, modifier = Modifier.size(iconMedium()))
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconMedium()))
             }
         } else if (rows.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(spacing3XL()), contentAlignment = Alignment.Center) {
@@ -240,7 +237,7 @@ fun AddSongsPickerContent(
                                     Icon(
                                         Icons.Default.MusicNote,
                                         null,
-                                        tint = NavUnselected,
+                                        tint = LocalFtpColors.current.navUnselected,
                                         modifier = Modifier.size(adp(18f)),
                                     )
                                 }
@@ -248,12 +245,12 @@ fun AddSongsPickerContent(
                         },
                         trailingContent = {
                             when {
-                                isAdded -> Text("Added", color = NavUnselected, fontSize = textLabelM())
+                                isAdded -> Text("Added", color = LocalFtpColors.current.navUnselected, fontSize = textLabelM())
 
                                 isSelected -> Icon(
                                     Icons.Filled.CheckCircle,
                                     null,
-                                    tint = BrandTeal,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(iconSmall()),
                                 )
 
@@ -274,7 +271,7 @@ fun AddSongsPickerContent(
         Spacer(Modifier.height(spacingM()))
         // Actions: Cancel + Add N songs
         val addGradient = if (selection.isNotEmpty()) {
-            Brush.linearGradient(listOf(BrandTeal, BrandPurple))
+            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
         } else {
             Brush.linearGradient(listOf(Color(0xFF2A2A3E), Color(0xFF2A2A3E)))
         }

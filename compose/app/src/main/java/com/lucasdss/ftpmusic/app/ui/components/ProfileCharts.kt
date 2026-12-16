@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.data.db.TopCountRow
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.SurfaceChip
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.settings.ProfileStatsMath
 import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textMicro
@@ -61,7 +61,7 @@ fun ListeningActivityChart(points: List<ProfileStatsMath.ActivityPoint>, modifie
                             .fillMaxHeight(frac)
                             .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                             .background(
-                                if (point.seconds > 0L) BrandTeal else SurfaceChip,
+                                if (point.seconds > 0L) MaterialTheme.colorScheme.primary else LocalFtpColors.current.surfaceChip,
                             ),
                     )
                 }
@@ -79,7 +79,7 @@ fun ListeningActivityChart(points: List<ProfileStatsMath.ActivityPoint>, modifie
                     if (index % showEvery == 0 || index == points.lastIndex) {
                         Text(
                             point.label,
-                            color = Muted,
+                            color = LocalFtpColors.current.muted,
                             fontSize = textMicro(),
                             maxLines = 1,
                         )
@@ -98,13 +98,13 @@ fun RankShareBar(playCount: Int, maxPlayCount: Int, modifier: Modifier = Modifie
             .fillMaxWidth()
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(SurfaceChip),
+            .background(LocalFtpColors.current.surfaceChip),
     ) {
         Box(
             Modifier
                 .fillMaxWidth(frac)
                 .fillMaxHeight()
-                .background(BrandTeal.copy(alpha = 0.85f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
         )
     }
 }
@@ -127,7 +127,7 @@ fun GenreMixStrip(genres: List<TopCountRow>, modifier: Modifier = Modifier) {
                 Modifier
                     .weight(weight)
                     .fillMaxHeight()
-                    .background(BrandTeal.copy(alpha = alphas.getOrElse(index) { 0.25f })),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = alphas.getOrElse(index) { 0.25f })),
             )
         }
     }
@@ -139,7 +139,7 @@ fun TopMetricCaption(playCount: Int, honestSeconds: Long) {
     val time = ProfileStatsMath.formatListeningMinutes(minutes)
     Text(
         "$playCount · $time",
-        color = Muted,
+        color = LocalFtpColors.current.muted,
         fontSize = textLabelM(),
         modifier = Modifier.padding(start = 4.dp),
     )

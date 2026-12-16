@@ -60,8 +60,8 @@ data class SettingsUiState(
     val audioCacheQuotaMb: Int = 2000,
     val coverArtQuotaMb: Int = 300,
     val coverArtCacheBytes: Long = 0,
-    /** ADR 0151: active bundled collection cover style pack. */
-    val coverStylePackId: String = "anime",
+    /** ADR 0151 / ADR-0194: active coupled theme + cover style pack. */
+    val coverStylePackId: String = "classic",
     val coverStylePacks: List<Pair<String, String>> = emptyList(),
     val castFromPhone: Boolean = false,
     val useHttpForCast: Boolean = true,

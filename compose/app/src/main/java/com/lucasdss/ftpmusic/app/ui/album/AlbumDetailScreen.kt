@@ -47,11 +47,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailActionRow
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
@@ -157,10 +153,10 @@ fun AlbumDetailScreen(
     ) ?: state.album?.coverArt?.let { viewModel.buildCoverArtUrl(it) }
 
     if (state.isLoading) {
-        Box(Modifier.fillMaxSize().background(Background)) {
+        Box(Modifier.fillMaxSize().background(LocalFtpColors.current.background)) {
             DetailBackButton(onBack = onBack)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandTeal)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
         return
@@ -169,7 +165,7 @@ fun AlbumDetailScreen(
     // Soft failure: keep painted content. Hard empty + error: Retry (ADR-0173).
     // Desired CTA is for empty catalog without a hard load failure — do not hide Retry.
     if (state.error != null && !hasAlbumContent) {
-        Box(Modifier.fillMaxSize().background(Background)) {
+        Box(Modifier.fillMaxSize().background(LocalFtpColors.current.background)) {
             DetailBackButton(onBack = onBack)
             Column(
                 Modifier.align(Alignment.Center).padding(horizontal = spacing2XL()),
@@ -178,7 +174,7 @@ fun AlbumDetailScreen(
                 Text(state.error ?: "Couldn't load album", color = Color.White, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(spacingM()))
                 TextButton(onClick = { viewModel.loadAlbum(albumId) }) {
-                    Text("Retry", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                    Text("Retry", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -228,7 +224,7 @@ fun AlbumDetailScreen(
                                 colorStops = arrayOf(
                                     0.0f to Color.Transparent,
                                     0.62f to Color.Transparent,
-                                    1.0f to Background.copy(alpha = 0.94f),
+                                    1.0f to LocalFtpColors.current.background.copy(alpha = 0.94f),
                                 ),
                             ),
                         ),
@@ -241,7 +237,7 @@ fun AlbumDetailScreen(
                             Modifier.align(Alignment.TopEnd).padding(top = spacingL(), end = spacingL())
                                 .clip(RoundedCornerShape(50)).background(
                                     if (albumStatus == "downloaded") {
-                                        BrandPurple.copy(alpha = 0.85f)
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
                                     } else {
                                         Color(0xFF1E1E30).copy(alpha = 0.85f)
                                     },
@@ -307,7 +303,7 @@ fun AlbumDetailScreen(
                             val artistId = state.album?.artistId
                             Text(
                                 artistName,
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontSize = textHeadingS(),
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -427,7 +423,7 @@ fun AlbumDetailScreen(
                     ) {
                         Text(
                             if (state.isDesired) "Remove from Desired" else "Add to Desired",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -679,7 +675,7 @@ private fun TrackActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -702,7 +698,7 @@ private fun TrackActionSheet(
                         Modifier.size(iconLarge()).clip(RoundedCornerShape(cornerS())).background(Color(0xFF1E1E1E)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.MusicNote, null, tint = NavUnselected, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.MusicNote, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -742,7 +738,7 @@ private fun TrackActionSheet(
                 "Play Next",
                 "Insert at top of Priority Queue",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNext,
             )
             SheetAction(
@@ -756,7 +752,7 @@ private fun TrackActionSheet(
                 "Add to Playlist",
                 "Save to an existing playlist",
                 Icons.AutoMirrored.Filled.PlaylistAdd,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddToPlaylist,
             )
             SheetAction(
@@ -786,7 +782,7 @@ private fun AlbumActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -807,7 +803,7 @@ private fun AlbumActionSheet(
                         Modifier.size(iconLarge()).clip(RoundedCornerShape(cornerS())).background(Color(0xFF1E1E1E)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.Album, null, tint = NavUnselected, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Album, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -839,7 +835,7 @@ private fun AlbumActionSheet(
                 "Play Next",
                 "Insert $trackCount tracks after current",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNextAll,
             )
             SheetAction(
@@ -853,7 +849,7 @@ private fun AlbumActionSheet(
                 "Add to Playlist",
                 "Save album to a playlist",
                 Icons.AutoMirrored.Filled.PlaylistAdd,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddAllToPlaylist,
             )
             SheetAction(
@@ -909,7 +905,7 @@ private fun CreatePlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Un
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
@@ -930,11 +926,11 @@ private fun CreatePlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Un
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = BrandTeal,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                     focusedContainerColor = Color(0xFF252538),
                     unfocusedContainerColor = Color(0xFF252538),
-                    cursorColor = BrandTeal,
+                    cursorColor = MaterialTheme.colorScheme.primary,
                 ),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(cornerM()),
@@ -960,7 +956,7 @@ private fun CreatePlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Un
                         disabledContainerColor = Color.Transparent.copy(alpha = 0.4f),
                     ),
                     modifier = Modifier.weight(1f).height(adp(48f)).background(
-                        Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                        Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                         RoundedCornerShape(cornerM()),
                     ),
                 ) {
@@ -994,7 +990,7 @@ fun AddFromServerSheet(onImport: (String, String) -> Unit, onDismiss: () -> Unit
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1031,7 +1027,7 @@ fun AddFromServerSheet(onImport: (String, String) -> Unit, onDismiss: () -> Unit
                                 Icon(
                                     Icons.Default.CloudDownload,
                                     null,
-                                    tint = BrandTeal,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(iconSmall()),
                                 )
                                 Spacer(Modifier.width(spacingM()))

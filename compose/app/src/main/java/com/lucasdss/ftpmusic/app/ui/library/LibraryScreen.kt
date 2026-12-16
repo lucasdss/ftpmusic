@@ -49,14 +49,8 @@ import coil.compose.AsyncImage
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
-import com.lucasdss.ftpmusic.app.ui.Dimmed
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -216,7 +210,7 @@ fun LibraryContent(
     // Chrome (chips + search) sits above Lazy — pad Column, not only list content
     // (ADR-0107 / post-1.8.0 hard-fix). Lazy top pad is local spacing only.
     // ADR-0114: chrome + list ride via appHeaderRidingContent (fixed over-measure +
-    // graphicsLayer -offsetPx) so collapse leaves no mid/bottom Background strip.
+    // graphicsLayer -offsetPx) so collapse leaves no mid/bottom LocalFtpColors.current.background strip.
     // FABs must be siblings of the riding Column (inside clipHost Box, outside riding):
     // BottomEnd inside riding sits in the clipped overhang at offset=0.
     val headerPad = LocalAppHeaderContentPadding.current
@@ -227,7 +221,7 @@ fun LibraryContent(
     val listBottomPad = miniBottomPad + fabClearance
     val shellReady = !(shell.isLoading && !shell.hasLoadedOnce)
     Box(
-        Modifier.appHeaderRidingClipHost(headerPad),
+        Modifier.appHeaderRidingClipHost(headerPad, LocalFtpColors.current.background),
     ) {
         // Refresh favorites (thumbs/bookmarks) whenever Library becomes visible
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -243,7 +237,7 @@ fun LibraryContent(
                     offsetPx = { headerOffset.offsetPx() },
                     maxOffsetPx = headerPadPx,
                 )
-                .background(Background),
+                .background(LocalFtpColors.current.background),
         ) {
             // Server issues: AppHeader IssueStatusIcon + sheet (ADR-0120).
             SegmentedChipRow {
@@ -260,14 +254,14 @@ fun LibraryContent(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search ${selectedTab.label}…", color = Dimmed) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = NavUnselected) },
+                placeholder = { Text("Search ${selectedTab.label}…", color = LocalFtpColors.current.dimmed) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = LocalFtpColors.current.navUnselected) },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
                         Icon(
                             Icons.Default.Close,
                             "Clear",
-                            tint = NavUnselected,
+                            tint = LocalFtpColors.current.navUnselected,
                             modifier = Modifier.clickable {
                                 searchQuery = ""
                             },
@@ -283,7 +277,7 @@ fun LibraryContent(
                     unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = Color(0xFF1C1C1C),
                     unfocusedContainerColor = Color(0xFF1C1C1C),
-                    cursorColor = BrandTeal,
+                    cursorColor = MaterialTheme.colorScheme.primary,
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingXS()),
                 shape = RoundedCornerShape(cornerM()), singleLine = true,
@@ -292,7 +286,7 @@ fun LibraryContent(
             // loader must never leave the screen spinning forever.
             if (shell.isLoading && !shell.hasLoadedOnce) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandTeal)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -311,7 +305,7 @@ fun LibraryContent(
                             val displayedAlbums = albumTab.albumSearchResults ?: albumTab.albums
                             if (displayedAlbums.isEmpty()) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No albums found", color = Dimmed, fontSize = textBodyM())
+                                    Text("No albums found", color = LocalFtpColors.current.dimmed, fontSize = textBodyM())
                                 }
                             } else {
                                 val gridState = rememberLazyGridState(
@@ -444,7 +438,7 @@ fun LibraryContent(
                                             album.artist?.let {
                                                 Text(
                                                     it,
-                                                    color = Muted,
+                                                    color = LocalFtpColors.current.muted,
                                                     fontSize = textLabelM(),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -470,7 +464,7 @@ fun LibraryContent(
                             val displayedArtists = artistTab.artistSearchResults ?: artistTab.artists
                             if (displayedArtists.isEmpty()) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No artists found", color = Dimmed, fontSize = textBodyM())
+                                    Text("No artists found", color = LocalFtpColors.current.dimmed, fontSize = textBodyM())
                                 }
                             } else {
                                 val artistListState = rememberLazyListState(
@@ -511,7 +505,7 @@ fun LibraryContent(
                                                 artist.albumCount?.let {
                                                     Text(
                                                         "$it albums",
-                                                        color = Muted,
+                                                        color = LocalFtpColors.current.muted,
                                                         fontSize = textLabelM(),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -564,11 +558,11 @@ fun LibraryContent(
                                             modifier = Modifier.size(iconLarge()),
                                         )
                                         Spacer(Modifier.height(12.dp))
-                                        Text("No playlists yet", color = Muted, fontSize = textBodyM())
+                                        Text("No playlists yet", color = LocalFtpColors.current.muted, fontSize = textBodyM())
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             "Add a playlist with +",
-                                            color = Dimmed,
+                                            color = LocalFtpColors.current.dimmed,
                                             fontSize = textLabelM(),
                                         )
                                     }
@@ -636,7 +630,7 @@ fun LibraryContent(
                                                         when (pl.syncBadge) {
                                                             PlaylistSyncBadge.SYNCED -> {
                                                                 Surface(
-                                                                    color = BrandTeal.copy(alpha = 0.85f),
+                                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                                                     shape = RoundedCornerShape(4.dp),
                                                                 ) {
                                                                     Text(
@@ -690,7 +684,7 @@ fun LibraryContent(
                                                         when (pl.downloadBadge) {
                                                             PlaylistDownloadBadge.FULL -> {
                                                                 Surface(
-                                                                    color = BrandPurple.copy(alpha = 0.9f),
+                                                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f),
                                                                     shape = RoundedCornerShape(4.dp),
                                                                 ) {
                                                                     Text(
@@ -707,7 +701,7 @@ fun LibraryContent(
                                                             }
                                                             PlaylistDownloadBadge.PARTIAL -> {
                                                                 Surface(
-                                                                    color = BrandPurple.copy(alpha = 0.7f),
+                                                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f),
                                                                     shape = RoundedCornerShape(4.dp),
                                                                 ) {
                                                                     Text(
@@ -743,7 +737,7 @@ fun LibraryContent(
                                                     )
                                                     Text(
                                                         "${pl.trackCount} tracks",
-                                                        color = Muted,
+                                                        color = LocalFtpColors.current.muted,
                                                         fontSize = textLabelM(),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -823,7 +817,7 @@ fun LibraryContent(
                                             Spacer(Modifier.height(12.dp))
                                             Text(
                                                 "No radio stations found",
-                                                color = Muted,
+                                                color = LocalFtpColors.current.muted,
                                                 fontSize = textBodyM(),
                                             )
                                             Spacer(Modifier.height(6.dp))
@@ -833,7 +827,7 @@ fun LibraryContent(
                                                 } else {
                                                     "via getInternetRadioStations"
                                                 },
-                                                color = Dimmed,
+                                                color = LocalFtpColors.current.dimmed,
                                                 fontSize = textLabelM(),
                                             )
                                         }
@@ -860,18 +854,18 @@ fun LibraryContent(
                                                 Icon(
                                                     Icons.Default.SettingsInputAntenna,
                                                     null,
-                                                    tint = BrandTeal,
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(iconMicro()),
                                                 )
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(
                                                     "Internet Radio",
-                                                    color = Muted,
+                                                    color = LocalFtpColors.current.muted,
                                                     fontSize = textLabelM(),
                                                 )
                                             }
                                             HorizontalDivider(
-                                                color = Surface,
+                                                color = LocalFtpColors.current.surface,
                                                 modifier = Modifier.padding(horizontal = spacingL()),
                                             )
                                         }
@@ -896,7 +890,7 @@ fun LibraryContent(
                                                     Icon(
                                                         Icons.Default.SettingsInputAntenna,
                                                         null,
-                                                        tint = BrandTeal,
+                                                        tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(24.dp),
                                                     )
                                                 }
@@ -912,7 +906,7 @@ fun LibraryContent(
                                                     )
                                                     Text(
                                                         station.streamUrl,
-                                                        color = Muted,
+                                                        color = LocalFtpColors.current.muted,
                                                         fontSize = textLabelM(),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -921,7 +915,7 @@ fun LibraryContent(
                                                 RadioBookmarkIcon(
                                                     bookmarked = station.id in state.bookmarkedStationIds,
                                                     onClick = { viewModel.toggleRadioBookmark(station) },
-                                                    inactiveTint = NavUnselected,
+                                                    inactiveTint = LocalFtpColors.current.navUnselected,
                                                 )
                                                 if (state.isAdmin) {
                                                     Spacer(Modifier.width(4.dp))
@@ -933,7 +927,7 @@ fun LibraryContent(
                                                             Icon(
                                                                 Icons.Default.MoreVert,
                                                                 contentDescription = "Station options",
-                                                                tint = Muted,
+                                                                tint = LocalFtpColors.current.muted,
                                                                 modifier = Modifier.size(20.dp),
                                                             )
                                                         }
@@ -979,19 +973,19 @@ fun LibraryContent(
                                                 Box(
                                                     Modifier.size(36.dp)
                                                         .clip(CircleShape)
-                                                        .background(BrandTeal.copy(alpha = 0.15f)),
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
                                                         Icons.Filled.PlayArrow,
                                                         null,
-                                                        tint = BrandTeal,
+                                                        tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(18.dp),
                                                     )
                                                 }
                                             }
                                             HorizontalDivider(
-                                                color = Surface,
+                                                color = LocalFtpColors.current.surface,
                                                 modifier = Modifier.padding(horizontal = spacingL()),
                                             )
                                         }
@@ -1016,7 +1010,7 @@ fun LibraryContent(
                     .align(Alignment.BottomEnd)
                     .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + miniBottomPad)
                     .semantics { testTag = "library_create_playlist_fab" },
-                containerColor = BrandTeal,
+                containerColor = MaterialTheme.colorScheme.primary,
             ) {
                 Icon(
                     Icons.Default.Add,
@@ -1040,7 +1034,7 @@ fun LibraryContent(
                     .align(Alignment.BottomEnd)
                     .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + miniBottomPad)
                     .semantics { testTag = "library_add_radio_fab" },
-                containerColor = BrandTeal,
+                containerColor = MaterialTheme.colorScheme.primary,
             ) {
                 Icon(
                     Icons.Default.Add,
@@ -1215,7 +1209,7 @@ fun LibraryContent(
                     editingRadioStation = null
                 }
             },
-            containerColor = Surface,
+            containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             Column(Modifier.padding(bottom = 32.dp)) {
@@ -1239,15 +1233,15 @@ fun LibraryContent(
                         viewModel.clearRadioMutationError()
                     },
                     singleLine = true,
-                    placeholder = { Text("Station name…", color = Dimmed) },
+                    placeholder = { Text("Station name…", color = LocalFtpColors.current.dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = BrandTeal,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color(0xFF333344),
                         focusedContainerColor = Color(0xFF252538),
                         unfocusedContainerColor = Color(0xFF252538),
-                        cursorColor = BrandTeal,
+                        cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -1260,15 +1254,15 @@ fun LibraryContent(
                         viewModel.clearRadioMutationError()
                     },
                     singleLine = true,
-                    placeholder = { Text("Stream URL…", color = Dimmed) },
+                    placeholder = { Text("Stream URL…", color = LocalFtpColors.current.dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = BrandTeal,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color(0xFF333344),
                         focusedContainerColor = Color(0xFF252538),
                         unfocusedContainerColor = Color(0xFF252538),
-                        cursorColor = BrandTeal,
+                        cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -1278,15 +1272,15 @@ fun LibraryContent(
                     value = radioHomepageUrl,
                     onValueChange = { radioHomepageUrl = it },
                     singleLine = true,
-                    placeholder = { Text("Homepage URL (optional)…", color = Dimmed) },
+                    placeholder = { Text("Homepage URL (optional)…", color = LocalFtpColors.current.dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = BrandTeal,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color(0xFF333344),
                         focusedContainerColor = Color(0xFF252538),
                         unfocusedContainerColor = Color(0xFF252538),
-                        cursorColor = BrandTeal,
+                        cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -1319,7 +1313,7 @@ fun LibraryContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        Text("Cancel", color = Muted)
+                        Text("Cancel", color = LocalFtpColors.current.muted)
                     }
                     val canSave = radioName.isNotBlank() &&
                         radioStreamUrl.isNotBlank() &&
@@ -1349,7 +1343,7 @@ fun LibraryContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                             .background(
-                                Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                                Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                 RoundedCornerShape(12.dp),
                             ),
                     ) {
@@ -1371,7 +1365,7 @@ fun LibraryContent(
                 }
                 Text(
                     "Synced via create/updateInternetRadioStation (admin)",
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textLabelS(),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -1402,7 +1396,7 @@ fun LibraryContent(
                     }
                 }
             },
-            containerColor = Surface,
+            containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             when (createStep) {
@@ -1425,13 +1419,13 @@ fun LibraryContent(
                         Icon(
                             Icons.Default.CloudDownload,
                             null,
-                            tint = BrandTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         FittingText(
                             text = "Import from Server",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textBodyM(),
                             minFontSize = textMicro(),
                             modifier = Modifier.weight(1f),
@@ -1464,13 +1458,13 @@ fun LibraryContent(
                         Icon(
                             Icons.Default.UploadFile,
                             null,
-                            tint = BrandTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         FittingText(
                             text = "Import from file",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textBodyM(),
                             minFontSize = textMicro(),
                             modifier = Modifier.weight(1f),
@@ -1493,13 +1487,13 @@ fun LibraryContent(
                         Icon(
                             Icons.Default.ContentPaste,
                             null,
-                            tint = BrandTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         FittingText(
                             text = "Paste playlist",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textBodyM(),
                             minFontSize = textMicro(),
                             modifier = Modifier.weight(1f),
@@ -1530,15 +1524,15 @@ fun LibraryContent(
                             viewModel.clearCreatePlaylistError()
                         },
                         singleLine = true,
-                        placeholder = { Text("Playlist name…", color = Dimmed) },
+                        placeholder = { Text("Playlist name…", color = LocalFtpColors.current.dimmed) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedBorderColor = BrandTeal,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = Color(0xFF333344),
                             focusedContainerColor = Color(0xFF252538),
                             unfocusedContainerColor = Color(0xFF252538),
-                            cursorColor = BrandTeal,
+                            cursorColor = MaterialTheme.colorScheme.primary,
                         ),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                         shape = RoundedCornerShape(12.dp),
@@ -1577,7 +1571,7 @@ fun LibraryContent(
                         ) {
                             Text(
                                 "Cancel",
-                                color = if (!state.isCreatingPlaylist) Muted else Color(0xFF444444),
+                                color = if (!state.isCreatingPlaylist) LocalFtpColors.current.muted else Color(0xFF444444),
                             )
                         }
                         Button(
@@ -1591,7 +1585,7 @@ fun LibraryContent(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp)
                                 .background(
-                                    Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                     RoundedCornerShape(12.dp),
                                 ),
                         ) {
@@ -1623,7 +1617,7 @@ fun LibraryContent(
                     // API footer
                     Text(
                         "Synced via createPlaylist + savePlayQueue",
-                        color = Dimmed,
+                        color = LocalFtpColors.current.dimmed,
                         fontSize = textLabelS(),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -1649,7 +1643,7 @@ fun LibraryContent(
                     )
                     Text(
                         "\"${state.createdPlaylist?.name ?: ""}\" is ready. Add songs now or finish later.",
-                        color = Muted,
+                        color = LocalFtpColors.current.muted,
                         fontSize = textLabelL(),
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
@@ -1668,14 +1662,14 @@ fun LibraryContent(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252538)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp),
-                        ) { Text("Done", color = Muted) }
+                        ) { Text("Done", color = LocalFtpColors.current.muted) }
                         Button(
                             onClick = { createStep = CreateSheetStep.PICKER },
                             colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp)
                                 .background(
-                                    Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                     RoundedCornerShape(12.dp),
                                 ),
                         ) {
@@ -1709,7 +1703,7 @@ fun LibraryContent(
         LaunchedEffect(Unit) { viewModel.loadServerPlaylists() }
         ModalBottomSheet(
             onDismissRequest = { showAddFromServerSheet = false },
-            containerColor = Surface,
+            containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             Column(Modifier.padding(bottom = 32.dp)) {
@@ -1726,7 +1720,7 @@ fun LibraryContent(
                 if (serverPlaylists.isEmpty()) {
                     Text(
                         "No playlists found on server",
-                        color = Muted,
+                        color = LocalFtpColors.current.muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
                 } else {
@@ -1745,7 +1739,7 @@ fun LibraryContent(
                                     Icon(
                                         Icons.Default.CloudDownload,
                                         null,
-                                        tint = BrandTeal,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(22.dp),
                                     )
                                     Spacer(Modifier.width(12.dp))
@@ -1757,7 +1751,7 @@ fun LibraryContent(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Text("${pl.trackCount} tracks", color = Muted, fontSize = textLabelM())
+                                    Text("${pl.trackCount} tracks", color = LocalFtpColors.current.muted, fontSize = textLabelM())
                                 }
                             }
                         }
@@ -1774,7 +1768,7 @@ fun LibraryContent(
                 showPasteImportSheet = false
                 pasteImportText = ""
             },
-            containerColor = Surface,
+            containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             Column(Modifier.padding(bottom = 32.dp)) {
@@ -1790,7 +1784,7 @@ fun LibraryContent(
                 )
                 Text(
                     "One track per line as Artist - Title, or paste a CSV / M3U export.",
-                    color = Muted,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
@@ -1800,15 +1794,15 @@ fun LibraryContent(
                     onValueChange = { pasteImportText = it },
                     minLines = 6,
                     maxLines = 12,
-                    placeholder = { Text("Artist - Title…", color = Dimmed) },
+                    placeholder = { Text("Artist - Title…", color = LocalFtpColors.current.dimmed) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = BrandTeal,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color(0xFF333344),
                         focusedContainerColor = Color(0xFF252538),
                         unfocusedContainerColor = Color(0xFF252538),
-                        cursorColor = BrandTeal,
+                        cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -1821,7 +1815,7 @@ fun LibraryContent(
                         pasteImportText = ""
                     },
                     enabled = pasteImportText.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
                 ) {
@@ -1842,7 +1836,7 @@ fun LibraryContent(
                     if (createdId != null) onPlaylistClick(createdId)
                 }
             },
-            containerColor = Surface,
+            containerColor = LocalFtpColors.current.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         ) {
             Column(Modifier.padding(bottom = 32.dp)) {
@@ -1865,13 +1859,13 @@ fun LibraryContent(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedBorderColor = BrandTeal,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = Color(0xFF333344),
                             focusedContainerColor = Color(0xFF252538),
                             unfocusedContainerColor = Color(0xFF252538),
-                            cursorColor = BrandTeal,
-                            focusedLabelColor = BrandTeal,
-                            unfocusedLabelColor = Muted,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                            focusedLabelColor = MaterialTheme.colorScheme.primary,
+                            unfocusedLabelColor = LocalFtpColors.current.muted,
                         ),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                         shape = RoundedCornerShape(12.dp),
@@ -1907,7 +1901,7 @@ fun LibraryContent(
                         Button(
                             onClick = { viewModel.confirmExternalImport() },
                             enabled = !importUi.isImporting && importUi.rows.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp),
                         ) {
@@ -1933,7 +1927,7 @@ fun LibraryContent(
                             viewModel.clearExternalImport()
                             onPlaylistClick(id)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
                     ) {

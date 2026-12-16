@@ -195,6 +195,31 @@ class ConfigRestoreServiceTest {
     }
 
     @Test
+    fun `restore applies cover_style_pack classic and anime`() = runBlocking {
+        for (packId in listOf("classic", "anime", "noir")) {
+            val captured = mutableListOf<Map<String, String>>()
+            every { storage.putAll(any()) } answers {
+                @Suppress("UNCHECKED_CAST")
+                captured += firstArg<Map<String, String>>()
+                true
+            }
+            val zip = writeZip(
+                includeSecrets = false,
+                secretsEnc = null,
+                prefs = """{"server_url":"https://a","server_username":"u","cover_style_pack":"$packId"}""",
+            )
+            context.getDatabasePath(ConfigBackupService.DB_NAME).parentFile?.mkdirs()
+
+            val result = service.restoreFromUri(Uri.fromFile(zip), null)
+            assertTrue("expected Restarting for $packId, got $result", result is BackupRestoreResult.Restarting)
+            assertTrue(
+                "putAll should include cover_style_pack=$packId",
+                captured.any { it[SecureStorage.KEY_COVER_STYLE_PACK] == packId },
+            )
+        }
+    }
+
+    @Test
     fun `prefs apply failure before swap rolls back and skips restart`() = runBlocking {
         every { storage.putAll(any()) } throws IllegalStateException("prefs write failed")
         val zip = writeZip(

@@ -5,62 +5,80 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.lucasdss.ftpmusic.app.ui.theme.ProvideReduceMotion
 
 /**
- * Design system color tokens per VISUAL-EFFECTS.md.
- * All components reference these instead of inline Color(0xFF...).
+ * Design system color tokens (Classic theme literals).
+ * Prefer [LocalFtpColors] / [ftpColors] for theme-aware chrome (ADR-0194).
+ * Top-level vals remain Classic for tests and non-composable defaults.
  */
 
-// ── Brand colors ──────────────────────────────────────────────────
-val BrandTeal = Color(0xFF00C8B4)
-val BrandPurple = Color(0xFFB040E8)
-val BrandBg = Color(0xFF101018)
+// ── Brand colors (Classic) ───────────────────────────────────────
+val BrandTeal = FtpColors.Classic.primary
+val BrandPurple = FtpColors.Classic.secondary
+val BrandBg = FtpColors.Classic.brandBg
 
-// ── Surface colors ───────────────────────────────────────────────
-val Background = Color(0xFF12121E)
-val Surface = Color(0xFF1C1C2E)
-val Surface2 = Color(0xFF252538)
-val SurfaceElevated = Color(0xFF161622)
-val SurfaceChip = Color(0xFF1A1A24)
-val SurfaceChipIdle = Color(0xFF1C1C1C)
-val NavUnselected = Color(0xFF555555)
+// ── Surface colors (Classic) ─────────────────────────────────────
+val Background = FtpColors.Classic.background
+val Surface = FtpColors.Classic.surface
+val Surface2 = FtpColors.Classic.surface2
+val SurfaceElevated = FtpColors.Classic.surfaceElevated
+val SurfaceChip = FtpColors.Classic.surfaceChip
+val SurfaceChipIdle = FtpColors.Classic.surfaceChipIdle
+val NavUnselected = FtpColors.Classic.navUnselected
 
-// ── Text colors ──────────────────────────────────────────────────
-val Foreground = Color(0xFFE8E8F0)
-val Muted = Color(0xFF7A7A9A)
-val Dimmed = Color(0xFF666666)
+// ── Text colors (Classic) ────────────────────────────────────────
+val Foreground = FtpColors.Classic.foreground
+val Muted = FtpColors.Classic.muted
+val Dimmed = FtpColors.Classic.dimmed
 
-// ── Semantic colors ──────────────────────────────────────────────
-val CastActive = BrandTeal
-val CastIdle = Dimmed
+// ── Semantic colors (shared across themes) ───────────────────────
 val OfflineYellow = Color(0xFFFFC800)
 val DestructiveRed = Color(0xFFE84040)
 val StatusWarn = Color(0xFFFFB74D)
 val StatusOk = Color(0xFF66BB6A)
+/** @deprecated Prefer [ftpColors].castActive — Classic-only. */
+val CastActive = BrandTeal
+val CastIdle = Dimmed
 
-private val DarkColorScheme = darkColorScheme(
-    primary = BrandTeal,
-    secondary = BrandPurple,
-    background = Background,
-    surface = Surface,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onBackground = Foreground,
-    onSurface = Foreground,
-)
+/** Theme-aware colors; call from @Composable chrome. */
+val ftpColors: FtpColors
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalFtpColors.current
+
+/** Dark text on light fills (e.g. Noir near-white primary); else white. */
+internal fun onAccentFor(fill: Color): Color =
+    if (fill.luminance() > 0.4f) Color(0xFF101010) else Color.White
 
 @Composable
 fun FtpmusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    themeId: String = ThemeCatalog.DEFAULT_ID,
     typographyPrefs: TypographyPrefs = TypographyPrefs.DEFAULT,
     listChromePrefs: ListChromePrefs = ListChromePrefs.DEFAULT,
     playerChromePrefs: PlayerChromePrefs = PlayerChromePrefs.DEFAULT,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = DarkColorScheme // always dark per design spec
+    val colors = remember(themeId) { ThemeCatalog.colors(themeId) }
+    val colorScheme = remember(colors) {
+        darkColorScheme(
+            primary = colors.primary,
+            secondary = colors.secondary,
+            background = colors.background,
+            surface = colors.surface,
+            onPrimary = onAccentFor(colors.primary),
+            onSecondary = onAccentFor(colors.secondary),
+            onBackground = colors.foreground,
+            onSurface = colors.foreground,
+        )
+    }
     CompositionLocalProvider(
+        LocalFtpColors provides colors,
         LocalTypographyPrefs provides typographyPrefs,
         LocalListChromePrefs provides listChromePrefs,
         LocalPlayerChromePrefs provides playerChromePrefs,

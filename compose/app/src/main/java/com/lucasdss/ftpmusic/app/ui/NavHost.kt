@@ -32,7 +32,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +66,7 @@ import com.lucasdss.ftpmusic.app.ui.album.AlbumDetailScreen
 import com.lucasdss.ftpmusic.app.ui.artist.ArtistDetailScreen
 import com.lucasdss.ftpmusic.app.ui.components.AppHeader
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
+import com.lucasdss.ftpmusic.app.ui.components.FtpMusicLogo
 import com.lucasdss.ftpmusic.app.ui.components.IssueStatusIcon
 import com.lucasdss.ftpmusic.app.ui.components.IssueStatusSheet
 import com.lucasdss.ftpmusic.app.ui.components.rememberAppHeaderScrollState
@@ -316,7 +316,7 @@ fun FtpmusicNavHost() {
         size = 600,
         fallbackService = coverArtFallback,
     )
-    // Background: cache Navidrome art to disk for offline/restart availability
+    // Cache Navidrome art to disk for offline/restart availability.
     LaunchedEffect(effectiveCoverArtId, nowPlayingCoverUrl) {
         val artId = effectiveCoverArtId
         val url = nowPlayingCoverUrl
@@ -495,7 +495,7 @@ fun FtpmusicNavHost() {
                     // default insets — Column already applies navigationBarsPadding().
                     val barHeight = navBarHeight(hideNavLabels)
                     NavigationBar(
-                        containerColor = Background,
+                        containerColor = LocalFtpColors.current.background,
                         tonalElevation = 0.dp,
                         windowInsets = WindowInsets(0, 0, 0, 0),
                         modifier = Modifier
@@ -595,10 +595,10 @@ fun FtpmusicNavHost() {
                                     }
                                 },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = BrandTeal,
-                                    selectedTextColor = BrandTeal,
-                                    unselectedIconColor = NavUnselected,
-                                    unselectedTextColor = NavUnselected,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = LocalFtpColors.current.navUnselected,
+                                    unselectedTextColor = LocalFtpColors.current.navUnselected,
                                     indicatorColor = Color.Transparent,
                                 ),
                             )
@@ -677,17 +677,14 @@ fun FtpmusicNavHost() {
                             nav.navigate(targetRoute) { popUpTo("splash") { inclusive = true } }
                         }
                         Box(
-                            Modifier.fillMaxSize().background(Background),
+                            Modifier.fillMaxSize().background(LocalFtpColors.current.background),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                androidx.compose.foundation.Image(
-                                    painter = painterResource(com.lucasdss.ftpmusic.app.R.drawable.play_store_icon_512),
-                                    contentDescription = "FTP Music",
-                                    modifier = Modifier.size(120.dp),
-                                )
+                                // Standalone splash: announce brand (no adjacent title Text).
+                                FtpMusicLogo(modifier = Modifier.size(120.dp))
                                 Spacer(Modifier.height(16.dp))
-                                CircularProgressIndicator(color = BrandTeal, modifier = Modifier.size(32.dp))
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                             }
                         }
                     }

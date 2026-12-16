@@ -53,11 +53,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.data.model.Playlist
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import androidx.compose.material3.MaterialTheme
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DownloadDot
@@ -68,14 +64,6 @@ import com.lucasdss.ftpmusic.app.ui.components.downloadStatus
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.library.rememberPreferredCoverArt
 import kotlinx.coroutines.flow.*
-
-private val GENRE_COLORS = listOf(
-    BrandTeal, // teal
-    BrandPurple, // purple
-    Color(0xFF448AFF), // blue
-    Color(0xFFFF4081), // pink
-    Color(0xFFFF9100), // orange
-)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -92,6 +80,16 @@ fun SearchScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
+    val ftp = LocalFtpColors.current
+    val genreColors = remember(ftp.primary, ftp.secondary) {
+        listOf(
+            ftp.primary,
+            ftp.secondary,
+            Color(0xFF448AFF),
+            Color(0xFFFF4081),
+            Color(0xFFFF9100),
+        )
+    }
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val coverArtFallback = remember { CoverArtFallbackService.getInstance(context) }
@@ -165,7 +163,7 @@ fun SearchScreen(
     }
 
     Scaffold(
-        containerColor = Background,
+        containerColor = LocalFtpColors.current.background,
     ) { padding ->
         val listState = rememberLazyListState(
             cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.2f),
@@ -218,11 +216,11 @@ fun SearchScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
-                                focusedContainerColor = Surface,
-                                unfocusedContainerColor = Surface,
-                                focusedBorderColor = BrandTeal.copy(alpha = 0.4f),
+                                focusedContainerColor = LocalFtpColors.current.surface,
+                                unfocusedContainerColor = LocalFtpColors.current.surface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                                 unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
-                                cursorColor = BrandTeal,
+                                cursorColor = MaterialTheme.colorScheme.primary,
                             ),
                             leadingIcon = {
                                 Icon(
@@ -257,15 +255,15 @@ fun SearchScreen(
                                 .clip(RoundedCornerShape(cornerM()))
                                 .background(
                                     if (showOptions || state.filterDownloaded) {
-                                        BrandTeal.copy(alpha = 0.15f)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                                     } else {
-                                        Surface
+                                        LocalFtpColors.current.surface
                                     },
                                 )
                                 .border(
                                     1.dp,
                                     if (showOptions || state.filterDownloaded) {
-                                        BrandTeal.copy(alpha = 0.35f)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                                     } else {
                                         Color.White.copy(alpha = 0.08f)
                                     },
@@ -280,7 +278,7 @@ fun SearchScreen(
                                 tint = if (showOptions ||
                                     state.filterDownloaded
                                 ) {
-                                    BrandTeal
+                                    MaterialTheme.colorScheme.primary
                                 } else {
                                     Color(0xFF666666)
                                 },
@@ -290,7 +288,7 @@ fun SearchScreen(
                                 Box(
                                     Modifier.size(
                                         8.dp,
-                                    ).align(Alignment.TopEnd).background(BrandPurple, CircleShape),
+                                    ).align(Alignment.TopEnd).background(MaterialTheme.colorScheme.secondary, CircleShape),
                                 )
                             }
                         }
@@ -300,13 +298,13 @@ fun SearchScreen(
                         Column(
                             Modifier.padding(top = 48.dp).fillMaxWidth()
                                 .clip(RoundedCornerShape(cornerM()))
-                                .background(Surface)
+                                .background(LocalFtpColors.current.surface)
                                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(cornerM())),
                         ) {
                             // "SEARCH OPTIONS" label
                             Text(
                                 "SEARCH OPTIONS",
-                                color = NavUnselected,
+                                color = LocalFtpColors.current.navUnselected,
                                 fontSize = textMicro(),
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(start = spacingL(), top = spacingM(), bottom = spacingXS()),
@@ -330,7 +328,7 @@ fun SearchScreen(
                                 Icon(
                                     Icons.Default.CheckCircle,
                                     null,
-                                    tint = if (state.filterDownloaded) BrandPurple else NavUnselected,
+                                    tint = if (state.filterDownloaded) MaterialTheme.colorScheme.secondary else LocalFtpColors.current.navUnselected,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -346,7 +344,7 @@ fun SearchScreen(
                                 Box(
                                     Modifier.size(36.dp, spacingXL()).clip(RoundedCornerShape(10.dp))
                                         .background(
-                                            if (state.filterDownloaded) BrandPurple else Color(0xFF333333),
+                                            if (state.filterDownloaded) MaterialTheme.colorScheme.secondary else Color(0xFF333333),
                                         ),
                                     contentAlignment =
                                         if (state.filterDownloaded) Alignment.CenterEnd else Alignment.CenterStart,
@@ -366,8 +364,8 @@ fun SearchScreen(
                     ) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(cornerM()))
-                                .background(Surface)
-                                .border(1.dp, BrandTeal.copy(alpha = 0.25f), RoundedCornerShape(cornerM())),
+                                .background(LocalFtpColors.current.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(cornerM())),
                         ) {
                             if (state.query.isEmpty()) {
                                 Row(
@@ -377,7 +375,7 @@ fun SearchScreen(
                                 ) {
                                     Text(
                                         "Recent searches",
-                                        color = NavUnselected,
+                                        color = LocalFtpColors.current.navUnselected,
                                         fontSize = textLabelM(),
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -426,7 +424,7 @@ fun SearchScreen(
                                                     )
                                                     Text(
                                                         term.substring(matchIndex, matchIndex + query.length),
-                                                        color = BrandTeal,
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         fontSize = textBodyM(),
                                                         fontWeight = FontWeight.SemiBold,
                                                     )
@@ -482,7 +480,7 @@ fun SearchScreen(
                 item {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = spacingL()),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = Color.White.copy(alpha = 0.08f),
                     )
                 }
@@ -517,11 +515,15 @@ fun SearchScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(cornerM()))
                                     .background(
-                                        if (active) BrandTeal.copy(alpha = 0.20f) else Surface,
+                                        if (active) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                        } else {
+                                            LocalFtpColors.current.surface
+                                        },
                                     )
                                     .border(
                                         1.dp,
-                                        if (active) BrandTeal.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
+                                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
                                         RoundedCornerShape(cornerM()),
                                     )
                                     .clickable { viewModel.setFilterType(type) }
@@ -530,7 +532,7 @@ fun SearchScreen(
                             ) {
                                 Text(
                                     label,
-                                    color = if (active) BrandTeal else Color(0xFF777777),
+                                    color = if (active) MaterialTheme.colorScheme.primary else Color(0xFF777777),
                                     fontSize = textBodyM(),
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -660,7 +662,7 @@ fun SearchScreen(
                                 Modifier
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(cornerM()))
-                                    .background(BrandTeal.copy(alpha = 0.15f))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
                                     .clickable { viewModel.onDecadeChip(decade) }
                                     .padding(horizontal = spacingL(), vertical = spacingM()),
                                 contentAlignment = Alignment.Center,
@@ -699,8 +701,8 @@ fun SearchScreen(
                                 Modifier
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(cornerM()))
-                                    .background(BrandPurple.copy(alpha = 0.15f))
-                                    .border(1.dp, BrandPurple.copy(alpha = 0.35f), RoundedCornerShape(cornerM()))
+                                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f), RoundedCornerShape(cornerM()))
                                     .clickable { viewModel.onMoodChip(mood.label) }
                                     .padding(horizontal = spacingL(), vertical = spacingM()),
                                 contentAlignment = Alignment.Center,
@@ -740,8 +742,8 @@ fun SearchScreen(
                                     Modifier
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(cornerM()))
-                                        .background(BrandTeal.copy(alpha = 0.12f))
-                                        .border(1.dp, BrandTeal.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
                                         .clickable { viewModel.onTagChip(tag) }
                                         .padding(horizontal = spacingL(), vertical = spacingM()),
                                     contentAlignment = Alignment.Center,
@@ -791,8 +793,8 @@ fun SearchScreen(
                             rows.forEach { row ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacingM())) {
                                     row.forEach { genre ->
-                                        val color = GENRE_COLORS[
-                                            (genreColorIndex[genre.name] ?: 0) % GENRE_COLORS.size,
+                                        val color = genreColors[
+                                            (genreColorIndex[genre.name] ?: 0) % genreColors.size,
                                         ]
                                         Column(
                                             Modifier.weight(1f).clip(RoundedCornerShape(cornerM()))
@@ -925,7 +927,7 @@ fun SearchScreen(
                                         Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = "Play",
-                                            tint = BrandTeal,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(28.dp),
                                         )
                                     }
@@ -1030,8 +1032,8 @@ fun SearchScreen(
                                     Modifier
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(cornerM()))
-                                        .background(BrandPurple.copy(alpha = 0.12f))
-                                        .border(1.dp, BrandPurple.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
+                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f))
+                                        .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
                                         .clickable { viewModel.onTagChip(tag) }
                                         .padding(horizontal = spacingL(), vertical = spacingM()),
                                     contentAlignment = Alignment.Center,
@@ -1062,13 +1064,13 @@ fun SearchScreen(
                         ) {
                             Box(
                                 Modifier.size(iconLarge()).clip(RoundedCornerShape(cornerS()))
-                                    .background(BrandTeal.copy(alpha = 0.15f)),
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     Icons.Default.Label,
                                     null,
-                                    tint = BrandTeal,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(iconSmall()),
                                 )
                             }
@@ -1119,7 +1121,7 @@ fun SearchScreen(
                                     ) {
                                         Box(
                                             Modifier.size(80.dp).clip(CircleShape)
-                                                .border(2.dp, BrandTeal.copy(alpha = 0.3f), CircleShape)
+                                                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape)
                                                 .background(Color(0xFF1E1E1E)),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -1138,7 +1140,7 @@ fun SearchScreen(
                                                 Icon(
                                                     Icons.Default.Person,
                                                     null,
-                                                    tint = NavUnselected,
+                                                    tint = LocalFtpColors.current.navUnselected,
                                                     modifier = Modifier.size(32.dp),
                                                 )
                                             }
@@ -1158,15 +1160,15 @@ fun SearchScreen(
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             "View albums",
-                                            color = BrandTeal,
+                                            color = MaterialTheme.colorScheme.primary,
                                             fontSize = textLabelM(),
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(50))
-                                                .background(BrandTeal.copy(alpha = 0.12f))
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                                                 .border(
                                                     1.dp,
-                                                    BrandTeal.copy(alpha = 0.3f),
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                                                     RoundedCornerShape(50),
                                                 )
                                                 .padding(horizontal = spacingM(), vertical = spacingXS()),
@@ -1209,7 +1211,7 @@ fun SearchScreen(
                                         Icon(
                                             Icons.Default.Person,
                                             null,
-                                            tint = NavUnselected,
+                                            tint = LocalFtpColors.current.navUnselected,
                                             modifier = Modifier.size(iconSmall()),
                                         )
                                     }
@@ -1323,7 +1325,7 @@ fun SearchScreen(
                                             Icon(
                                                 if (i <= r) Icons.Default.Star else Icons.Default.Star,
                                                 null,
-                                                tint = if (i <= r) BrandTeal else Color(0xFF444444),
+                                                tint = if (i <= r) MaterialTheme.colorScheme.primary else Color(0xFF444444),
                                                 modifier = Modifier.size(iconMicro()),
                                             )
                                         }
@@ -1373,7 +1375,11 @@ fun SearchScreen(
                                 if (lyricSub.isNotBlank()) {
                                     if (hit.snippet != null) {
                                         Text(
-                                            highlightQuery(lyricSub, state.query),
+                                            highlightQuery(
+                                                lyricSub,
+                                                state.query,
+                                                MaterialTheme.colorScheme.primary,
+                                            ),
                                             color = Color(0xFF999999),
                                             fontSize = textLabelM(),
                                             maxLines = 1,
@@ -1499,7 +1505,7 @@ fun SearchScreen(
                             Icon(
                                 Icons.Default.CheckCircle,
                                 null,
-                                tint = BrandPurple,
+                                tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(iconMicro()),
                             )
                             TypeBadge("playlist")
@@ -1595,7 +1601,7 @@ fun SearchScreen(
                                             Icons.Outlined.BookmarkBorder
                                         },
                                         contentDescription = if (isDesired) "Remove desired" else "Add desired",
-                                        tint = if (isDesired) BrandTeal else Color(0xFF888888),
+                                        tint = if (isDesired) MaterialTheme.colorScheme.primary else Color(0xFF888888),
                                     )
                                 }
                             }
@@ -1662,7 +1668,7 @@ fun SearchScreen(
                                     Icon(
                                         if (isDesired) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                                         contentDescription = if (isDesired) "Remove desired" else "Add desired",
-                                        tint = if (isDesired) BrandTeal else Color(0xFF888888),
+                                        tint = if (isDesired) MaterialTheme.colorScheme.primary else Color(0xFF888888),
                                     )
                                 }
                             }
@@ -1740,7 +1746,7 @@ fun SearchScreen(
                                     Icon(
                                         if (isDesired) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                                         contentDescription = if (isDesired) "Remove desired" else "Add desired",
-                                        tint = if (isDesired) BrandTeal else Color(0xFF888888),
+                                        tint = if (isDesired) MaterialTheme.colorScheme.primary else Color(0xFF888888),
                                     )
                                 }
                             }
@@ -1783,7 +1789,7 @@ fun SearchScreen(
                             if (state.searchError != null) {
                                 Spacer(Modifier.height(spacingM()))
                                 TextButton(onClick = { viewModel.retrySearch() }) {
-                                    Text("Retry", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                                    Text("Retry", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1832,20 +1838,24 @@ private fun SearchStatusBanner(message: String, actionLabel: String? = null, onA
         )
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction) {
-                Text(actionLabel, color = BrandTeal, fontWeight = FontWeight.SemiBold, fontSize = textLabelM())
+                Text(actionLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = textLabelM())
             }
         }
     }
 }
 
-private fun highlightQuery(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
+private fun highlightQuery(
+    text: String,
+    query: String,
+    accent: Color = FtpColors.Classic.primary,
+): androidx.compose.ui.text.AnnotatedString {
     val q = query.trim()
     if (q.isEmpty()) return buildAnnotatedString { append(text) }
     val idx = text.indexOf(q, ignoreCase = true)
     if (idx < 0) return buildAnnotatedString { append(text) }
     return buildAnnotatedString {
         append(text.substring(0, idx))
-        withStyle(SpanStyle(color = BrandTeal, fontWeight = FontWeight.SemiBold)) {
+        withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) {
             append(text.substring(idx, idx + q.length))
         }
         append(text.substring(idx + q.length))

@@ -8,15 +8,19 @@ Generator: **mflux** on Apple Silicon using ungated
 Rich prompts live in [`scripts/collection_defaults/prompts.json`](../scripts/collection_defaults/prompts.json).
 Batch driver: [`scripts/generate-collection-default-covers.py`](../scripts/generate-collection-default-covers.py).
 
-## Packs shipped in the APK (5)
+## Packs / themes shipped in the APK (6)
 
-| id | Label |
-|---|---|
-| anime | Anime (default) |
-| futuristic | Futuristic |
-| vintage | Vintage |
-| watercolor | Watercolor |
-| noir | Noir |
+Coupled app themes (ADR-0194): one Appearance choice sets chrome colors and
+default covers. Classic has no WebP folder; covers alias to `anime`.
+
+| id | Label | Cover assets |
+|---|---|---|
+| classic | Classic (default) | alias → anime |
+| anime | Anime | anime/ |
+| futuristic | Futuristic | futuristic/ |
+| vintage | Vintage | vintage/ |
+| watercolor | Watercolor | watercolor/ |
+| noir | Noir | noir/ |
 
 Archived for later (not in APK): `pixel48`, `bauhaus`, `clay`, `risograph` under
 [`scripts/collection_defaults/archived_packs/`](../scripts/collection_defaults/archived_packs/).

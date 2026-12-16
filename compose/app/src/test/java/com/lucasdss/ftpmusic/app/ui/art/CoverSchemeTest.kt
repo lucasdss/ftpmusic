@@ -6,7 +6,9 @@ import com.lucasdss.ftpmusic.app.data.cover.ArtSeedExtractor
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverResolver
 import com.lucasdss.ftpmusic.app.data.cover.ResolvedCoverFactory
 import com.lucasdss.ftpmusic.app.ui.Background
+import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.Foreground
+import com.lucasdss.ftpmusic.app.ui.FtpColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -21,6 +23,14 @@ class CoverSchemeTest {
         assertEquals(Background, scheme.bgTop)
         assertEquals(Background, scheme.bgBottom)
         assertEquals(Foreground, scheme.onBg)
+        assertEquals(BrandTeal, scheme.accent)
+    }
+
+    @Test
+    fun `null seed uses theme accentFallback`() {
+        val scheme = CoverScheme.fromSeed(null, accentFallback = FtpColors.Futuristic.primary)
+        assertEquals(FtpColors.Futuristic.primary, scheme.accent)
+        assertEquals(Background, scheme.bgTop)
     }
 
     @Test
@@ -78,6 +88,13 @@ class CoverSchemeTest {
         val scheme = lettermarkCoverScheme("Rock Mix")
         assertTrue(scheme.bgTop.luminance() <= CoverScheme.MAX_TOP_LUMINANCE + 0.02f)
         assertNotEquals(Color.Unspecified, scheme.onBgSecondary)
+        assertEquals(BrandTeal, scheme.accent)
+    }
+
+    @Test
+    fun `lettermarkCoverScheme accepts theme accentFallback`() {
+        val scheme = lettermarkCoverScheme("Rock Mix", accentFallback = FtpColors.Noir.primary)
+        assertEquals(FtpColors.Noir.primary, scheme.accent)
     }
 
     @Test

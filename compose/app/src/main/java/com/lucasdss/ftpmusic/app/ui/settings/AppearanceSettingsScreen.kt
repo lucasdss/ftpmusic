@@ -4,15 +4,26 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,11 +32,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,7 +54,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle
+import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.OverwriteBehaviorOption
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
@@ -44,7 +66,10 @@ import com.lucasdss.ftpmusic.app.ui.components.SettingsPageScaffold
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingXL
+import com.lucasdss.ftpmusic.app.ui.textHeadingS
+import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textLabelS
+import com.lucasdss.ftpmusic.app.ui.textMicro
 
 @Composable
 fun AppearanceSettingsScreen(
@@ -115,18 +140,19 @@ fun AppearanceSettingsScreen(
 
             Spacer(Modifier.height(spacingXL()))
 
-            // ═══ Collection cover style packs (ADR-0151 / ADR-0173 radios) ═══
+            // ═══ Coupled app themes (ADR-0194 / ADR-0151 covers) ═══
             Column(Modifier.settingsScrollAnchor(SettingsAnchors.COVER_STYLE_PACK, scrollToAnchor)) {
-                SectionLabel("Covers")
+                SectionLabel(stringResource(R.string.settings_theme_section))
                 SectionCard {
                     Text(
-                        "Used for genres and for mixes/playlists without a custom cover. Mixes default to the active style pack; choose Track collage or an album cover anytime. Change pack anytime — your uploads stay.",
-                        color = Color(0xFF888888),
+                        stringResource(R.string.settings_theme_section_sub),
+                        color = LocalFtpColors.current.muted,
                         fontSize = textLabelS(),
                         modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                     )
                     val packs = state.coverStylePacks.ifEmpty {
                         listOf(
+                            "classic" to "Classic",
                             "anime" to "Anime",
                             "futuristic" to "Futuristic",
                             "vintage" to "Vintage",
@@ -134,15 +160,23 @@ fun AppearanceSettingsScreen(
                             "noir" to "Noir",
                         )
                     }
-                    packs.forEachIndexed { index, (id, label) ->
+                    packs.forEach { (id, label) ->
+                        val displayLabel = if (id == "classic") {
+                            stringResource(R.string.settings_theme_classic_label)
+                        } else {
+                            label
+                        }
                         CoverStylePackOption(
                             packId = id,
-                            label = label,
-                            subtitle = if (state.coverStylePackId == id) "Active" else "Tap to use this pack",
+                            label = displayLabel,
+                            subtitle = if (state.coverStylePackId == id) {
+                                stringResource(R.string.settings_theme_active)
+                            } else {
+                                stringResource(R.string.settings_theme_tap)
+                            },
                             selected = state.coverStylePackId == id,
                             onClick = { viewModel.setCoverStylePack(id) },
                         )
-                        if (index < packs.lastIndex) SectionDivider()
                     }
                 }
             }
@@ -355,7 +389,10 @@ private fun AlbumTrackSortOption(
     }
 }
 
-/** Exclusive cover-pack radio (ADR-0173) — same pattern as album track order. */
+/**
+ * Exclusive theme radio (ADR-0194) — swatch lives inside the same selectable
+ * so TalkBack treats mark + label + preview as one radio.
+ */
 @Composable
 private fun CoverStylePackOption(
     packId: String,
@@ -364,12 +401,103 @@ private fun CoverStylePackOption(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(Modifier.testTag("settings_cover_pack_$packId")) {
-        OverwriteBehaviorOption(
-            label = label,
-            subtitle = subtitle,
-            selected = selected,
-            onClick = onClick,
+    val colors = remember(packId) { ThemeCatalog.colors(packId) }
+    Column {
+        Row(
+            Modifier
+                .testTag("settings_cover_pack_$packId")
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .selectable(
+                    selected = selected,
+                    onClick = onClick,
+                    role = Role.RadioButton,
+                )
+                .padding(horizontal = spacingL(), vertical = spacingM())
+                .semantics {
+                    stateDescription = if (selected) "Selected" else "Not selected"
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .border(
+                        2.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else Color(0xFF444444),
+                        CircleShape,
+                    )
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                FittingText(
+                    text = label,
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+                    fontSize = textHeadingS(),
+                    minFontSize = textMicro(),
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                )
+                FittingText(
+                    text = subtitle,
+                    color = LocalFtpColors.current.dimmed,
+                    fontSize = textLabelM(),
+                    minFontSize = textMicro(),
+                    maxLines = 2,
+                )
+            }
+            ThemeSwatch(
+                primary = colors.primary,
+                secondary = colors.secondary,
+                surface = colors.surface,
+            )
+        }
+        SectionDivider()
+    }
+}
+
+@Composable
+private fun ThemeSwatch(
+    primary: Color,
+    secondary: Color,
+    surface: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        // Preview dots are decorative; radio label carries theme identity.
+        modifier = modifier.clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(primary),
+        )
+        Box(
+            Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(secondary),
+        )
+        Box(
+            Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(surface)
+                .border(1.dp, Color(0xFF444444), CircleShape),
         )
     }
 }

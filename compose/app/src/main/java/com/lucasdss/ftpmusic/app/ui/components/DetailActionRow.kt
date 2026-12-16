@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.cornerM
 import com.lucasdss.ftpmusic.app.ui.detailActionHeight
 import com.lucasdss.ftpmusic.app.ui.knobSize
@@ -72,7 +72,7 @@ fun DetailActionRow(
                 .clip(RoundedCornerShape(cornerM()))
                 .background(
                     Brush.linearGradient(
-                        listOf(BrandTeal, BrandPurple),
+                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary),
                         start = Offset(0f, 0f),
                         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                     ),
@@ -109,7 +109,7 @@ fun DetailActionRow(
                     .background(Color(0xFF252538))
                     .border(
                         1.dp,
-                        Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
+                        Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                         RoundedCornerShape(cornerM()),
                     )
                     .clickable(enabled = enabled, onClick = onShuffle)

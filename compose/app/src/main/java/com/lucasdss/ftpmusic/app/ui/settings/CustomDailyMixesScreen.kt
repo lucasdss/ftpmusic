@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,14 +80,10 @@ import com.lucasdss.ftpmusic.app.data.repository.CustomMix
 import com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
 import com.lucasdss.ftpmusic.app.data.repository.MixFilters
 import com.lucasdss.ftpmusic.app.di.ServerConfigState
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.TextRole
+import com.lucasdss.ftpmusic.app.ui.onAccentFor
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
 import com.lucasdss.ftpmusic.app.ui.asp
@@ -111,13 +108,9 @@ import com.lucasdss.ftpmusic.app.ui.textMicro
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-private val TEAL = BrandTeal
 private val ORANGE = Color(0xFFFFA726)
-private val PURPLE = BrandPurple
 private val RED = Color(0xFFE84040)
-private val ROW_BG = Surface
 private val MUTED = Color(0xFF888888)
-private val DIM = NavUnselected
 
 /** Settings page: manage up to 20 named Custom Daily Mixes with composite
  *  filters (genres + decades + artists). */
@@ -141,10 +134,10 @@ fun CustomDailyMixesScreen(onBack: () -> Unit = {}, viewModel: CustomDailyMixesV
 
     // The shell Scaffold already insets this route and does not consume those
     // insets. Default contentWindowInsets would apply the status bar and the
-    // navigation bar again, leaving a Background band under the list and editor.
+    // navigation bar again, leaving a LocalFtpColors.current.background band under the list and editor.
     Scaffold(
-        modifier = Modifier.fillMaxSize().background(Background),
-        containerColor = Background,
+        modifier = Modifier.fillMaxSize().background(LocalFtpColors.current.background),
+        containerColor = LocalFtpColors.current.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             // Content insets are zero so the page reaches the shell edge. The
@@ -185,7 +178,7 @@ private fun UnsavedMixSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onStay,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
@@ -214,7 +207,7 @@ private fun UnsavedMixSheet(
                 onClick = onSave,
                 enabled = canSave && !saving,
                 modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_leave_save" },
-                colors = ButtonDefaults.buttonColors(containerColor = TEAL, contentColor = BrandBg),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = LocalFtpColors.current.brandBg),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
@@ -248,7 +241,7 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
         ) {
             Text(
                 "${state.mixes.size} / ${DailyMixRepository.MAX_MIXES} configured",
-                color = DIM,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelS(),
                 modifier = Modifier.weight(1f),
             )
@@ -256,8 +249,8 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
                 onClick = { viewModel.openNew() },
                 enabled = !state.atCapacity,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TEAL,
-                    contentColor = BrandBg,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = LocalFtpColors.current.brandBg,
                     disabledContainerColor = Color(0x14FFFFFF),
                     disabledContentColor = Color(0xFF444444),
                 ),
@@ -273,7 +266,7 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
 
         Text(
             "Drag to set Home shelf order",
-            color = DIM,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textLabelS(),
             modifier = Modifier.padding(bottom = 8.dp),
         )
@@ -300,7 +293,7 @@ private fun MixList(state: CustomDailyMixesUiState, onBack: () -> Unit, viewMode
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("No mixes yet", color = DIM, fontSize = textBodyM(), fontWeight = FontWeight.SemiBold)
+                Text("No mixes yet", color = LocalFtpColors.current.navUnselected, fontSize = textBodyM(), fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Tap \"Add\" to create your first custom Daily Mix.",
@@ -362,7 +355,7 @@ private fun MixRow(
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(ROW_BG)
+            .background(LocalFtpColors.current.surface)
             .padding(horizontal = 12.dp, vertical = 12.dp)
             .semantics { testTag = "custom_mix_row_${mix.id}" },
         verticalAlignment = Alignment.CenterVertically,
@@ -382,7 +375,11 @@ private fun MixRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                dimensionBadges(mix.filters).forEach { (label, color) ->
+                dimensionBadges(
+                    mix.filters,
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.secondary,
+                ).forEach { (label, color) ->
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
                             .background(color.copy(alpha = 0.13f))
@@ -392,10 +389,10 @@ private fun MixRow(
                     }
                 }
                 if (mix.isDefault) {
-                    Text("auto", color = DIM, fontSize = textLabelS())
+                    Text("auto", color = LocalFtpColors.current.navUnselected, fontSize = textLabelS())
                 }
                 if (mix.autoCache) {
-                    Icon(Icons.Default.ArrowDownward, "Auto-cache on", tint = TEAL, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.ArrowDownward, "Auto-cache on", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
                 }
             }
             FittingText(
@@ -423,22 +420,28 @@ private fun MixRow(
             onClick = onEdit,
             modifier = Modifier.semantics { testTag = "custom_mix_edit_${mix.id}" },
         ) {
-            Icon(Icons.Default.Tune, "Edit mix", tint = DIM, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Tune, "Edit mix", tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(16.dp))
         }
         IconButton(
             onClick = onDelete,
             modifier = Modifier.semantics { testTag = "custom_mix_delete_${mix.id}" },
         ) {
-            Icon(Icons.Default.Close, "Delete mix", tint = DIM, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Close, "Delete mix", tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(16.dp))
         }
     }
 }
 
-private fun dimensionBadges(filters: MixFilters): List<Pair<String, Color>> {
+private fun dimensionBadges(
+    filters: MixFilters,
+    primary: Color,
+    secondary: Color,
+): List<Pair<String, Color>> {
     val badges = mutableListOf<Pair<String, Color>>()
-    if (filters.genres.isNotEmpty()) badges += "Genre" to TEAL
+    if (filters.genres.isNotEmpty()) badges += "Genre" to primary
     if (filters.decades.isNotEmpty()) badges += "Decade" to ORANGE
-    if (filters.artistIds.isNotEmpty() || filters.includeFavoriteArtists) badges += "Artists" to PURPLE
+    if (filters.artistIds.isNotEmpty() || filters.includeFavoriteArtists) {
+        badges += "Artists" to secondary
+    }
     return badges
 }
 
@@ -568,14 +571,14 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                     value = editor.name,
                     onValueChange = viewModel::setName,
                     singleLine = true,
-                    placeholder = { Text("Give it a name…", color = DIM) },
+                    placeholder = { Text("Give it a name…", color = LocalFtpColors.current.navUnselected) },
                     colors = settingsTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().semantics { testTag = "mix_editor_name" },
                 )
                 Text(
                     "${editor.name.length}/${DailyMixRepository.NAME_MAX}",
-                    color = DIM,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelS(),
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
@@ -583,7 +586,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
 
             // Suggestions
             Column {
-                Text("SUGGESTIONS", color = DIM, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+                Text("SUGGESTIONS", color = LocalFtpColors.current.navUnselected, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 val suggestions = remember(editor.activeTab, editor.genres, editor.decades) {
                     viewModel.suggestions(editor)
@@ -609,7 +612,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SourceTab(
                         label = "Genre (${editor.genres.size})",
-                        color = TEAL,
+                        color = MaterialTheme.colorScheme.primary,
                         selected = editor.activeTab == DailyMixRepository.KIND_GENRES,
                         onClick = { viewModel.setActiveTab(DailyMixRepository.KIND_GENRES) },
                         tag = "source_tab_genres",
@@ -623,7 +626,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                     )
                     SourceTab(
                         label = "Artists (${editor.artistIds.size + if (editor.includeFavoriteArtists) 1 else 0})",
-                        color = PURPLE,
+                        color = MaterialTheme.colorScheme.secondary,
                         selected = editor.activeTab == DailyMixRepository.KIND_FAVORITE_ARTISTS,
                         onClick = { viewModel.setActiveTab(DailyMixRepository.KIND_FAVORITE_ARTISTS) },
                         tag = "source_tab_favoriteArtists",
@@ -632,7 +635,7 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 Text(
                     "Tracks must match every dimension you fill (Rock ∩ 90s). " +
                         "Multiple picks in one dimension are any-of.",
-                    color = DIM,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelS(),
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -680,8 +683,8 @@ private fun MixEditor(editor: MixEditorState, state: CustomDailyMixesUiState, vi
                 onClick = viewModel::save,
                 enabled = viewModel.canSave(editor) && !state.isSaving,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TEAL,
-                    contentColor = BrandBg,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = LocalFtpColors.current.brandBg,
                     disabledContainerColor = Color(0x14FFFFFF),
                     disabledContentColor = Color(0xFF444444),
                 ),
@@ -717,7 +720,7 @@ private fun GenresSection(
     Column {
         Text(
             "GENRES (${editor.genres.size} selected)",
-            color = DIM,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textLabelS(),
             fontWeight = FontWeight.Bold,
         )
@@ -738,7 +741,7 @@ private fun GenresSection(
             visible.forEach { genre ->
                 PickChip(
                     text = genre.name,
-                    color = TEAL,
+                    color = MaterialTheme.colorScheme.primary,
                     selected = genre.name in editor.genres,
                     onClick = { viewModel.toggleGenre(genre.name) },
                     tag = "genre_chip_${genre.name}",
@@ -750,7 +753,7 @@ private fun GenresSection(
                 onClick = viewModel::loadMoreGenres,
                 modifier = Modifier.semantics { testTag = "genre_load_more" },
             ) {
-                Text("Load more (${viewModel.remainingGenres(editor)} left)", color = TEAL)
+                Text("Load more (${viewModel.remainingGenres(editor)} left)", color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -762,7 +765,7 @@ private fun DecadesSection(editor: MixEditorState, viewModel: CustomDailyMixesVi
     Column {
         Text(
             "DECADES (${editor.decades.size} selected)",
-            color = DIM,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textLabelS(),
             fontWeight = FontWeight.Bold,
         )
@@ -796,7 +799,7 @@ private fun ArtistsSection(
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(ROW_BG)
+                .background(LocalFtpColors.current.surface)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -821,7 +824,7 @@ private fun ArtistsSection(
             Switch(
                 checked = editor.includeFavoriteArtists,
                 onCheckedChange = viewModel::setIncludeFavoriteArtists,
-                colors = SwitchDefaults.colors(checkedTrackColor = PURPLE),
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.secondary),
                 modifier = Modifier.semantics { testTag = "artist_favorites_toggle" },
             )
         }
@@ -830,14 +833,14 @@ private fun ArtistsSection(
             value = editor.artistQuery,
             onValueChange = viewModel::setArtistQuery,
             singleLine = true,
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = DIM, modifier = Modifier.size(18.dp)) },
-            placeholder = { Text("Search artists…", color = DIM) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(18.dp)) },
+            placeholder = { Text("Search artists…", color = LocalFtpColors.current.navUnselected) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
-                focusedBorderColor = PURPLE.copy(alpha = 0.5f),
+                focusedBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
                 unfocusedBorderColor = Color(0x14FFFFFF),
-                cursorColor = PURPLE,
+                cursorColor = MaterialTheme.colorScheme.secondary,
             ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().semantics { testTag = "artist_search" },
@@ -847,7 +850,7 @@ private fun ArtistsSection(
         if (editor.artistIds.isNotEmpty()) {
             Text(
                 "SELECTED (${editor.artistIds.size})",
-                color = DIM,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelS(),
                 fontWeight = FontWeight.Bold,
             )
@@ -859,7 +862,7 @@ private fun ArtistsSection(
                     val name = state.selectedArtistNames[id] ?: id
                     PickChip(
                         text = "$name ✕",
-                        color = PURPLE,
+                        color = MaterialTheme.colorScheme.secondary,
                         selected = true,
                         onClick = { viewModel.toggleArtist(ArtistOption(id, name, false)) },
                         tag = "artist_chip_$id",
@@ -870,8 +873,8 @@ private fun ArtistsSection(
 
         // Results
         if (editor.artistResults.isNotEmpty()) {
-            Text("RESULTS", color = DIM, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
-            Column(Modifier.clip(RoundedCornerShape(12.dp)).background(ROW_BG)) {
+            Text("RESULTS", color = LocalFtpColors.current.navUnselected, fontSize = textLabelS(), fontWeight = FontWeight.Bold)
+            Column(Modifier.clip(RoundedCornerShape(12.dp)).background(LocalFtpColors.current.surface)) {
                 editor.artistResults.forEach { artist ->
                     ArtistResultRow(
                         artist = artist,
@@ -885,7 +888,7 @@ private fun ArtistsSection(
                     onClick = viewModel::loadMoreArtists,
                     modifier = Modifier.semantics { testTag = "artist_load_more" },
                 ) {
-                    Text("Load more artists", color = PURPLE)
+                    Text("Load more artists", color = MaterialTheme.colorScheme.secondary)
                 }
             }
         }
@@ -902,7 +905,7 @@ private fun ArtistResultRow(artist: ArtistOption, selected: Boolean, onToggle: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(PURPLE),
+            Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.secondary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -916,13 +919,13 @@ private fun ArtistResultRow(artist: ArtistOption, selected: Boolean, onToggle: (
             modifier = Modifier.weight(1f),
         )
         if (artist.isFavorite) {
-            Icon(Icons.Filled.ThumbUp, "Liked artist", tint = TEAL, modifier = Modifier.size(14.dp))
+            Icon(Icons.Filled.ThumbUp, "Liked artist", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Icon(
             if (selected) Icons.Default.Check else Icons.Default.Add,
             contentDescription = if (selected) "Remove" else "Add",
-            tint = if (selected) TEAL else DIM,
+            tint = if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.navUnselected,
             modifier = Modifier.size(16.dp),
         )
     }
@@ -936,8 +939,8 @@ private fun androidx.compose.foundation.layout.RowScope.SourceTab(
     onClick: () -> Unit,
     tag: String,
 ) {
-    val bg = if (selected) color else ROW_BG
-    val fg = if (selected) BrandBg else MUTED
+    val bg = if (selected) color else LocalFtpColors.current.surface
+    val fg = if (selected) onAccentFor(color) else MUTED
     Box(
         Modifier.weight(1f)
             .clip(RoundedCornerShape(12.dp))
@@ -953,8 +956,8 @@ private fun androidx.compose.foundation.layout.RowScope.SourceTab(
 
 @Composable
 private fun PickChip(text: String, color: Color, selected: Boolean, onClick: () -> Unit, tag: String) {
-    val bg = if (selected) color else ROW_BG
-    val fg = if (selected) BrandBg else Color(0xFFBBBBBB)
+    val bg = if (selected) color else LocalFtpColors.current.surface
+    val fg = if (selected) onAccentFor(color) else Color(0xFFBBBBBB)
     Box(
         Modifier.clip(RoundedCornerShape(20.dp))
             .background(bg)
@@ -968,15 +971,16 @@ private fun PickChip(text: String, color: Color, selected: Boolean, onClick: () 
 
 @Composable
 private fun SuggestionChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
     Box(
         Modifier.clip(RoundedCornerShape(20.dp))
-            .background(if (selected) TEAL else ROW_BG)
+            .background(if (selected) primary else LocalFtpColors.current.surface)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text,
-            color = if (selected) BrandBg else Color(0xFFAAAAAA),
+            color = if (selected) onAccentFor(primary) else Color(0xFFAAAAAA),
             fontSize = textLabelM(),
             fontWeight = FontWeight.SemiBold,
         )
@@ -1015,7 +1019,7 @@ private fun MixCoverEditorSection(editor: MixEditorState, viewModel: CustomDaily
             Spacer(Modifier.height(6.dp))
             Text(
                 "Fixed cover stays across regenerations. Local only. Tap art to edit.",
-                color = DIM,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelS(),
                 modifier = Modifier.padding(horizontal = 20.dp),
             )

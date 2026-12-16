@@ -1,14 +1,17 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,7 +36,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,10 +45,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
+import com.lucasdss.ftpmusic.app.ui.components.FtpMusicLogo
 import com.lucasdss.ftpmusic.app.ui.components.MetricRow
 import com.lucasdss.ftpmusic.app.ui.components.PRIVACY_POLICY_URL
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
@@ -137,7 +138,7 @@ fun AboutSettingsScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.OpenInNew,
                         null,
-                        tint = BrandTeal,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(iconSmall()),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -172,7 +173,7 @@ fun AboutSettingsScreen(
                         .testTag("settings_share_diagnostics"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Share, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                    Icon(Icons.Default.Share, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
@@ -390,21 +391,29 @@ fun AboutSettingsScreen(
             Spacer(Modifier.height(adp(40f)))
 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(
-                    painterResource(R.drawable.play_store_icon_512),
-                    "FTP Music",
-                    Modifier.size(140.dp).clip(RoundedCornerShape(cornerL())).background(BrandBg)
-                        .border(1.5.dp, BrandTeal.copy(alpha = 0.20f), RoundedCornerShape(cornerL()))
+                Box(
+                    Modifier
+                        .size(140.dp)
+                        .clip(RoundedCornerShape(cornerL()))
+                        .background(LocalFtpColors.current.brandBg)
+                        .border(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                            RoundedCornerShape(cornerL()),
+                        )
                         .shadow(
                             elevation = spacingS(),
                             shape = RoundedCornerShape(cornerL()),
-                            ambientColor = BrandTeal,
-                            spotColor = BrandPurple,
+                            ambientColor = MaterialTheme.colorScheme.primary,
+                            spotColor = MaterialTheme.colorScheme.secondary,
                         ),
-                )
+                ) {
+                    // Decorative: title Text below already announces "FTP Music".
+                    FtpMusicLogo(modifier = Modifier.fillMaxSize(), contentDescription = null)
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("FTP Music", color = Color.White, fontSize = textHeadingM(), fontWeight = FontWeight.Bold)
-                Text("Flow Tempo Pulse", color = BrandTeal, fontSize = textBodyM())
+                Text("Flow Tempo Pulse", color = MaterialTheme.colorScheme.primary, fontSize = textBodyM())
                 Text(
                     "v${com.lucasdss.ftpmusic.app.BuildConfig.VERSION_NAME} · Navidrome / Subsonic API",
                     color = Color(0xFF666666),

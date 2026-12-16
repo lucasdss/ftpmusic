@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 
 /**
  * Pure gate — when scrolling or reduce-motion, skip infinite EQ transitions
@@ -63,7 +64,7 @@ fun ScrollAwareEqBars(scrollInProgress: Boolean, modifier: Modifier = Modifier) 
                     .width(4.dp)
                     .fillMaxHeight(anim)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(BrandTeal),
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
     }
@@ -83,7 +84,7 @@ private fun StaticEqBars(modifier: Modifier = Modifier) {
                     .width(4.dp)
                     .fillMaxHeight(h)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(BrandTeal),
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
     }

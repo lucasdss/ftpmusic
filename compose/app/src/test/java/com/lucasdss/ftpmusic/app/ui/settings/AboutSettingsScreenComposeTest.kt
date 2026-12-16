@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.ui.settings
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -100,5 +101,15 @@ class AboutSettingsScreenComposeTest {
         composeRule.onNodeWithTag("settings_complete_update").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_complete_update").performClick()
         verify { vm.completeFlexibleUpdate() }
+    }
+
+    @Test
+    fun `logo is decorative beside FTP Music title`() {
+        val vm = mockViewModel(SettingsUiState())
+        composeRule.setContent { AboutSettingsScreen(viewModel = vm) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("FTP Music").performScrollTo().assertIsDisplayed()
+        // Logo mark must not double-announce next to the title Text.
+        composeRule.onNodeWithContentDescription("FTP Music").assertDoesNotExist()
     }
 }

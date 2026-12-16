@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,10 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.lucasdss.ftpmusic.app.data.db.CachedAlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.search.SearchQueryNormalizer
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.cornerM
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.textBodyM
@@ -101,7 +100,7 @@ fun AlbumCoverPickerSheet(onPicked: (coverArtId: String) -> Unit, onDismiss: () 
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 560.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(BrandBg)
+                .background(LocalFtpColors.current.brandBg)
                 .padding(16.dp)
                 .semantics { testTag = "album_cover_picker" },
         ) {
@@ -114,24 +113,24 @@ fun AlbumCoverPickerSheet(onPicked: (coverArtId: String) -> Unit, onDismiss: () 
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Close, "Close", tint = NavUnselected)
+                    Icon(Icons.Default.Close, "Close", tint = LocalFtpColors.current.navUnselected)
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search albums", color = NavUnselected) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = NavUnselected) },
+                placeholder = { Text("Search albums", color = LocalFtpColors.current.navUnselected) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = LocalFtpColors.current.navUnselected) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = BrandTeal,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = Color(0xFF333333),
-                    cursorColor = BrandTeal,
-                    focusedContainerColor = Surface,
-                    unfocusedContainerColor = Surface,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                    focusedContainerColor = LocalFtpColors.current.surface,
+                    unfocusedContainerColor = LocalFtpColors.current.surface,
                 ),
                 modifier = Modifier.fillMaxWidth().semantics { testTag = "album_cover_search" },
             )
@@ -141,7 +140,7 @@ fun AlbumCoverPickerSheet(onPicked: (coverArtId: String) -> Unit, onDismiss: () 
                     Modifier.fillMaxWidth().weight(1f, fill = true).heightIn(min = 120.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("No albums with cover art", color = NavUnselected, fontSize = textBodyM())
+                    Text("No albums with cover art", color = LocalFtpColors.current.navUnselected, fontSize = textBodyM())
                 }
             } else {
                 LazyVerticalGrid(

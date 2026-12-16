@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -27,8 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.cornerS
 import com.lucasdss.ftpmusic.app.ui.iconLarge
 import com.lucasdss.ftpmusic.app.ui.iconSmall
@@ -63,11 +64,14 @@ fun SongListLeadingCover(
                 decodeSize = size,
             )
         } else {
+            // Decorative: song title in the row already announces the track.
             Icon(
                 Icons.Default.MusicNote,
-                contentDescription = "song_list_leading_fallback",
-                tint = NavUnselected,
-                modifier = Modifier.size(iconSmall()),
+                contentDescription = null,
+                tint = LocalFtpColors.current.navUnselected,
+                modifier = Modifier
+                    .size(iconSmall())
+                    .testTag("song_list_leading_fallback"),
             )
         }
     }
@@ -117,7 +121,7 @@ fun SongListLeadingEqBars() {
                     .weight(1f)
                     .fillMaxHeight(fraction = 0.35f + anim.value * 0.65f)
                     .clip(RoundedCornerShape(1.dp))
-                    .background(BrandTeal),
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
     }

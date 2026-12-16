@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.Canvas
@@ -50,9 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverStore
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.textBodyM
 import com.lucasdss.ftpmusic.app.ui.textHeadingS
 import com.lucasdss.ftpmusic.app.ui.textLabelM
@@ -167,7 +167,7 @@ fun CoverCropDialog(
             Modifier
                 .fillMaxWidth(0.96f)
                 .clip(RoundedCornerShape(20.dp))
-                .background(BrandBg)
+                .background(LocalFtpColors.current.brandBg)
                 .padding(16.dp)
                 .semantics { testTag = "cover_crop_dialog" },
         ) {
@@ -180,7 +180,7 @@ fun CoverCropDialog(
             Spacer(Modifier.height(4.dp))
             Text(
                 "Drag to frame · pinch optional",
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textBodyM(),
             )
             Spacer(Modifier.height(8.dp))
@@ -215,7 +215,7 @@ fun CoverCropDialog(
                             .height(48.dp)
                             .semantics { testTag = "cover_crop_zoom_out" },
                     ) {
-                        Text("Zoom −", color = BrandTeal, fontSize = textLabelM())
+                        Text("Zoom −", color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                     }
                     TextButton(
                         onClick = {
@@ -242,7 +242,7 @@ fun CoverCropDialog(
                             .height(48.dp)
                             .semantics { testTag = "cover_crop_zoom_in" },
                     ) {
-                        Text("Zoom +", color = BrandTeal, fontSize = textLabelM())
+                        Text("Zoom +", color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                     }
                 }
             }
@@ -278,7 +278,7 @@ fun CoverCropDialog(
                 when {
                     loading || bmp == null || scale <= 0f -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = BrandTeal, modifier = Modifier.size(36.dp))
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                         }
                     }
 
@@ -317,7 +317,7 @@ fun CoverCropDialog(
                         .height(48.dp)
                         .semantics { testTag = "cover_crop_cancel" },
                 ) {
-                    Text("Cancel", color = NavUnselected, fontSize = textLabelM())
+                    Text("Cancel", color = LocalFtpColors.current.navUnselected, fontSize = textLabelM())
                 }
                 TextButton(
                     onClick = {
@@ -354,7 +354,7 @@ fun CoverCropDialog(
                 ) {
                     Text(
                         if (exporting) "Saving…" else "Use",
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textLabelM(),
                         fontWeight = FontWeight.Bold,
                     )

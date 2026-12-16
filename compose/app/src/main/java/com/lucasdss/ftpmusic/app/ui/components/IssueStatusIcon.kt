@@ -26,7 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.OfflineYellow
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueHeaderState
@@ -47,7 +47,7 @@ fun IssueStatusIcon(
 ) {
     if (!state.visible) return
     val tint = when (state.iconKind) {
-        AppIssueIconKind.CLOUD_OFF_MUTED -> NavUnselected
+        AppIssueIconKind.CLOUD_OFF_MUTED -> LocalFtpColors.current.navUnselected
         AppIssueIconKind.SYNC_PROBLEM -> ConflictOrange
         else -> OfflineYellow
     }

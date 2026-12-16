@@ -1,9 +1,15 @@
 {
   "packs": [
     {
+      "id": "classic",
+      "label": "Classic",
+      "default": true,
+      "covers": "anime"
+    },
+    {
       "id": "anime",
       "label": "Anime",
-      "default": true
+      "default": false
     },
     {
       "id": "futuristic",

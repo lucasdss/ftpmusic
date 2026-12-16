@@ -50,13 +50,13 @@ fun ProfileScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Background)) {
+    Column(Modifier.fillMaxSize().background(LocalFtpColors.current.background)) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DetailBackButton(onBack = onBack, inset = false)
-            Text("Profile", color = Foreground, fontSize = textHeadingL(), fontWeight = FontWeight.Bold)
+            Text("Profile", color = LocalFtpColors.current.foreground, fontSize = textHeadingL(), fontWeight = FontWeight.Bold)
         }
 
         Column(
@@ -73,7 +73,7 @@ fun ProfileScreen(
 
             Text(
                 "My Listening",
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingM(),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -81,7 +81,7 @@ fun ProfileScreen(
 
             if (state.isLoading && state.summary.plays == 0) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandTeal, modifier = Modifier.size(32.dp))
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 }
             } else {
                 val s = state.summary
@@ -103,7 +103,7 @@ fun ProfileScreen(
             if (state.activity.isNotEmpty()) {
                 Text(
                     "Activity",
-                    color = Foreground,
+                    color = LocalFtpColors.current.foreground,
                     fontSize = textHeadingM(),
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -115,13 +115,13 @@ fun ProfileScreen(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(
                     if (streak <= 0) "No streak yet" else "$streak-day streak",
-                    color = if (streak <= 0) Dimmed else BrandTeal,
+                    color = if (streak <= 0) LocalFtpColors.current.dimmed else MaterialTheme.colorScheme.primary,
                     fontSize = textBodyM(),
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     "All time",
-                    color = NavUnselected,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelM(),
                 )
             }
@@ -133,7 +133,7 @@ fun ProfileScreen(
 
             Text(
                 "Recently Played",
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingM(),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -141,7 +141,7 @@ fun ProfileScreen(
             if (state.recentlyPlayed.isEmpty() && !state.isLoading) {
                 Text(
                     "Nothing played yet",
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textBodyM(),
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
@@ -158,14 +158,14 @@ fun ProfileScreen(
                     Icon(
                         Icons.Filled.MusicNote,
                         null,
-                        tint = NavUnselected,
+                        tint = LocalFtpColors.current.navUnselected,
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         FittingText(
                             text = track.title,
-                            color = Foreground,
+                            color = LocalFtpColors.current.foreground,
                             fontSize = textHeadingS(),
                             minFontSize = textMicro(),
                             fontWeight = FontWeight.Medium,
@@ -173,7 +173,7 @@ fun ProfileScreen(
                         )
                         FittingText(
                             text = track.artist ?: "Unknown",
-                            color = Muted,
+                            color = LocalFtpColors.current.muted,
                             fontSize = textLabelM(),
                             minFontSize = textMicro(),
                             modifier = Modifier.fillMaxWidth(),
@@ -182,7 +182,7 @@ fun ProfileScreen(
                     track.durationSeconds?.let { secs ->
                         Text(
                             formatDuration(secs),
-                            color = NavUnselected,
+                            color = LocalFtpColors.current.navUnselected,
                             fontSize = textLabelL(),
                         )
                     }
@@ -225,9 +225,9 @@ private fun PeriodChips(selected: StatsPeriod, onSelect: (StatsPeriod) -> Unit) 
 @Composable
 private fun TopSection(title: String, rows: List<TopCountRow>, showGenreMix: Boolean = false) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(title, color = Foreground, fontSize = textHeadingM(), fontWeight = FontWeight.Bold)
+        Text(title, color = LocalFtpColors.current.foreground, fontSize = textHeadingM(), fontWeight = FontWeight.Bold)
         if (rows.isEmpty()) {
-            Text("—", color = NavUnselected, fontSize = textLabelL(), modifier = Modifier.padding(top = 6.dp))
+            Text("—", color = LocalFtpColors.current.navUnselected, fontSize = textLabelL(), modifier = Modifier.padding(top = 6.dp))
         } else {
             if (showGenreMix) {
                 Spacer(Modifier.height(8.dp))
@@ -243,14 +243,14 @@ private fun TopSection(title: String, rows: List<TopCountRow>, showGenreMix: Boo
                     ) {
                         Text(
                             "${index + 1}",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textBodyM(),
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(24.dp),
                         )
                         FittingText(
                             text = row.label?.takeIf { it.isNotBlank() } ?: row.itemKey,
-                            color = Foreground,
+                            color = LocalFtpColors.current.foreground,
                             fontSize = textBodyM(),
                             minFontSize = textMicro(),
                             modifier = Modifier.weight(1f),
@@ -272,22 +272,22 @@ private fun RowScope.StatCard(icon: ImageVector, value: String, label: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).background(BrandTeal.copy(alpha = 0.15f)),
+            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = BrandTeal, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(6.dp))
         FittingText(
             text = value,
-            color = Foreground,
+            color = LocalFtpColors.current.foreground,
             fontSize = textHeadingS(),
             minFontSize = textMicro(),
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(label, color = Muted, fontSize = textLabelM())
+        Text(label, color = LocalFtpColors.current.muted, fontSize = textLabelM())
     }
 }
 

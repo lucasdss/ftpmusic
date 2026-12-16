@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -16,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
 
 /** Inline download status indicator — design v3 DownloadDot component. */
 @Composable
@@ -25,16 +26,16 @@ fun DownloadDot(status: String, modifier: Modifier = Modifier) {
         "downloaded" -> Icon(
             Icons.Filled.CheckCircle,
             "downloaded",
-            tint = BrandPurple,
+            tint = MaterialTheme.colorScheme.secondary,
             modifier = modifier.size(knobSize()),
         )
 
-        "cached" -> Icon(Icons.Filled.Check, "cached", tint = Muted, modifier = modifier.size(knobSize()))
+        "cached" -> Icon(Icons.Filled.Check, "cached", tint = LocalFtpColors.current.muted, modifier = modifier.size(knobSize()))
 
         "queued" -> Icon(
             Icons.Filled.HourglassEmpty,
             "queued",
-            tint = Dimmed,
+            tint = LocalFtpColors.current.dimmed,
             modifier = modifier.size(knobSize()),
         )
 
@@ -48,7 +49,7 @@ fun AlbumDownloadBadge(status: String, modifier: Modifier = Modifier) {
     when (status) {
         "downloaded" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(BrandPurple.copy(alpha = 0.90f)),
+                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.90f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.CheckCircle, null, tint = Color.White, modifier = Modifier.size(knobSize()))
@@ -56,18 +57,18 @@ fun AlbumDownloadBadge(status: String, modifier: Modifier = Modifier) {
 
         "cached" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(Surface.copy(alpha = 0.88f)),
+                .background(LocalFtpColors.current.surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Check, null, tint = NavUnselected, modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.Check, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(knobSize()))
         }
 
         "queued" -> Box(
             modifier = modifier.size(iconSmall()).clip(CircleShape)
-                .background(Surface.copy(alpha = 0.88f)),
+                .background(LocalFtpColors.current.surface.copy(alpha = 0.88f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.HourglassEmpty, null, tint = NavUnselected, modifier = Modifier.size(knobSize()))
+            Icon(Icons.Filled.HourglassEmpty, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(knobSize()))
         }
 
         else -> { /* "none" — render nothing */ }

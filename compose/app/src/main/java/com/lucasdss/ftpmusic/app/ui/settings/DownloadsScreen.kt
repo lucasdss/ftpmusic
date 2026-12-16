@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,11 +56,8 @@ import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.SurfaceElevated
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
@@ -339,7 +338,7 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
     Column(
         Modifier
             .fillMaxSize()
-            .background(Background)
+            .background(LocalFtpColors.current.background)
             .testTag("downloads_screen"),
     ) {
         Row(
@@ -360,14 +359,14 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
                     onClick = { confirmClear = true },
                     modifier = Modifier.testTag("downloads_clear_all"),
                 ) {
-                    Text("Clear all", color = BrandTeal, fontSize = textLabelM())
+                    Text("Clear all", color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                 }
             }
         }
 
         Text(
             text = "Pinned offline tracks. Auto-cache is managed separately.",
-            color = NavUnselected,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textBodyM(),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
@@ -375,7 +374,7 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
         when {
             state.loading && state.tracks.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Loading…", color = NavUnselected)
+                    Text("Loading…", color = LocalFtpColors.current.navUnselected)
                 }
             }
 
@@ -385,14 +384,14 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
                         Icon(
                             Icons.Default.DownloadDone,
                             contentDescription = null,
-                            tint = NavUnselected,
+                            tint = LocalFtpColors.current.navUnselected,
                             modifier = Modifier.size(48.dp),
                         )
                         Spacer(Modifier.height(12.dp))
                         Text("No downloads yet", color = Color.White, fontSize = textHeadingS())
                         Text(
                             "Download tracks from album or queue menus.",
-                            color = NavUnselected,
+                            color = LocalFtpColors.current.navUnselected,
                             fontSize = textBodyM(),
                             modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 32.dp),
                         )
@@ -440,7 +439,7 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
                         confirmClear = false
                         viewModel.clearAll()
                     },
-                ) { Text("Clear", color = BrandTeal) }
+                ) { Text("Clear", color = MaterialTheme.colorScheme.primary) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
@@ -481,7 +480,7 @@ private fun DownloadRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceElevated)
+            .background(LocalFtpColors.current.surfaceElevated)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("download_row_${track.id}"),
         leadingContent = {
@@ -502,7 +501,7 @@ private fun DownloadRow(
                     .size(48.dp)
                     .testTag("download_remove_${track.id}"),
             ) {
-                Icon(Icons.Default.Delete, contentDescription = "Remove download", tint = NavUnselected)
+                Icon(Icons.Default.Delete, contentDescription = "Remove download", tint = LocalFtpColors.current.navUnselected)
             }
         },
     )

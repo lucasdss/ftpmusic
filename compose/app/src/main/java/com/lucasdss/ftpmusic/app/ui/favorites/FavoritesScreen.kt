@@ -54,11 +54,7 @@ import com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
-import com.lucasdss.ftpmusic.app.ui.SurfaceChip
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.RadioBookmarkIcon
@@ -1049,12 +1045,12 @@ fun FavoritesScreen(
 
     // Mode chips sit above Lazy — pad Column so chrome clears overlay AppHeader.
     // ADR-0114: chips + list ride via appHeaderRidingContent (fixed over-measure +
-    // graphicsLayer -offsetPx) so collapse leaves no mid/bottom Background strip.
+    // graphicsLayer -offsetPx) so collapse leaves no mid/bottom LocalFtpColors.current.background strip.
     val headerPad = LocalAppHeaderContentPadding.current
     val headerOffset = LocalAppHeaderOffsetPx.current
     val headerPadPx = with(LocalDensity.current) { headerPad.toPx() }
     Column(
-        Modifier.appHeaderRidingClipHost(headerPad),
+        Modifier.appHeaderRidingClipHost(headerPad, LocalFtpColors.current.background),
     ) {
         Column(
             Modifier
@@ -1063,7 +1059,7 @@ fun FavoritesScreen(
                     offsetPx = { headerOffset.offsetPx() },
                     maxOffsetPx = headerPadPx,
                 )
-                .background(Background),
+                .background(LocalFtpColors.current.background),
         ) {
             FavoritesModeChips(
                 selected = state.mode,
@@ -1180,9 +1176,9 @@ private fun FavoritesFilterRow(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
-                focusedBorderColor = BrandTeal,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = Color(0xFF333348),
-                cursorColor = BrandTeal,
+                cursorColor = MaterialTheme.colorScheme.primary,
             ),
         )
         if (showShare) {
@@ -1478,7 +1474,7 @@ private fun CatalogAddRow(
         }
         if (showAdd) {
             TextButton(onClick = onAdd) {
-                Text("Add", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                Text("Add", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1539,7 +1535,7 @@ private fun LikedFavoritesList(
                     track = track,
                     isActive = currentTrackId != null && track.id == currentTrackId && isPlaying,
                     actionIcon = Icons.Filled.ThumbUp,
-                    actionTint = BrandTeal,
+                    actionTint = MaterialTheme.colorScheme.primary,
                     actionCd = "Unlike",
                     onRowClick = { viewModel.playTrack(index) },
                     onAction = { viewModel.unstarTrack(track.id) },
@@ -1552,7 +1548,7 @@ private fun LikedFavoritesList(
                 ArtistFavoriteRow(
                     artist = artist,
                     actionIcon = Icons.Filled.ThumbUp,
-                    actionTint = BrandTeal,
+                    actionTint = MaterialTheme.colorScheme.primary,
                     actionCd = "Unlike artist",
                     onRowClick = { onArtistClick(artist) },
                     onAction = { viewModel.unlikeArtist(artist.id) },
@@ -1566,7 +1562,7 @@ private fun LikedFavoritesList(
                     album = album,
                     isActive = currentAlbumId != null && album.id == currentAlbumId && isPlaying,
                     actionIcon = Icons.Filled.ThumbUp,
-                    actionTint = BrandTeal,
+                    actionTint = MaterialTheme.colorScheme.primary,
                     actionCd = "Unlike album",
                     onRowClick = { onAlbumClick(album) },
                     onAction = { viewModel.unlikeAlbum(album.id) },
@@ -1591,7 +1587,7 @@ private fun LikedFavoritesList(
                         .fillMaxWidth()
                         .testTag("favorites_load_more_liked"),
                 ) {
-                    Text("Load more", color = BrandTeal)
+                    Text("Load more", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -1691,7 +1687,7 @@ private fun DislikedFavoritesList(
                         .fillMaxWidth()
                         .testTag("favorites_load_more_disliked"),
                 ) {
-                    Text("Load more", color = BrandTeal)
+                    Text("Load more", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -1821,7 +1817,7 @@ private fun AlbumFavoriteRow(
                 Icon(
                     Icons.Default.Album,
                     null,
-                    tint = NavUnselected,
+                    tint = LocalFtpColors.current.navUnselected,
                     modifier = Modifier.size(iconSmall()),
                 )
             }
@@ -1834,7 +1830,7 @@ private fun AlbumFavoriteRow(
                         listOf(0.4f, 0.7f, 1.0f).forEachIndexed { i, h ->
                             Box(
                                 Modifier.width(2.dp).height((16 * h).dp)
-                                    .clip(RoundedCornerShape(1.dp)).background(BrandTeal),
+                                    .clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.primary),
                             )
                             if (i < 2) Spacer(Modifier.width(2.dp))
                         }
@@ -1846,7 +1842,7 @@ private fun AlbumFavoriteRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = album.name,
-                color = if (isActive) BrandTeal else Color.White,
+                color = if (isActive) MaterialTheme.colorScheme.primary else Color.White,
                 fontSize = textBodyM(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1888,7 +1884,7 @@ private fun RadioFavoriteRow(station: RadioFavoriteEntity, onRowClick: () -> Uni
             Icon(
                 Icons.Default.SettingsInputAntenna,
                 null,
-                tint = BrandTeal,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -1906,7 +1902,7 @@ private fun RadioFavoriteRow(station: RadioFavoriteEntity, onRowClick: () -> Uni
                 Icon(
                     Icons.Default.SettingsInputAntenna,
                     null,
-                    tint = BrandTeal,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(10.dp),
                 )
                 Spacer(Modifier.width(4.dp))
@@ -1926,13 +1922,13 @@ private fun RadioFavoriteRow(station: RadioFavoriteEntity, onRowClick: () -> Uni
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(32.dp).clip(CircleShape).background(BrandTeal.copy(alpha = 0.15f)),
+            Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Filled.PlayArrow,
                 null,
-                tint = BrandTeal,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -1945,7 +1941,7 @@ private fun RadioFavoriteRow(station: RadioFavoriteEntity, onRowClick: () -> Uni
 
 /** Teal uppercase section header with a favorite icon — design's SectionHead. */
 @Composable
-private fun FavoriteSectionHeader(label: String, icon: ImageVector, tint: Color = BrandTeal) {
+private fun FavoriteSectionHeader(label: String, icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) {
     Row(
         Modifier.padding(start = spacingL(), end = spacingL(), top = 20.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

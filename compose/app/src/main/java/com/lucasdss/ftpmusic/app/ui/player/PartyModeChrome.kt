@@ -9,8 +9,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.FtpColors
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 
 /** Top-bar / banner chrome tokens for an active party listening mode. */
 object PartyModeChrome {
@@ -19,10 +19,10 @@ object PartyModeChrome {
         Headphones,
     }
 
-    fun accent(mode: PartyListeningMode): Color =
+    fun accent(mode: PartyListeningMode, colors: FtpColors = FtpColors.Classic): Color =
         when (mode) {
-            PartyListeningMode.HostSpeaker -> BrandTeal
-            PartyListeningMode.ListenAlong -> BrandPurple
+            PartyListeningMode.HostSpeaker -> colors.primary
+            PartyListeningMode.ListenAlong -> colors.secondary
         }
 
     fun iconKind(mode: PartyListeningMode): IconKind =
@@ -49,6 +49,10 @@ object PartyModeChrome {
         return if (!joinCodeLabel.isNullOrBlank()) "$base · $joinCodeLabel" else base
     }
 }
+
+@Composable
+fun partyModeAccent(mode: PartyListeningMode): Color =
+    PartyModeChrome.accent(mode, LocalFtpColors.current)
 
 @Composable
 fun partyLiveBannerLabel(

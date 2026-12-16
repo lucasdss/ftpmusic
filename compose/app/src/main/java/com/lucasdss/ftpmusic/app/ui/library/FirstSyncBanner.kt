@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.library
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,9 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Dimmed
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.cornerM
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
@@ -59,7 +59,7 @@ fun FirstSyncBanner(
             .fillMaxWidth()
             .padding(horizontal = spacingL(), vertical = spacingS())
             .clip(RoundedCornerShape(cornerM()))
-            .background(Surface)
+            .background(LocalFtpColors.current.surface)
             .padding(spacingM())
             .testTag("first_sync_banner"),
     ) {
@@ -70,7 +70,7 @@ fun FirstSyncBanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.dp,
                     )
                     Spacer(Modifier.width(spacingS()))
@@ -84,7 +84,7 @@ fun FirstSyncBanner(
                         Spacer(Modifier.height(spacingXS()))
                         Text(
                             runningSubtitle(display.subtitle),
-                            color = Dimmed,
+                            color = LocalFtpColors.current.dimmed,
                             fontSize = textBodyM(),
                         )
                     }
@@ -98,7 +98,7 @@ fun FirstSyncBanner(
                             .fillMaxWidth()
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp)),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = Color(0xFF2A2A3A),
                     )
                 }
@@ -106,7 +106,7 @@ fun FirstSyncBanner(
             is FirstSyncBannerState.Done -> {
                 Text(
                     stringResource(R.string.sync_banner_done_title),
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = textHeadingS(),
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -117,7 +117,7 @@ fun FirstSyncBanner(
                         state.albums,
                         state.tracks,
                     ),
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textBodyM(),
                 )
             }
@@ -131,13 +131,13 @@ fun FirstSyncBanner(
                 Spacer(Modifier.height(spacingXS()))
                 Text(
                     stringResource(R.string.sync_banner_error_body),
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textBodyM(),
                 )
                 Spacer(Modifier.height(spacingS()))
                 Button(
                     onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(cornerM()),
                     modifier = Modifier.testTag("first_sync_banner_retry"),
                 ) {
@@ -171,7 +171,7 @@ fun FirstSyncBanner(
                             R.string.sync_banner_paused_cellular_body
                         },
                     ),
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textBodyM(),
                 )
                 Spacer(Modifier.height(spacingS()))
@@ -192,13 +192,13 @@ fun FirstSyncBanner(
                                 stringResource(R.string.sync_banner_check_wifi),
                                 fontSize = textLabelL(),
                                 fontWeight = FontWeight.Bold,
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     } else {
                         Button(
                             onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(cornerM()),
                         ) {
                             Text(
@@ -212,7 +212,7 @@ fun FirstSyncBanner(
                             Text(
                                 stringResource(R.string.sync_banner_open_settings),
                                 fontSize = textLabelL(),
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -249,7 +249,7 @@ fun FirstSyncEmptySkeleton(modifier: Modifier = Modifier) {
     ) {
         Text(
             stringResource(R.string.sync_banner_skeleton_title),
-            color = Dimmed,
+            color = LocalFtpColors.current.dimmed,
             fontSize = textBodyM(),
             modifier = Modifier.padding(bottom = spacingM()),
         )

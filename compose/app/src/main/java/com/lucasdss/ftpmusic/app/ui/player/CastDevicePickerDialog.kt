@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.cast.CastDevice
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 
 /**
  * Cast device picker — ModalBottomSheet per design spec.
@@ -59,7 +57,7 @@ fun CastDevicePickerDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF333333)) },
     ) {
         Column(modifier = Modifier.padding(bottom = spacing3XL())) {
@@ -70,10 +68,10 @@ fun CastDevicePickerDialog(
             ) {
                 Box(
                     Modifier.size(adp(36f)).clip(CircleShape)
-                        .background(BrandTeal.copy(alpha = 0.15f)),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Default.Cast, null, tint = BrandTeal, modifier = Modifier.size(adp(18f)))
+                    Icon(Icons.Default.Cast, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(adp(18f)))
                 }
                 Spacer(Modifier.width(spacingM()))
                 Column(Modifier.weight(1f)) {
@@ -100,7 +98,7 @@ fun CastDevicePickerDialog(
                 ) {
                     if (isScanning) {
                         CircularProgressIndicator(
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(adp(20f)),
                             strokeWidth = adp(2f),
                         )
@@ -108,7 +106,7 @@ fun CastDevicePickerDialog(
                         Icon(
                             Icons.Default.Refresh,
                             contentDescription = "Search again",
-                            tint = BrandTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(adp(22f)),
                         )
                     }
@@ -133,7 +131,7 @@ fun CastDevicePickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(adp(20f)),
                         strokeWidth = adp(2f),
                     )
@@ -151,9 +149,9 @@ fun CastDevicePickerDialog(
                         .fillMaxWidth()
                         .padding(horizontal = spacingXL())
                         .height(adp(48f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTeal),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                     border = ButtonDefaults.outlinedButtonBorder.copy(
-                        brush = SolidColor(BrandTeal.copy(alpha = 0.4f)),
+                        brush = SolidColor(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                     ),
                 ) {
                     Text(
@@ -179,7 +177,7 @@ fun CastDevicePickerDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(adp(32f)),
                             strokeWidth = adp(2f),
                         )
@@ -193,7 +191,7 @@ fun CastDevicePickerDialog(
                     ) {
                         Text(
                             if (isScanning) "Searching\u2026" else "Search again",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textBodyM(),
                             fontWeight = FontWeight.Medium,
                         )
@@ -277,14 +275,14 @@ private fun ThisPhoneRow(isSelected: Boolean, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.size(adp(36f)).clip(CircleShape)
-                .background(BrandTeal.copy(alpha = 0.15f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Default.Smartphone,
                 contentDescription = null,
                 modifier = Modifier.size(adp(16f)),
-                tint = BrandTeal,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         Spacer(Modifier.width(spacingM()))
@@ -308,7 +306,7 @@ private fun ThisPhoneRow(isSelected: Boolean, onClick: () -> Unit) {
         if (isSelected) {
             Text(
                 "selected",
-                color = BrandTeal,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = textLabelM(),
                 fontWeight = FontWeight.SemiBold,
             )
@@ -327,14 +325,14 @@ private fun DeviceRow(device: CastDevice, isConnected: Boolean, onClick: () -> U
     ) {
         Box(
             Modifier.size(adp(36f)).clip(CircleShape)
-                .background(BrandTeal.copy(alpha = 0.15f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (isConnected) Icons.Default.CastConnected else deviceIcon,
                 contentDescription = null,
                 modifier = Modifier.size(adp(16f)),
-                tint = BrandTeal,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         Spacer(Modifier.width(spacingM()))
@@ -360,7 +358,7 @@ private fun DeviceRow(device: CastDevice, isConnected: Boolean, onClick: () -> U
         if (isConnected) {
             Text(
                 "connected",
-                color = BrandTeal,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = textLabelM(),
                 fontWeight = FontWeight.SemiBold,
             )

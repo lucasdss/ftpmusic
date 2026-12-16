@@ -51,13 +51,7 @@ import com.lucasdss.ftpmusic.app.data.db.AlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Dimmed
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -187,7 +181,7 @@ fun HomeScreen(
         }
     }
 
-    // ADR-0114: opaque Background rides under overlay AppHeader so Settings/Cast
+    // ADR-0114: opaque LocalFtpColors.current.background rides under overlay AppHeader so Settings/Cast
     // stay readable on reveal (parity with Library/Favorites). Header clearance is
     // Column pad via clip-host; Lazy top pad is local spacing only. ADR-0143 mini
     // bottom pad kept on Lazy so idle mini reveal does not clip list end.
@@ -195,14 +189,14 @@ fun HomeScreen(
     val headerOffset = LocalAppHeaderOffsetPx.current
     val headerPadPx = with(LocalDensity.current) { headerPad.toPx() }
     Column(
-        Modifier.appHeaderRidingClipHost(headerPad),
+        Modifier.appHeaderRidingClipHost(headerPad, LocalFtpColors.current.background),
     ) {
         // Server issues: AppHeader IssueStatusIcon + sheet (ADR-0120).
         // Data-first: the full-screen spinner only shows until the first
         // content render; a stalled loader must never leave Home spinning.
         if (state.isLoading && !state.hasLoadedOnce) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandTeal)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
             // Hoisted: recomputed only when the playlist list changes, not on
@@ -237,7 +231,7 @@ fun HomeScreen(
                         offsetPx = { headerOffset.offsetPx() },
                         maxOffsetPx = headerPadPx,
                     )
-                    .background(Background),
+                    .background(LocalFtpColors.current.background),
             ) {
                 // ADR-0173: Material PTR → softRefreshHome (not refreshAllMixes).
                 PullToRefreshBox(
@@ -302,7 +296,7 @@ fun HomeScreen(
                                 .background(Color(0xFF1E1E2E))
                                 .border(
                                     2.dp,
-                                    Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
+                                    Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                     RoundedCornerShape(cornerM()),
                                 )
                                 .clickable { viewModel.playSurpriseMe() },
@@ -392,7 +386,7 @@ fun HomeScreen(
                         item(contentType = "placeholder") {
                             Text(
                                 "Building your Daily Mixes…",
-                                color = Dimmed,
+                                color = LocalFtpColors.current.dimmed,
                                 fontSize = textBodyM(),
                                 modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                             )
@@ -401,7 +395,7 @@ fun HomeScreen(
                         item(contentType = "placeholder") {
                             Text(
                                 "No active mixes — tap Manage to configure recipes",
-                                color = NavUnselected,
+                                color = LocalFtpColors.current.navUnselected,
                                 fontSize = textBodyM(),
                                 modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                             )
@@ -586,8 +580,8 @@ fun HomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(spacingS()),
                             ) {
                                 val genreColors = listOf(
-                                    BrandTeal,
-                                    BrandPurple,
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.secondary,
                                     Color(0xFF5B8DEE),
                                     Color(0xFFE84090),
                                     Color(0xFFF0A040),
@@ -797,7 +791,7 @@ private fun HomeSectionHeader(
         Icon(
             leadingIcon,
             contentDescription = null,
-            tint = BrandTeal,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(adp(16f)),
         )
         Spacer(Modifier.width(spacingXS()))
@@ -813,7 +807,7 @@ private fun HomeSectionHeader(
         if (textActionLabel != null && onTextAction != null) {
             Text(
                 textActionLabel,
-                color = BrandTeal,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = textLabelM(),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -830,7 +824,7 @@ private fun HomeSectionHeader(
                 Icon(
                     trailing.icon,
                     contentDescription = trailing.contentDescription,
-                    tint = BrandTeal,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(adp(18f)),
                 )
             }
@@ -891,7 +885,7 @@ private fun HomeStarredAlbumCard(
         )
         Text(
             album.artist ?: "Unknown artist",
-            color = NavUnselected,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textLabelM(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -966,7 +960,7 @@ private fun AlbumCardDesign(
             overflow = TextOverflow.Ellipsis,
         )
         album.artist?.let {
-            Text(it, color = Muted, fontSize = textLabelM(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, color = LocalFtpColors.current.muted, fontSize = textLabelM(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -978,7 +972,7 @@ private fun StarRating(rating: Int) {
             Icon(
                 imageVector = if (i <= rating) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = null,
-                tint = if (i <= rating) BrandTeal else Color(0xFF444444),
+                tint = if (i <= rating) MaterialTheme.colorScheme.primary else Color(0xFF444444),
                 modifier = Modifier.size(iconMicro()),
             )
         }
@@ -1143,7 +1137,7 @@ private fun HomePlaylistCard(
         Spacer(Modifier.height(spacingBelowArt()))
         Column(Modifier.clickable(onClick = onClick)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CheckCircle, null, tint = BrandTeal, modifier = Modifier.size(10.dp))
+                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(10.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
                     playlist.name,
@@ -1156,7 +1150,7 @@ private fun HomePlaylistCard(
             }
             Text(
                 "${playlist.trackCount} track${if (playlist.trackCount == 1) "" else "s"}",
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelM(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1172,7 +1166,7 @@ private fun HomeRadioPill(name: String, onClick: () -> Unit) {
     Row(
         Modifier
             .clip(RoundedCornerShape(cornerM()))
-            .background(Surface)
+            .background(LocalFtpColors.current.surface)
             .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(cornerM()))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -1182,7 +1176,7 @@ private fun HomeRadioPill(name: String, onClick: () -> Unit) {
             Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E1E1E)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Default.SettingsInputAntenna, null, tint = BrandTeal, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.SettingsInputAntenna, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.width(88.dp)) {
@@ -1195,9 +1189,9 @@ private fun HomeRadioPill(name: String, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.SettingsInputAntenna, null, tint = BrandTeal, modifier = Modifier.size(9.dp))
+                Icon(Icons.Default.SettingsInputAntenna, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(9.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Live", color = NavUnselected, fontSize = textMicro())
+                Text("Live", color = LocalFtpColors.current.navUnselected, fontSize = textMicro())
             }
         }
     }
@@ -1247,7 +1241,7 @@ private fun TrackRow(
                     )
                 } else {
                     Box(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.MusicNote, null, tint = NavUnselected, modifier = Modifier.size(iconSmall()))
+                        Icon(Icons.Default.MusicNote, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(iconSmall()))
                     }
                 }
             }

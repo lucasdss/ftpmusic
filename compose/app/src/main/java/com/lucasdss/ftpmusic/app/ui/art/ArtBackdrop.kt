@@ -6,8 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,7 +24,8 @@ import com.lucasdss.ftpmusic.app.data.cover.ArtSeedExtractor
 import com.lucasdss.ftpmusic.app.data.cover.ResolvedCover
 import com.lucasdss.ftpmusic.app.data.cover.ResolvedCoverFactory
 import com.lucasdss.ftpmusic.app.di.ServerConfigState
-import com.lucasdss.ftpmusic.app.ui.Background
+import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -37,7 +40,7 @@ interface ArtPaletteStoreEntryPoint {
 
 /**
  * Screen-anchored Spotify-style gradient behind detail content.
- * Stops: 0% bgTop → ~45% bgMid → ~75% Background.
+ * Stops: 0% bgTop → ~45% bgMid → ~75% bgBottom.
  */
 @Composable
 fun ArtBackdrop(
@@ -95,14 +98,15 @@ fun rememberCoverScheme(
             ).artPaletteStore()
         }.getOrNull()
     }
-    var scheme by remember(cover?.artKey, cover?.sourceVersion, cover?.imageModel) {
-        mutableStateOf(initialScheme(cover))
+    val accentFallback = MaterialTheme.colorScheme.primary
+    var scheme by remember(cover?.artKey, cover?.sourceVersion, cover?.imageModel, accentFallback) {
+        mutableStateOf(initialScheme(cover, accentFallback))
     }
 
-    LaunchedEffect(cover?.artKey, cover?.sourceVersion, cover?.imageModel, tileImageModels) {
+    LaunchedEffect(cover?.artKey, cover?.sourceVersion, cover?.imageModel, tileImageModels, accentFallback) {
         val c = cover
         if (c == null) {
-            scheme = CoverScheme.neutral()
+            scheme = CoverScheme.neutral(accentFallback)
             return@LaunchedEffect
         }
 
@@ -110,19 +114,19 @@ fun rememberCoverScheme(
         if (c.imageModel == null && c.lettermarkName != null) {
             val argb = ArtSeedExtractor.lettermarkSeedArgb(c.lettermarkName)
             ArtSeedExtractor.putMemory(c.artKey, c.sourceVersion, argb)
-            scheme = CoverScheme.fromSeed(Color(argb))
+            scheme = CoverScheme.fromSeed(Color(argb), accentFallback)
             return@LaunchedEffect
         }
 
         // Missing art → neutral (wait for imageModel if still resolving).
         if (c.imageModel == null && tileImageModels.isEmpty()) {
-            scheme = CoverScheme.neutral()
+            scheme = CoverScheme.neutral(accentFallback)
             return@LaunchedEffect
         }
 
         ArtSeedExtractor.peekMemory(c.artKey, c.sourceVersion)?.let { hit ->
             if (!hit.softFailure) {
-                scheme = CoverScheme.fromSeed(hit.color)
+                scheme = CoverScheme.fromSeed(hit.color, accentFallback)
                 return@LaunchedEffect
             }
         }
@@ -132,7 +136,7 @@ fun rememberCoverScheme(
         }.onSuccess { argb ->
             if (argb != null) {
                 ArtSeedExtractor.putMemory(c.artKey, c.sourceVersion, argb)
-                scheme = CoverScheme.fromSeed(Color(argb))
+                scheme = CoverScheme.fromSeed(Color(argb), accentFallback)
                 return@LaunchedEffect
             }
         }.onFailure { e ->
@@ -162,20 +166,23 @@ fun rememberCoverScheme(
                 if (e is CancellationException) throw e
             }
         }
-        scheme = CoverScheme.fromSeed(extracted.color)
+        scheme = CoverScheme.fromSeed(extracted.color, accentFallback)
     }
     return scheme
 }
 
-private fun initialScheme(cover: ResolvedCover?): CoverScheme {
-    if (cover == null) return CoverScheme.neutral()
+private fun initialScheme(cover: ResolvedCover?, accentFallback: Color): CoverScheme {
+    if (cover == null) return CoverScheme.neutral(accentFallback)
     if (cover.imageModel == null && cover.lettermarkName != null) {
-        return CoverScheme.fromSeed(Color(ArtSeedExtractor.lettermarkSeedArgb(cover.lettermarkName)))
+        return CoverScheme.fromSeed(
+            Color(ArtSeedExtractor.lettermarkSeedArgb(cover.lettermarkName)),
+            accentFallback,
+        )
     }
     ArtSeedExtractor.peekMemory(cover.artKey, cover.sourceVersion)?.let { hit ->
-        if (!hit.softFailure) return CoverScheme.fromSeed(hit.color)
+        if (!hit.softFailure) return CoverScheme.fromSeed(hit.color, accentFallback)
     }
-    return CoverScheme.neutral()
+    return CoverScheme.neutral(accentFallback)
 }
 
 /** Convenience for album/artist heroes with a single URL. */
@@ -194,10 +201,13 @@ fun rememberCoverSchemeFromUrl(
 }
 
 /** Hue helper exposed for tests / lettermark parity. */
-fun lettermarkCoverScheme(name: String): CoverScheme {
+fun lettermarkCoverScheme(name: String, accentFallback: Color = BrandTeal): CoverScheme {
     val argb = ArtSeedExtractor.lettermarkSeedArgb(name)
-    return CoverScheme.fromSeed(Color(argb))
+    return CoverScheme.fromSeed(Color(argb), accentFallback)
 }
 
-/** Neutral backdrop color for loading/error shells. */
-val ArtBackdropFallback: Color = Background
+/** Neutral backdrop color for loading/error shells — theme-aware (ADR-0194). */
+val artBackdropFallback: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalFtpColors.current.background

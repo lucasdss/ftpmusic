@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +33,6 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyHistoryDetail
 import com.lucasdss.ftpmusic.app.party.PartyHistorySummary
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -104,7 +105,7 @@ fun PartyHistoryContent(
             },
             fontWeight = FontWeight.SemiBold,
             fontSize = 18.sp,
-            color = BrandPurple,
+            color = MaterialTheme.colorScheme.secondary,
         )
         Spacer(Modifier.height(spacingS()))
         when {

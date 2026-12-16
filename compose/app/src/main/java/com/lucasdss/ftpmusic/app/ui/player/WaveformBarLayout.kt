@@ -1,8 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
 import androidx.compose.ui.graphics.Color
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.FtpColors
 
 /** One rendered waveform bar: position, height, color. */
 internal data class WaveformBarSpec(val x: Float, val top: Float, val height: Float, val color: Color)
@@ -10,9 +9,10 @@ internal data class WaveformBarSpec(val x: Float, val top: Float, val height: Fl
 /**
  * Pure layout math for the waveform scrubber draw phase: maps decimated bars
  * plus play fraction to per-bar rects (x, top, height) and colors (played
- * teal→purple gradient, playhead white, unplayed dim). Extracted from the
+ * primary→secondary gradient, playhead white, unplayed dim). Extracted from the
  * Canvas draw lambda so it is unit-testable — Robolectric does not execute
  * Compose draw lambdas under jacoco (repo-wide UI files report ~0%).
+ * Defaults use Classic theme tokens; callers should pass active theme colors.
  */
 internal fun computeWaveformBarSpecs(
     bars: List<Float>,
@@ -23,8 +23,8 @@ internal fun computeWaveformBarSpecs(
     barWidthPx: Float,
     minBarHeightPx: Float,
     maxBarHeightPx: Float,
-    playedStart: Color = BrandTeal,
-    playedEnd: Color = BrandPurple,
+    playedStart: Color = FtpColors.Classic.primary,
+    playedEnd: Color = FtpColors.Classic.secondary,
 ): List<WaveformBarSpec> {
     if (bars.isEmpty()) return emptyList()
     val count = bars.size

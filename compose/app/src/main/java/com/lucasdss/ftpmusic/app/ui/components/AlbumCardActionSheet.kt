@@ -23,9 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 
 /**
  * Bottom sheet shown on long-press of an album card.
@@ -47,7 +44,7 @@ fun AlbumCardActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -81,12 +78,12 @@ fun AlbumCardActionSheet(
             // Actions
             AlbumSheetAction("Play", Icons.Default.PlayArrow, Color.White, onPlay)
             AlbumSheetAction("Shuffle", Icons.Default.Shuffle, Color(0xFFCCCCCC), onShuffle)
-            AlbumSheetAction("Play Next", Icons.Default.PlaylistPlay, BrandPurple, onPlayNext)
-            AlbumSheetAction("Add to Queue", Icons.AutoMirrored.Filled.QueueMusic, BrandTeal, onAddToQueue)
+            AlbumSheetAction("Play Next", Icons.Default.PlaylistPlay, MaterialTheme.colorScheme.secondary, onPlayNext)
+            AlbumSheetAction("Add to Queue", Icons.AutoMirrored.Filled.QueueMusic, MaterialTheme.colorScheme.primary, onAddToQueue)
             AlbumSheetAction(
                 "Add to Playlist",
                 Icons.AutoMirrored.Filled.PlaylistAdd,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddToPlaylist,
             )
             AlbumSheetAction("Download", Icons.Default.Download, Color(0xFF888888), onDownload)

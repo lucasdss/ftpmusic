@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,9 +53,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.backup.BackupRetention
 import com.lucasdss.ftpmusic.app.data.backup.ConfigBackupService
 import com.lucasdss.ftpmusic.app.data.backup.LocalBackupCopy
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Dimmed
-import com.lucasdss.ftpmusic.app.ui.Foreground
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionLabel
@@ -136,7 +136,7 @@ fun BackupSettingsScreen(
                                 R.string.settings_backup_auto_status_off
                             },
                         ),
-                        color = Foreground,
+                        color = LocalFtpColors.current.foreground,
                         fontSize = textLabelM(),
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
@@ -148,7 +148,7 @@ fun BackupSettingsScreen(
                     )
                     Text(
                         stringResource(R.string.settings_backup_keep_label),
-                        color = Dimmed,
+                        color = LocalFtpColors.current.dimmed,
                         fontSize = textLabelS(),
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
                     )
@@ -169,7 +169,7 @@ fun BackupSettingsScreen(
                                 .semantics { contentDescription = fewer }
                                 .testTag("settings_backup_days_less"),
                         ) {
-                            Text("−", color = BrandTeal)
+                            Text("−", color = MaterialTheme.colorScheme.primary)
                         }
                         Text(
                             stringResource(R.string.settings_backup_keep_days, state.retentionDays),
@@ -184,7 +184,7 @@ fun BackupSettingsScreen(
                                 .semantics { contentDescription = more }
                                 .testTag("settings_backup_days_more"),
                         ) {
-                            Text("+", color = BrandTeal)
+                            Text("+", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     val folderLabel = state.folderLabel
@@ -199,7 +199,7 @@ fun BackupSettingsScreen(
                     )
                     Text(
                         stringResource(R.string.settings_backup_folder_hint),
-                        color = Dimmed,
+                        color = LocalFtpColors.current.dimmed,
                         fontSize = textLabelS(),
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
@@ -213,7 +213,7 @@ fun BackupSettingsScreen(
                         ) {
                             Text(
                                 stringResource(R.string.settings_backup_folder_choose),
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         if (state.folderLabel != null) {
@@ -224,7 +224,7 @@ fun BackupSettingsScreen(
                             ) {
                                 Text(
                                     stringResource(R.string.settings_backup_folder_clear),
-                                    color = BrandTeal,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -248,7 +248,7 @@ fun BackupSettingsScreen(
                     }
                     Text(
                         lastLabel,
-                        color = Dimmed,
+                        color = LocalFtpColors.current.dimmed,
                         fontSize = textLabelM(),
                         modifier = Modifier
                             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -257,7 +257,7 @@ fun BackupSettingsScreen(
                     if (state.folderCopyFailed) {
                         Text(
                             stringResource(R.string.settings_backup_folder_failed),
-                            color = Dimmed,
+                            color = LocalFtpColors.current.dimmed,
                             fontSize = textLabelS(),
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -273,7 +273,7 @@ fun BackupSettingsScreen(
                     if (copies.isEmpty()) {
                         Text(
                             stringResource(R.string.settings_backup_copies_empty),
-                            color = Dimmed,
+                            color = LocalFtpColors.current.dimmed,
                             fontSize = textLabelM(),
                             modifier = Modifier
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -288,7 +288,7 @@ fun BackupSettingsScreen(
                                 copies.size,
                                 Formatter.formatFileSize(context, totalBytes),
                             ),
-                            color = Foreground,
+                            color = LocalFtpColors.current.foreground,
                             fontSize = textLabelM(),
                             modifier = Modifier
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -355,7 +355,7 @@ fun BackupSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_backup_export"),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(cornerS()),
                     ) {
                         Text(stringResource(R.string.settings_backup_export), color = Color.White)
@@ -407,7 +407,7 @@ fun BackupSettingsScreen(
                             .testTag("settings_backup_restore"),
                         shape = RoundedCornerShape(cornerS()),
                     ) {
-                        Text(stringResource(R.string.settings_backup_restore), color = BrandTeal)
+                        Text(stringResource(R.string.settings_backup_restore), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -416,7 +416,7 @@ fun BackupSettingsScreen(
                 Spacer(Modifier.height(16.dp))
                 CircularProgressIndicator(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             state.statusMessage?.let { msg ->
@@ -525,8 +525,8 @@ private fun PassphraseFields(
 @Composable
 private fun BackupSettingLine(label: String, value: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text(label, color = Dimmed, fontSize = textLabelS())
-        Text(value, color = Foreground, fontSize = textLabelM())
+        Text(label, color = LocalFtpColors.current.dimmed, fontSize = textLabelS())
+        Text(value, color = LocalFtpColors.current.foreground, fontSize = textLabelM())
     }
 }
 
@@ -546,10 +546,10 @@ private fun PhoneCopyRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            Text(whenLabel, color = Foreground, fontSize = textLabelM())
+            Text(whenLabel, color = LocalFtpColors.current.foreground, fontSize = textLabelM())
             Text(
                 stringResource(R.string.settings_backup_copy_details, sizeLabel),
-                color = Dimmed,
+                color = LocalFtpColors.current.dimmed,
                 fontSize = textLabelS(),
             )
         }
@@ -561,7 +561,7 @@ private fun PhoneCopyRow(
                 .semantics { contentDescription = restoreLabel }
                 .testTag("settings_backup_copy_${copy.epoch}"),
         ) {
-            Text(stringResource(R.string.settings_backup_copy_restore), color = BrandTeal)
+            Text(stringResource(R.string.settings_backup_copy_restore), color = MaterialTheme.colorScheme.primary)
         }
     }
 }

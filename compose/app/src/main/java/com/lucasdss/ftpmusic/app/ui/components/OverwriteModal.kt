@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,9 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 
 /**
  * Overwrite protection dialog per design spec.
@@ -58,7 +57,7 @@ fun OverwriteModal(contextName: String, onKeepQueue: () -> Unit, onClearAndPlay:
                 modifier = Modifier
                     .padding(horizontal = spacing2XL())
                     .clip(RoundedCornerShape(cornerL()))
-                    .background(Surface)
+                    .background(LocalFtpColors.current.surface)
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(cornerL()))
                     .padding(spacing2XL()),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -66,7 +65,7 @@ fun OverwriteModal(contextName: String, onKeepQueue: () -> Unit, onClearAndPlay:
                 Icon(
                     Icons.Default.QueueMusic,
                     contentDescription = null,
-                    tint = BrandPurple,
+                    tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(18.dp),
                 )
 
@@ -122,7 +121,7 @@ fun OverwriteModal(contextName: String, onKeepQueue: () -> Unit, onClearAndPlay:
                         .clip(RoundedCornerShape(cornerM()))
                         .background(
                             Brush.linearGradient(
-                                listOf(BrandTeal, BrandPurple),
+                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary),
                             ),
                         )
                         .clickable { onClearAndPlay() }

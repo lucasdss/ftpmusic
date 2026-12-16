@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,16 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
-import com.lucasdss.ftpmusic.app.ui.Dimmed
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
 import com.lucasdss.ftpmusic.app.ui.StatusOk
 import com.lucasdss.ftpmusic.app.ui.StatusWarn
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.cornerS
 import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.settings.UpdateCheckUi
@@ -93,16 +89,16 @@ fun settingsTextFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedContainerColor = Color(0xFF0D0D0D),
     focusedBorderColor = Color(0xFF333333),
     unfocusedBorderColor = Color(0xFF222222),
-    cursorColor = BrandTeal,
-    focusedLabelColor = BrandTeal,
-    unfocusedLabelColor = Muted,
+    cursorColor = MaterialTheme.colorScheme.primary,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = LocalFtpColors.current.muted,
 )
 
 @Composable
 fun SectionLabel(title: String) {
     Text(
         title.uppercase(),
-        color = Dimmed,
+        color = LocalFtpColors.current.dimmed,
         fontSize = textLabelS(),
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = spacingS(), start = spacingXS()),
@@ -112,7 +108,7 @@ fun SectionLabel(title: String) {
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Surface),
+        modifier.clip(RoundedCornerShape(16.dp)).background(LocalFtpColors.current.surface),
         content = content,
     )
 }
@@ -135,7 +131,7 @@ fun SectionRow(label: String, value: String) {
         Spacer(Modifier.width(8.dp))
         FittingText(
             text = value,
-            color = Muted,
+            color = LocalFtpColors.current.muted,
             fontSize = textHeadingS(),
             minFontSize = textMicro(),
             modifier = Modifier.weight(1f),
@@ -178,7 +174,7 @@ fun SectionToggleRow(
             if (subtitle.isNotBlank()) {
                 FittingText(
                     text = subtitle,
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textLabelM(),
                     minFontSize = textMicro(),
                     maxLines = 2,
@@ -190,7 +186,7 @@ fun SectionToggleRow(
             onCheckedChange = null, // row toggleable owns the interaction + test clicks
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = BrandTeal,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color(0xFF333333),
             ),
@@ -224,26 +220,26 @@ fun OverwriteBehaviorOption(label: String, subtitle: String, selected: Boolean, 
             Modifier
                 .size(18.dp)
                 .clip(CircleShape)
-                .border(2.dp, if (selected) BrandTeal else Color(0xFF444444), CircleShape)
+                .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else Color(0xFF444444), CircleShape)
                 .padding(3.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(BrandTeal))
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.primary))
             }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             FittingText(
                 text = label,
-                color = if (selected) BrandTeal else Color.White,
+                color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
                 fontSize = textHeadingS(),
                 minFontSize = textMicro(),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             FittingText(
                 text = subtitle,
-                color = Dimmed,
+                color = LocalFtpColors.current.dimmed,
                 fontSize = textLabelM(),
                 minFontSize = textMicro(),
                 maxLines = 2,
@@ -272,7 +268,7 @@ fun MetricRow(label: String, value: String, subtitle: String? = null) {
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
             FittingText(
                 text = value,
-                color = Muted,
+                color = LocalFtpColors.current.muted,
                 fontSize = textHeadingS(),
                 minFontSize = textMicro(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
@@ -280,7 +276,7 @@ fun MetricRow(label: String, value: String, subtitle: String? = null) {
             if (subtitle != null) {
                 FittingText(
                     text = subtitle,
-                    color = Dimmed,
+                    color = LocalFtpColors.current.dimmed,
                     fontSize = textLabelM(),
                     minFontSize = textMicro(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
@@ -308,16 +304,16 @@ fun SettingsNavRow(
             .padding(horizontal = spacingL(), vertical = spacingM()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = textHeadingS(), fontWeight = FontWeight.SemiBold)
-            Text(summary, color = Muted, fontSize = textLabelM(), maxLines = 2)
+            Text(summary, color = LocalFtpColors.current.muted, fontSize = textLabelM(), maxLines = 2)
         }
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = NavUnselected,
+            tint = LocalFtpColors.current.navUnselected,
             modifier = Modifier.size(iconSmall()),
         )
     }
@@ -349,7 +345,7 @@ fun SystemStatusRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = textHeadingS(), fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = textLabelM(), maxLines = 3)
+            Text(subtitle, color = LocalFtpColors.current.muted, fontSize = textLabelM(), maxLines = 3)
         }
         Text(
             badgeLabel,
@@ -361,7 +357,7 @@ fun SystemStatusRow(
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = stringResource(R.string.settings_open_system),
-            tint = NavUnselected,
+            tint = LocalFtpColors.current.navUnselected,
             modifier = Modifier.size(iconSmall()),
         )
     }
@@ -374,7 +370,7 @@ fun SettingsPageScaffold(title: String, onBack: () -> Unit, content: @Composable
     Column(
         Modifier
             .fillMaxSize()
-            .background(Background),
+            .background(LocalFtpColors.current.background),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -410,7 +406,7 @@ fun CustomHeadersSection(
     Column(modifier.padding(16.dp)) {
         Text(
             stringResource(R.string.settings_advanced_headers_sub),
-            color = Muted,
+            color = LocalFtpColors.current.muted,
             fontSize = textLabelM(),
         )
         Spacer(Modifier.height(8.dp))
@@ -455,7 +451,7 @@ fun CustomHeadersSection(
                     Icon(
                         Icons.Default.Close,
                         contentDescription = stringResource(R.string.settings_header_remove, index + 1),
-                        tint = Muted,
+                        tint = LocalFtpColors.current.muted,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -476,7 +472,7 @@ fun CustomHeadersSection(
                 onClick = { onHeadersChanged(headers + ("" to "")) },
                 modifier = Modifier.testTag("custom_header_add"),
             ) {
-                Text(stringResource(R.string.settings_header_add), color = BrandTeal)
+                Text(stringResource(R.string.settings_header_add), color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -493,7 +489,7 @@ fun ConfirmationSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(horizontal = spacingL(), vertical = spacingXL())) {
@@ -505,7 +501,7 @@ fun ConfirmationSheet(
                 OutlinedButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Muted),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalFtpColors.current.muted),
                     border = BorderStroke(1.dp, Color(0xFF333333)),
                 ) { Text(stringResource(R.string.settings_cancel)) }
                 Button(
@@ -537,7 +533,7 @@ fun UpdateCheckRow(
                     .testTag("settings_start_update"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.SystemUpdate, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -548,7 +544,7 @@ fun UpdateCheckRow(
                     )
                     Text(
                         "Version code ${updateCheck.availableVersionCode} on Play Store",
-                        color = Muted,
+                        color = LocalFtpColors.current.muted,
                         fontSize = textLabelM(),
                     )
                 }
@@ -563,7 +559,7 @@ fun UpdateCheckRow(
                     .testTag("settings_update_in_progress"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(iconSmall()), color = BrandTeal, strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(iconSmall()), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -572,7 +568,7 @@ fun UpdateCheckRow(
                         fontSize = textHeadingS(),
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text("Version code ${updateCheck.availableVersionCode}", color = Muted, fontSize = textLabelM())
+                    Text("Version code ${updateCheck.availableVersionCode}", color = LocalFtpColors.current.muted, fontSize = textLabelM())
                 }
             }
         }
@@ -586,7 +582,7 @@ fun UpdateCheckRow(
                     .testTag("settings_complete_update"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.SystemUpdate, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -595,7 +591,7 @@ fun UpdateCheckRow(
                         fontSize = textHeadingS(),
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text("Update downloaded · tap to finish", color = Muted, fontSize = textLabelM())
+                    Text("Update downloaded · tap to finish", color = LocalFtpColors.current.muted, fontSize = textLabelM())
                 }
             }
         }
@@ -608,7 +604,7 @@ fun UpdateCheckRow(
                     .testTag("settings_check_updates"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(iconSmall()), color = BrandTeal, strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(iconSmall()), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
@@ -617,7 +613,7 @@ fun UpdateCheckRow(
                         fontSize = textHeadingS(),
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text("Asking Play Store", color = Muted, fontSize = textLabelM())
+                    Text("Asking Play Store", color = LocalFtpColors.current.muted, fontSize = textLabelM())
                 }
             }
         }
@@ -637,7 +633,7 @@ fun UpdateCheckRow(
                         .testTag("settings_check_updates"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.SystemUpdateAlt, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                    Icon(Icons.Default.SystemUpdateAlt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -646,7 +642,7 @@ fun UpdateCheckRow(
                             fontSize = textHeadingS(),
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text(subtitle, color = Muted, fontSize = textLabelM())
+                        Text(subtitle, color = LocalFtpColors.current.muted, fontSize = textLabelM())
                     }
                 }
                 if (updateCheck is UpdateCheckUi.Error) {
@@ -658,7 +654,7 @@ fun UpdateCheckRow(
                     ) {
                         Text(
                             stringResource(R.string.settings_update_open_play),
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textLabelM(),
                         )
                     }

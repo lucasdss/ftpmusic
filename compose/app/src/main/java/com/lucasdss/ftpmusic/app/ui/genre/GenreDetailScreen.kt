@@ -31,9 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
@@ -67,14 +65,14 @@ fun GenreDetailScreen(
                 navigationIcon = {
                     DetailBackButton(onBack = onBack, inset = false)
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = LocalFtpColors.current.background),
             )
         },
-        containerColor = Background,
+        containerColor = LocalFtpColors.current.background,
     ) { padding ->
         if (state.isLoading) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandTeal)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else if (state.error != null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -197,7 +195,7 @@ fun GenreDetailScreen(
                                 item(key = "genre_load_more", contentType = "loading") {
                                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(
-                                            color = BrandTeal,
+                                            color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -263,7 +261,7 @@ fun GenreDetailScreen(
                                 item(key = "genre_load_more", contentType = "loading") {
                                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(
-                                            color = BrandTeal,
+                                            color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }

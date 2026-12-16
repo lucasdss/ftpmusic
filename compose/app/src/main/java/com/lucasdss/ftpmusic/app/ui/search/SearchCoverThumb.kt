@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 
 @Composable
 fun SearchCoverThumb(url: String?, contentDesc: String, circle: Boolean = false) {
@@ -38,7 +38,7 @@ fun SearchCoverThumb(url: String?, contentDesc: String, circle: Boolean = false)
             Icon(
                 if (circle) Icons.Default.Person else Icons.Default.MusicNote,
                 null,
-                tint = NavUnselected,
+                tint = LocalFtpColors.current.navUnselected,
                 modifier = Modifier.size(22.dp),
             )
         }

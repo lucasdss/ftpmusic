@@ -74,6 +74,9 @@ class PackCoverBrowserTest {
         assertFalse(packBrowseIsLoading(selectedPackId = "anime", loadedPackId = "anime"))
         assertTrue(packBrowseIsLoading(selectedPackId = "noir", loadedPackId = "anime"))
         assertFalse(packBrowseIsLoading(selectedPackId = null, loadedPackId = "anime"))
+        // classic aliases anime assets but browse loading keys on the selected pack id
+        assertTrue(packBrowseIsLoading(selectedPackId = "classic", loadedPackId = "anime"))
+        assertFalse(packBrowseIsLoading(selectedPackId = "classic", loadedPackId = "classic"))
     }
 
     @Test

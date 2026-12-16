@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -79,12 +81,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.MetricRow
@@ -157,7 +154,7 @@ fun PlaybackSettingsScreen(
                     modifier = Modifier.padding(horizontal = spacingM()),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = BrandTeal,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -168,7 +165,7 @@ fun PlaybackSettingsScreen(
                     journalCapOptions.forEach { cap ->
                         Text(
                             "$cap",
-                            color = if (state.journalCap == cap) BrandTeal else NavUnselected,
+                            color = if (state.journalCap == cap) MaterialTheme.colorScheme.primary else LocalFtpColors.current.navUnselected,
                             fontSize = textLabelS(),
                         )
                     }

@@ -105,6 +105,43 @@ class ConfigBackupRestoreRoundTripTest {
     }
 
     @Test
+    fun `export prefs round-trips classic and anime cover style pack`() = runBlocking {
+        for (packId in listOf("classic", "anime", "futuristic", "noir")) {
+            every { storage.read(any()) } answers {
+                when (val key = firstArg<String>()) {
+                    SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")
+                    SecureStorage.KEY_USERNAME -> SecretRead.Ok("alice")
+                    SecureStorage.KEY_COVER_STYLE_PACK -> SecretRead.Ok(packId)
+                    else -> SecretRead.Missing
+                }
+            }
+            val service = service()
+            val out = File(context.cacheDir, "theme-$packId-${System.currentTimeMillis()}.zip")
+            val result = service.exportToUri(
+                uri = Uri.fromFile(out),
+                includeSecrets = false,
+                passphrase = null,
+            )
+            assertTrue("export failed for $packId: $result", result is BackupExportResult.Ok)
+
+            val staging = File(context.cacheDir, "theme-stage-$packId-${System.currentTimeMillis()}")
+            staging.mkdirs()
+            val extracted = out.inputStream().use { BackupZipExtractor.extract(it, staging) }
+            assertTrue(extracted is BackupZipExtractor.Result.Ok)
+            val prefsText = File(
+                (extracted as BackupZipExtractor.Result.Ok).root,
+                ConfigBackupService.ENTRY_PREFS,
+            ).readText()
+            val prefs = org.json.JSONObject(prefsText)
+            assertEquals(
+                "expected cover_style_pack=$packId in prefs",
+                packId,
+                prefs.optString(SecureStorage.KEY_COVER_STYLE_PACK),
+            )
+        }
+    }
+
+    @Test
     fun `export with secrets writes decryptable secrets blob`() = runBlocking {
         every { storage.read(any()) } answers {
             when (firstArg<String>()) {

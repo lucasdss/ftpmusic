@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,8 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.CaptionFontPreset
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.PrimaryWeightBias
@@ -83,7 +84,7 @@ fun TypographySettingsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Background)
+            .background(LocalFtpColors.current.background)
             .testTag("settings_typography_screen"),
     ) {
         Row(
@@ -148,7 +149,7 @@ fun TypographySettingsScreen(
                             Icon(
                                 Icons.Default.Album,
                                 contentDescription = null,
-                                tint = BrandTeal,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(iconMedium()),
                             )
                         }
@@ -178,7 +179,7 @@ fun TypographySettingsScreen(
                         Icon(
                             Icons.Default.MusicNote,
                             contentDescription = null,
-                            tint = BrandTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .size(iconMedium())
                                 .testTag("settings_typography_preview_icon"),
@@ -279,7 +280,7 @@ fun TypographySettingsScreen(
                 ) {
                     Text(
                         "Reset typography defaults",
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textHeadingS(),
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -299,7 +300,7 @@ private fun DensityChip(label: String, selected: Boolean, onClick: () -> Unit, t
         modifier = Modifier
             .defaultMinSize(minWidth = 56.dp, minHeight = 40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) BrandTeal else Color(0xFF252538))
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color(0xFF252538))
             .clickable(onClick = onClick)
             .padding(horizontal = spacingM(), vertical = spacingS())
             .testTag(testTag),
@@ -340,7 +341,7 @@ private fun TypographyScaleSlider(label: String, scale: Float, testTag: String, 
                 .testTag(testTag),
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
-                activeTrackColor = BrandTeal,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
                 inactiveTrackColor = Color.White.copy(alpha = 0.2f),
             ),
         )

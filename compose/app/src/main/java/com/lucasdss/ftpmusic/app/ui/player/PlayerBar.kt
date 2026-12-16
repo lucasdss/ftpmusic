@@ -102,11 +102,7 @@ import com.lucasdss.ftpmusic.app.playback.AutoBrowseIds
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
-import com.lucasdss.ftpmusic.app.ui.SurfaceElevated
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DownloadDot
@@ -577,7 +573,7 @@ private fun PlayerMiniBar(
             // Progress strip at TOP of mini player (display-only; style from prefs).
             if (duration > 0) {
                 val chrome = LocalPlayerChromePrefs.current
-                val accent = colors.vibrant ?: BrandTeal
+                val accent = colors.vibrant ?: MaterialTheme.colorScheme.primary
                 MiniProgressStrip(
                     style = chrome.seekStyle,
                     fraction = (position.toFloat() / duration).coerceIn(0f, 1f),
@@ -626,7 +622,7 @@ private fun PlayerMiniBar(
                             modifier = Modifier
                                 .size(adp(6f))
                                 .clip(CircleShape)
-                                .background(BrandTeal)
+                                .background(MaterialTheme.colorScheme.primary)
                                 .align(Alignment.BottomEnd),
                         )
                     }
@@ -654,7 +650,7 @@ private fun PlayerMiniBar(
                                     Box(
                                         Modifier.width(2.dp).height(adp(h.toFloat() * 1.5f))
                                             .clip(RoundedCornerShape(1.dp))
-                                            .background(if (!isQueueSynced) Color(0xFFF0A040) else BrandTeal),
+                                            .background(if (!isQueueSynced) Color(0xFFF0A040) else MaterialTheme.colorScheme.primary),
                                     )
                                 }
                             }
@@ -662,7 +658,7 @@ private fun PlayerMiniBar(
                             FittingText(
                                 text = castDeviceName
                                     ?: stringResource(R.string.player_casting),
-                                color = if (!isQueueSynced) Color(0xFFF0A040) else BrandTeal,
+                                color = if (!isQueueSynced) Color(0xFFF0A040) else MaterialTheme.colorScheme.primary,
                                 fontSize = textMicro(),
                                 minFontSize = textMicro(),
                                 fontWeight = FontWeight.SemiBold,
@@ -681,11 +677,11 @@ private fun PlayerMiniBar(
                         }
                         if (priorityQueueSize > 0) {
                             Spacer(Modifier.width(spacingXS()))
-                            Surface(color = BrandPurple.copy(alpha = 0.2f), shape = RoundedCornerShape(cornerS())) {
+                            Surface(color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f), shape = RoundedCornerShape(cornerS())) {
                                 Text(
                                     "+$priorityQueueSize",
                                     modifier = Modifier.padding(horizontal = spacingXS(), vertical = 1.dp),
-                                    color = BrandPurple,
+                                    color = MaterialTheme.colorScheme.secondary,
                                     fontSize = textMicro(),
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -695,7 +691,7 @@ private fun PlayerMiniBar(
                 }
                 if (partyActive) {
                     Spacer(Modifier.width(spacingXS()))
-                    val partyAccent = PartyModeChrome.accent(partyListeningMode)
+                    val partyAccent = partyModeAccent(partyListeningMode)
                     val modeCd = stringResource(PartyModeChrome.modeLabelRes(partyListeningMode))
                     Box(
                         Modifier
@@ -756,7 +752,7 @@ private fun PlayerMiniBar(
                     if (isBuffering) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(iconSmall()),
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 2.dp,
                         )
                     } else {
@@ -804,11 +800,11 @@ private fun PlayerStatusStrips(
         if (isCasting) {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(BrandTeal.copy(alpha = 0.12f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                     .padding(horizontal = spacingXL(), vertical = spacingS()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Cast, null, tint = BrandTeal, modifier = Modifier.size(adp(12f)))
+                Icon(Icons.Default.Cast, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(adp(12f)))
                 Spacer(Modifier.width(spacingS()))
                 FittingText(
                     text = if (castDeviceName != null) {
@@ -816,7 +812,7 @@ private fun PlayerStatusStrips(
                     } else {
                         stringResource(R.string.player_casting)
                     },
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = textLabelS(),
                     minFontSize = textMicro(),
                     fontWeight = FontWeight.SemiBold,
@@ -854,19 +850,19 @@ private fun PlayerStatusStrips(
             if (remainingSec > 0L) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(BrandTeal.copy(alpha = 0.10f))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
                         .padding(horizontal = spacingXL(), vertical = spacingS())
                         .clickable { onSleepTimer() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Timer, null, tint = BrandTeal, modifier = Modifier.size(adp(12f)))
+                    Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(adp(12f)))
                     Spacer(Modifier.width(spacingS()))
                     FittingText(
                         text = stringResource(
                             R.string.player_sleep_timer_remaining,
                             formatPlayerBarTime(remainingSec * 1000),
                         ),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textLabelS(),
                         minFontSize = textMicro(),
                         fontWeight = FontWeight.SemiBold,
@@ -1068,7 +1064,7 @@ private fun OverflowSleepRow(
     OverflowMenuRow(
         label = label,
         icon = Icons.Default.Timer,
-        tint = if (active) BrandTeal else Color.White.copy(alpha = 0.85f),
+        tint = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
         onClick = onClick,
         modifier = Modifier.testTag("now_playing_overflow_sleep"),
     )
@@ -1277,6 +1273,7 @@ private fun ColumnScope.PlayerMainBody(
                                 com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
                                     colors.vibrant,
                                     colors.coverScheme.bgTop,
+                                    fallback = MaterialTheme.colorScheme.primary,
                                 )
                             InteractiveStarRating(
                                 rating = trackRating,
@@ -1325,6 +1322,7 @@ private fun ColumnScope.PlayerMainBody(
                 val accent = com.lucasdss.ftpmusic.app.ui.art.PlayerCoverScheme.accentOrFallback(
                     colors.vibrant,
                     colors.coverScheme.bgTop,
+                    fallback = MaterialTheme.colorScheme.primary,
                 )
                 PlayerSeekBar(
                     style = seekStyle,
@@ -1334,7 +1332,7 @@ private fun ColumnScope.PlayerMainBody(
                     onSeek = onSeek,
                     modifier = Modifier.padding(horizontal = spacing2XL()),
                     accent = accent,
-                    playedEnd = BrandPurple,
+                    playedEnd = MaterialTheme.colorScheme.secondary,
                     hapticsEnabled = playerHapticsEnabled,
                 )
             }
@@ -1349,7 +1347,7 @@ private fun ColumnScope.PlayerMainBody(
                     Icon(
                         Icons.Default.Shuffle,
                         stringResource(R.string.player_shuffle),
-                        tint = if (shuffleModeEnabled) BrandTeal else Color.White.copy(alpha = 0.4f),
+                        tint = if (shuffleModeEnabled) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.4f),
                         modifier = Modifier.size(iconSmall()),
                     )
                 }
@@ -1373,7 +1371,7 @@ private fun ColumnScope.PlayerMainBody(
                         .clip(RoundedCornerShape(cornerL()))
                         .background(
                             Brush.linearGradient(
-                                listOf(BrandTeal, BrandPurple),
+                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary),
                                 start = Offset(0f, 0f),
                                 end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                             ),
@@ -1434,7 +1432,7 @@ private fun ColumnScope.PlayerMainBody(
                     Icon(
                         repeatIcon,
                         stringResource(R.string.player_repeat),
-                        tint = if (repeatMode > 0) BrandTeal else Color.White.copy(alpha = 0.4f),
+                        tint = if (repeatMode > 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.4f),
                         modifier = Modifier.size(iconSmall()),
                     )
                 }
@@ -1518,7 +1516,7 @@ private fun ColumnScope.PlayerMainBody(
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
-                            activeTrackColor = BrandTeal,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                         ),
                     )
@@ -1798,7 +1796,7 @@ private fun BoxScope.PlayerQueuePanel(
                     ) {
                         Text(
                             peekLabel,
-                            color = NavUnselected,
+                            color = LocalFtpColors.current.navUnselected,
                             fontSize = textMicro(),
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
@@ -1813,7 +1811,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     append(nextTrackTitle ?: "")
                                     if (!nextTrackArtist.isNullOrEmpty()) {
                                         append(" (")
-                                        withStyle(SpanStyle(color = NavUnselected)) {
+                                        withStyle(SpanStyle(color = LocalFtpColors.current.navUnselected)) {
                                             append(nextTrackArtist)
                                         }
                                         append(")")
@@ -1831,7 +1829,7 @@ private fun BoxScope.PlayerQueuePanel(
                             Icon(
                                 Icons.Default.KeyboardArrowUp,
                                 "Expand queue",
-                                tint = NavUnselected,
+                                tint = LocalFtpColors.current.navUnselected,
                                 modifier = Modifier.size(adp(18f)),
                             )
                         }
@@ -1844,7 +1842,7 @@ private fun BoxScope.PlayerQueuePanel(
                         // steal open-queue taps from queue_peek_strip.
                         Text(
                             text = stringResource(R.string.player_playing_from, peekSource),
-                            color = NavUnselected,
+                            color = LocalFtpColors.current.navUnselected,
                             fontSize = textMicro(),
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
@@ -1880,7 +1878,7 @@ private fun BoxScope.PlayerQueuePanel(
                     Modifier
                         .fillMaxSize()
                         .testTag("queue_sheet")
-                        .background(SurfaceElevated)
+                        .background(LocalFtpColors.current.surfaceElevated)
                         .clip(RoundedCornerShape(topStart = cornerL(), topEnd = cornerL()))
                         .border(
                             1.dp,
@@ -2032,10 +2030,10 @@ private fun BoxScope.PlayerQueuePanel(
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = spacingXL(), vertical = spacingS())
                                         .clip(RoundedCornerShape(cornerM()))
-                                        .background(BrandTeal.copy(alpha = 0.07f))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f))
                                         .border(
                                             1.dp,
-                                            BrandTeal.copy(alpha = 0.18f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                                             RoundedCornerShape(cornerM()),
                                         )
                                         .padding(horizontal = spacingM(), vertical = spacingS())
@@ -2045,13 +2043,13 @@ private fun BoxScope.PlayerQueuePanel(
                                     Icon(
                                         Icons.Default.CastConnected,
                                         null,
-                                        tint = BrandTeal,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(adp(11f)),
                                     )
                                     Spacer(Modifier.width(spacingS()))
                                     FittingText(
                                         text = stringResource(R.string.player_cast_flatten_notice),
-                                        color = BrandTeal,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontSize = textLabelS(),
                                         minFontSize = textMicro(),
                                         maxLines = 2,
@@ -2066,8 +2064,8 @@ private fun BoxScope.PlayerQueuePanel(
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = spacingXL(), vertical = spacingS())
                                     .clip(RoundedCornerShape(cornerM()))
-                                    .border(1.dp, BrandTeal.copy(alpha = 0.25f), RoundedCornerShape(cornerM()))
-                                    .background(BrandTeal.copy(alpha = 0.05f)),
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(cornerM()))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)),
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = spacingM(), vertical = spacingXS()),
@@ -2079,7 +2077,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     Spacer(Modifier.width(spacingS()))
                                     Text(
                                         stringResource(R.string.player_now_playing_label),
-                                        color = BrandTeal,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontSize = textMicro(),
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.sp,
@@ -2087,7 +2085,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 }
                                 Spacer(
                                     Modifier.height(adp(1f)).fillMaxWidth()
-                                        .background(BrandTeal.copy(alpha = 0.15f)),
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                 )
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = spacingM(), vertical = spacingS()),
@@ -2110,7 +2108,7 @@ private fun BoxScope.PlayerQueuePanel(
                                             Icon(
                                                 Icons.Default.MusicNote,
                                                 null,
-                                                tint = NavUnselected,
+                                                tint = LocalFtpColors.current.navUnselected,
                                                 modifier = Modifier.size(adp(20f)),
                                             )
                                         }
@@ -2127,7 +2125,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         )
                                         FittingText(
                                             text = artist ?: "",
-                                            color = NavUnselected,
+                                            color = LocalFtpColors.current.navUnselected,
                                             fontSize = textLabelM(),
                                             minFontSize = textMicro(),
                                             modifier = Modifier.fillMaxWidth(),
@@ -2136,7 +2134,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     if (duration > 0) {
                                         Text(
                                             formatPlayerBarTime(duration),
-                                            color = NavUnselected,
+                                            color = LocalFtpColors.current.navUnselected,
                                             fontSize = textLabelM(),
                                             fontFamily = interFontFamily(),
                                         )
@@ -2154,13 +2152,13 @@ private fun BoxScope.PlayerQueuePanel(
                                     Icon(
                                         Icons.AutoMirrored.Filled.List,
                                         null,
-                                        tint = NavUnselected,
+                                        tint = LocalFtpColors.current.navUnselected,
                                         modifier = Modifier.size(adp(12f)),
                                     )
                                     Spacer(Modifier.width(spacingXS()))
                                     FittingText(
                                         text = "Playing from: $contextSource",
-                                        color = NavUnselected,
+                                        color = LocalFtpColors.current.navUnselected,
                                         fontSize = textLabelS(),
                                         minFontSize = textMicro(),
                                         fontWeight = FontWeight.Bold,
@@ -2177,7 +2175,7 @@ private fun BoxScope.PlayerQueuePanel(
                             ) {
                                 Text(
                                     stringResource(R.string.player_up_next),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textBodyM(),
                                     fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 4.sp,
@@ -2209,20 +2207,20 @@ private fun BoxScope.PlayerQueuePanel(
                                     Row(
                                         Modifier.padding(horizontal = spacingS(), vertical = spacingXS())
                                             .clip(RoundedCornerShape(cornerS()))
-                                            .background(BrandTeal.copy(alpha = 0.1f))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
                                             .padding(horizontal = spacingS(), vertical = adp(3f)),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(
                                             Icons.Default.Wifi,
                                             null,
-                                            tint = BrandTeal,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(adp(10f)),
                                         )
                                         Spacer(Modifier.width(spacingXS()))
                                         Text(
                                             stringResource(R.string.player_synced),
-                                            color = BrandTeal,
+                                            color = MaterialTheme.colorScheme.primary,
                                             fontSize = textMicro(),
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -2254,7 +2252,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 if (selectionMode) {
                                     Text(
                                         stringResource(R.string.player_cancel_select),
-                                        color = NavUnselected,
+                                        color = LocalFtpColors.current.navUnselected,
                                         fontSize = textLabelM(),
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier
@@ -2291,7 +2289,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     if (reorderableTracks.isNotEmpty()) {
                                         Text(
                                             stringResource(R.string.player_select),
-                                            color = NavUnselected,
+                                            color = LocalFtpColors.current.navUnselected,
                                             fontSize = textLabelM(),
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
@@ -2303,7 +2301,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         )
                                     }
                                     if (partyActive) {
-                                            val partyAccent = PartyModeChrome.accent(partyListeningMode)
+                                            val partyAccent = partyModeAccent(partyListeningMode)
                                             Icon(
                                                 PartyModeChrome.icon(partyListeningMode),
                                                 stringResource(R.string.player_party_open_invite_cd),
@@ -2382,7 +2380,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 Spacer(Modifier.width(spacingS()))
                                 Text(
                                     stringResource(R.string.player_tracks_count, queueSize),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textLabelM(),
                                 )
                             }
@@ -2397,10 +2395,10 @@ private fun BoxScope.PlayerQueuePanel(
                                         .clip(RoundedCornerShape(cornerM()))
                                         .border(
                                             1.dp,
-                                            BrandPurple.copy(alpha = 0.3f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
                                             RoundedCornerShape(cornerM()),
                                         )
-                                        .background(BrandPurple.copy(alpha = 0.06f)),
+                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f)),
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth().padding(
@@ -2412,13 +2410,13 @@ private fun BoxScope.PlayerQueuePanel(
                                         Icon(
                                             Icons.AutoMirrored.Filled.QueueMusic,
                                             null,
-                                            tint = BrandPurple,
+                                            tint = MaterialTheme.colorScheme.secondary,
                                             modifier = Modifier.size(adp(14f)),
                                         )
                                         Spacer(Modifier.width(spacingS()))
                                         Text(
                                             stringResource(R.string.player_queue_section, priorityTracks.size),
-                                            color = BrandPurple,
+                                            color = MaterialTheme.colorScheme.secondary,
                                             fontSize = textLabelS(),
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.5.sp,
@@ -2443,7 +2441,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     }
                                     Spacer(
                                         Modifier.height(adp(1f)).fillMaxWidth()
-                                            .background(BrandPurple.copy(alpha = 0.15f)),
+                                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)),
                                     )
                                 }
                             }
@@ -2503,7 +2501,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     Icon(
                                         Icons.AutoMirrored.Filled.List,
                                         null,
-                                        tint = NavUnselected,
+                                        tint = LocalFtpColors.current.navUnselected,
                                         modifier = Modifier.size(adp(14f)),
                                     )
                                     Spacer(Modifier.width(spacingS()))
@@ -2517,7 +2515,7 @@ private fun BoxScope.PlayerQueuePanel(
                                         } else {
                                             stringResource(R.string.player_next_from_section, continueTracks.size)
                                         },
-                                        color = NavUnselected,
+                                        color = LocalFtpColors.current.navUnselected,
                                         fontSize = textLabelS(),
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.5.sp,
@@ -2574,7 +2572,7 @@ private fun BoxScope.PlayerQueuePanel(
                             var continuousPlayOn by remember(continuousPlayEnabled) {
                                 mutableStateOf(continuousPlayEnabled)
                             }
-                            val autoplayAccent = BrandTeal
+                            val autoplayAccent = MaterialTheme.colorScheme.primary
                             Spacer(Modifier.height(spacingS()))
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = spacingXL())
@@ -2622,7 +2620,7 @@ private fun BoxScope.PlayerQueuePanel(
                                     if (autoplayTracks.isNotEmpty() && !selectionMode) {
                                         Text(
                                             stringResource(R.string.player_clear_autoplay),
-                                            color = BrandTeal,
+                                            color = MaterialTheme.colorScheme.primary,
                                             fontSize = textLabelM(),
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
@@ -2641,14 +2639,14 @@ private fun BoxScope.PlayerQueuePanel(
                                         },
                                         enabled = true,
                                         colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Foreground,
-                                            checkedTrackColor = BrandTeal,
-                                            uncheckedThumbColor = NavUnselected,
-                                            uncheckedTrackColor = Dimmed,
-                                            disabledCheckedThumbColor = Foreground.copy(alpha = 0.5f),
-                                            disabledCheckedTrackColor = BrandTeal.copy(alpha = 0.35f),
-                                            disabledUncheckedThumbColor = NavUnselected.copy(alpha = 0.5f),
-                                            disabledUncheckedTrackColor = Dimmed.copy(alpha = 0.5f),
+                                            checkedThumbColor = LocalFtpColors.current.foreground,
+                                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                            uncheckedThumbColor = LocalFtpColors.current.navUnselected,
+                                            uncheckedTrackColor = LocalFtpColors.current.dimmed,
+                                            disabledCheckedThumbColor = LocalFtpColors.current.foreground.copy(alpha = 0.5f),
+                                            disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                            disabledUncheckedThumbColor = LocalFtpColors.current.navUnselected.copy(alpha = 0.5f),
+                                            disabledUncheckedTrackColor = LocalFtpColors.current.dimmed.copy(alpha = 0.5f),
                                         ),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = adp(48f))
@@ -2711,17 +2709,17 @@ private fun BoxScope.PlayerQueuePanel(
                                         .clip(RoundedCornerShape(cornerM()))
                                         .border(
                                             1.dp,
-                                            BrandPurple.copy(alpha = 0.22f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
                                             RoundedCornerShape(cornerM()),
                                         )
-                                        .background(BrandPurple.copy(alpha = 0.06f))
+                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f))
                                         .padding(horizontal = spacingM(), vertical = spacingXS()),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.QueueMusic,
                                         null,
-                                        tint = BrandPurple,
+                                        tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(adp(14f)),
                                     )
                                     Spacer(Modifier.width(spacingS()))
@@ -2730,7 +2728,7 @@ private fun BoxScope.PlayerQueuePanel(
                                             R.string.player_queued_later_section,
                                             lateTracks.size,
                                         ),
-                                        color = BrandPurple,
+                                        color = MaterialTheme.colorScheme.secondary,
                                         fontSize = textLabelS(),
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.5.sp,
@@ -2785,7 +2783,7 @@ private fun BoxScope.PlayerQueuePanel(
                                 Spacer(Modifier.height(spacingM()))
                                 Text(
                                     stringResource(R.string.player_recently_played_section, queueHistory.size),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textLabelS(),
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.5.sp,
@@ -2818,13 +2816,13 @@ private fun BoxScope.PlayerQueuePanel(
                                     Spacer(Modifier.height(spacingM()))
                                     Text(
                                         stringResource(R.string.player_queue_empty),
-                                        color = NavUnselected,
+                                        color = LocalFtpColors.current.navUnselected,
                                         fontSize = textBodyM(),
                                     )
                                     Spacer(Modifier.height(spacingXS()))
                                     Text(
                                         stringResource(R.string.player_queue_empty_hint),
-                                        color = Dimmed,
+                                        color = LocalFtpColors.current.dimmed,
                                         fontSize = textLabelM(),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     )
@@ -2953,7 +2951,7 @@ private fun PlayerLyricsOverlay(
                         Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Filled.Mic, null, tint = BrandTeal, modifier = Modifier.size(adp(15f)))
+                        Icon(Icons.Filled.Mic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(adp(15f)))
                         Spacer(Modifier.width(spacingS()))
                         Text(
                             stringResource(R.string.player_lyrics),
@@ -3258,8 +3256,8 @@ private fun SwipeableAlbumArt(
                         Modifier.shadow(
                             elevation = 20.dp,
                             shape = RoundedCornerShape(0.dp),
-                            ambientColor = BrandTeal.copy(alpha = 0.35f),
-                            spotColor = BrandTeal.copy(alpha = 0.35f),
+                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                         )
                     } else {
                         Modifier
@@ -3302,7 +3300,7 @@ private fun NowPlayingEqBars(label: String) {
                     Modifier.width(adp(3f))
                         .fillMaxHeight(h)
                         .clip(RoundedCornerShape(adp(1f)))
-                        .background(BrandTeal),
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
         } else {
@@ -3321,7 +3319,7 @@ private fun NowPlayingEqBars(label: String) {
                     Modifier.width(adp(3f))
                         .fillMaxHeight(anim)
                         .clip(RoundedCornerShape(adp(1f)))
-                        .background(BrandTeal),
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
         }
@@ -3384,7 +3382,7 @@ private fun NowPlayingActionBar(
                 icon = Icons.Filled.ThumbUp,
                 label = stringResource(R.string.player_like),
                 spoken = likeDescription,
-                tint = if (isStarred) BrandTeal else NpReactionChrome.idleIcon,
+                tint = if (isStarred) MaterialTheme.colorScheme.primary else NpReactionChrome.idleIcon,
                 tag = "now_playing_like",
                 onClick = onToggleLike,
             )
@@ -3426,7 +3424,7 @@ private fun NowPlayingActionBar(
                 if (isDownloaded) R.string.player_downloaded else R.string.player_download,
             ),
             spoken = downloadDescription,
-            tint = if (isDownloaded) BrandTeal else NpReactionChrome.idleIcon,
+            tint = if (isDownloaded) MaterialTheme.colorScheme.primary else NpReactionChrome.idleIcon,
             tag = "now_playing_download",
             onClick = { if (!isDownloaded) onDownload() },
         )
@@ -3497,7 +3495,7 @@ private fun RowScope.NowPlayingPartySlot(
     onOpenPartySuggestions: () -> Unit,
 ) {
     val partyAccent = if (partyActive) {
-        PartyModeChrome.accent(partyListeningMode)
+        partyModeAccent(partyListeningMode)
     } else {
         NpReactionChrome.idleIcon
     }
@@ -3534,7 +3532,7 @@ private fun RowScope.NowPlayingPartySlot(
                 CircularProgressIndicator(
                     modifier = Modifier.size(iconSmall()),
                     strokeWidth = 2.dp,
-                    color = BrandPurple,
+                    color = MaterialTheme.colorScheme.secondary,
                 )
             } else {
                 Icon(
@@ -3584,6 +3582,11 @@ internal fun queueRowKey(track: com.lucasdss.ftpmusic.app.playback.UpcomingTrack
 }
 
 /** Idle (non-drag) fill for queue rows — opaque so swipe-delete red cannot bleed. */
+@Composable
+@ReadOnlyComposable
+internal fun queueTrackRowIdleBackground(): Color = LocalFtpColors.current.surfaceElevated
+
+/** @deprecated Classic-only; prefer [queueTrackRowIdleBackground] in composables. */
 @VisibleForTesting
 internal val QueueTrackRowIdleBackground = SurfaceElevated
 
@@ -3603,7 +3606,7 @@ private fun QueueActionsBar(
             Modifier
                 .fillMaxWidth()
                 .height(adp(1f))
-                .background(BrandPurple.copy(alpha = 0.15f)),
+                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)),
         )
         Row(
             Modifier
@@ -3665,9 +3668,9 @@ private fun RowScope.QueueActionCell(
     onClick: () -> Unit,
 ) {
     val tint = when {
-        !enabled -> NavUnselected.copy(alpha = 0.38f)
-        active -> BrandTeal
-        else -> NavUnselected
+        !enabled -> LocalFtpColors.current.navUnselected.copy(alpha = 0.38f)
+        active -> MaterialTheme.colorScheme.primary
+        else -> LocalFtpColors.current.navUnselected
     }
     Column(
         Modifier
@@ -3782,7 +3785,7 @@ private fun QueueTrackRow(
     val rowBg = when {
         selected -> MaterialTheme.colorScheme.surfaceVariant
         isDragging -> MaterialTheme.colorScheme.surfaceVariant
-        else -> QueueTrackRowIdleBackground
+        else -> queueTrackRowIdleBackground()
     }
     Row(
         Modifier.fillMaxWidth()
@@ -3873,9 +3876,9 @@ private fun QueueTrackRow(
                 checked = selected,
                 onCheckedChange = { onToggleSelect() },
                 colors = CheckboxDefaults.colors(
-                    checkedColor = BrandTeal,
-                    uncheckedColor = NavUnselected,
-                    checkmarkColor = Foreground,
+                    checkedColor = MaterialTheme.colorScheme.primary,
+                    uncheckedColor = LocalFtpColors.current.navUnselected,
+                    checkmarkColor = LocalFtpColors.current.foreground,
                 ),
                 modifier = Modifier
                     .size(adp(48f))
@@ -3885,7 +3888,7 @@ private fun QueueTrackRow(
             Icon(
                 Icons.Default.DragHandle,
                 stringResource(R.string.player_drag_handle),
-                tint = NavUnselected,
+                tint = LocalFtpColors.current.navUnselected,
                 modifier = Modifier
                     .size(adp(48f))
                     .then(dragHandleModifier)
@@ -3951,7 +3954,7 @@ private fun RowScope.QueueTrackSwipe(
                     .background(
                         when {
                             !revealed -> restingColor
-                            playSide -> BrandTeal
+                            playSide -> MaterialTheme.colorScheme.primary
                             else -> DestructiveRed
                         },
                     ),
@@ -3961,7 +3964,7 @@ private fun RowScope.QueueTrackSwipe(
                     Icon(
                         if (playSide) Icons.Default.PlayArrow else Icons.Default.Delete,
                         stringResource(if (playSide) R.string.player_play else R.string.player_remove),
-                        tint = Foreground,
+                        tint = LocalFtpColors.current.foreground,
                         modifier = Modifier.padding(horizontal = spacingXL()),
                     )
                 }
@@ -3996,11 +3999,11 @@ private fun RowScope.QueueTrackBody(
                     decodeSize = adp(40f),
                 )
             } else {
-                Box(Modifier.fillMaxSize().background(Surface), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(LocalFtpColors.current.surface), contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Default.MusicNote,
                         null,
-                        tint = NavUnselected,
+                        tint = LocalFtpColors.current.navUnselected,
                         modifier = Modifier.size(adp(16f)),
                     )
                 }
@@ -4018,7 +4021,7 @@ private fun RowScope.QueueTrackBody(
         Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = if (dimmed) NavUnselected else Foreground,
+                color = if (dimmed) LocalFtpColors.current.navUnselected else LocalFtpColors.current.foreground,
                 fontSize = textHeadingS(),
                 fontWeight = primaryTextWeight(),
                 maxLines = 2,
@@ -4028,7 +4031,7 @@ private fun RowScope.QueueTrackBody(
             track.artist?.let {
                 Text(
                     text = it,
-                    color = NavUnselected,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelM(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4038,7 +4041,7 @@ private fun RowScope.QueueTrackBody(
             if (!queuedByLabel.isNullOrBlank()) {
                 Text(
                     text = stringResource(R.string.player_party_added_by, queuedByLabel),
-                    color = BrandPurple.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f),
                     fontSize = textLabelS(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4048,7 +4051,7 @@ private fun RowScope.QueueTrackBody(
             if (track.durationMs > 0) {
                 Text(
                     formatPlayerBarTime(track.durationMs),
-                    color = NavUnselected,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelS(),
                     fontFamily = interFontFamily(),
                 )
@@ -4137,7 +4140,7 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
     Row(
         Modifier
             .fillMaxWidth()
-            .background(QueueTrackRowIdleBackground)
+            .background(queueTrackRowIdleBackground())
             .padding(vertical = adp(6f), horizontal = spacingS())
             .testTag("queue_history_row"),
         verticalAlignment = Alignment.CenterVertically,
@@ -4154,8 +4157,8 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
                     decodeSize = adp(40f),
                 )
             } else {
-                Box(Modifier.fillMaxSize().background(Surface), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.MusicNote, null, tint = NavUnselected, modifier = Modifier.size(adp(16f)))
+                Box(Modifier.fillMaxSize().background(LocalFtpColors.current.surface), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.MusicNote, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(adp(16f)))
                 }
             }
         }
@@ -4163,7 +4166,7 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
         Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingS(),
                 fontWeight = primaryTextWeight(),
                 maxLines = 2,
@@ -4173,7 +4176,7 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
             track.artist?.let {
                 Text(
                     text = it,
-                    color = NavUnselected,
+                    color = LocalFtpColors.current.navUnselected,
                     fontSize = textLabelM(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4191,7 +4194,7 @@ private fun QueueHistoryRow(track: com.lucasdss.ftpmusic.app.playback.QueueHisto
             Icon(
                 Icons.Default.PlaylistPlay,
                 stringResource(R.string.player_play_next),
-                tint = NavUnselected,
+                tint = LocalFtpColors.current.navUnselected,
                 modifier = Modifier.size(iconSmall()),
             )
         }
@@ -4207,7 +4210,7 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(horizontal = spacingXL(), vertical = spacingM())) {
@@ -4223,7 +4226,7 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
             Spacer(Modifier.height(spacingL()))
             Text(
                 stringResource(R.string.player_save_queue_title),
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingM(),
                 fontWeight = FontWeight.Bold,
             )
@@ -4235,13 +4238,13 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
                     Text(stringResource(R.string.player_save_queue), color = Color(0xFF666666))
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Foreground,
-                    unfocusedTextColor = Foreground,
-                    focusedBorderColor = BrandTeal,
-                    unfocusedBorderColor = Foreground.copy(alpha = 0.1f),
+                    focusedTextColor = LocalFtpColors.current.foreground,
+                    unfocusedTextColor = LocalFtpColors.current.foreground,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = LocalFtpColors.current.foreground.copy(alpha = 0.1f),
                     focusedContainerColor = Color(0xFF252538),
                     unfocusedContainerColor = Color(0xFF252538),
-                    cursorColor = BrandTeal,
+                    cursorColor = MaterialTheme.colorScheme.primary,
                 ),
                 modifier = Modifier.fillMaxWidth().testTag("queue_save_name_field"),
                 shape = RoundedCornerShape(cornerM()),
@@ -4256,7 +4259,7 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
                 ) {
                     Text(
                         stringResource(R.string.player_cancel_select),
-                        color = NavUnselected,
+                        color = LocalFtpColors.current.navUnselected,
                         fontSize = textBodyM(),
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -4275,14 +4278,14 @@ private fun QueueSavePlaylistDialog(initialName: String, onSave: (String) -> Uni
                         .weight(1f)
                         .height(adp(48f))
                         .background(
-                            Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                             RoundedCornerShape(cornerM()),
                         )
                         .testTag("queue_save_confirm"),
                 ) {
                     Text(
                         stringResource(R.string.player_save_queue),
-                        color = Foreground,
+                        color = LocalFtpColors.current.foreground,
                         fontSize = textBodyM(),
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -4344,7 +4347,7 @@ private fun LyricsContent(
 
     Column(modifier = modifier.padding(horizontal = spacingL())) {
         Row(Modifier.padding(vertical = spacingS()), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Mic, null, tint = BrandTeal, modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.Mic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 if (isSynced) {
@@ -4352,7 +4355,7 @@ private fun LyricsContent(
                 } else {
                     stringResource(R.string.player_lyrics)
                 },
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelS(),
             )
         }
@@ -4385,7 +4388,7 @@ private fun LyricsContent(
                                                 .width(adp(3f))
                                                 .fillMaxHeight(0.6f)
                                                 .clip(RoundedCornerShape(adp(1.5f)))
-                                                .background(BrandTeal),
+                                                .background(MaterialTheme.colorScheme.primary),
                                         )
                                     }
                                 }
@@ -4436,14 +4439,14 @@ private fun LyricsContent(
                         if (isLoading) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator(
-                                    color = BrandTeal,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(adp(32f)),
                                     strokeWidth = adp(3f),
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 Text(
                                     stringResource(R.string.player_loading_lyrics),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textBodyM(),
                                 )
                             }
@@ -4466,7 +4469,7 @@ private fun LyricsContent(
                                     } else {
                                         stringResource(R.string.player_no_track_playing)
                                     },
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textBodyM(),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -4474,7 +4477,7 @@ private fun LyricsContent(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     stringResource(R.string.player_no_lyrics),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textLabelM(),
                                 )
                             }

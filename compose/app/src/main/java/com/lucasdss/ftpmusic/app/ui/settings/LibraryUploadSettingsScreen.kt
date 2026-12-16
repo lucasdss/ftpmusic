@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -40,8 +42,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.library.LibraryPairSession
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionLabel
@@ -100,7 +101,7 @@ fun LibraryUploadSettingsScreen(
         ) {
             Text(
                 stringResource(R.string.settings_library_upload_hint),
-                color = Muted,
+                color = LocalFtpColors.current.muted,
                 fontSize = textBodyM(),
                 modifier = Modifier.padding(bottom = 16.dp),
             )
@@ -137,7 +138,7 @@ fun LibraryUploadSettingsScreen(
             Button(
                 onClick = onStart,
                 enabled = !state.loading,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.Black),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("library_upload_start"),
@@ -165,7 +166,7 @@ fun LibraryUploadSettingsScreen(
             if (state.sessions.isEmpty()) {
                 Text(
                     stringResource(R.string.settings_library_upload_empty),
-                    color = Muted,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textBodyM(),
                     modifier = Modifier
                         .padding(top = 8.dp)
@@ -180,7 +181,7 @@ fun LibraryUploadSettingsScreen(
                     onClick = { confirmStop = true },
                     modifier = Modifier.testTag("library_upload_stop_all"),
                 ) {
-                    Text(stringResource(R.string.settings_library_upload_stop_all), color = BrandTeal)
+                    Text(stringResource(R.string.settings_library_upload_stop_all), color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -222,7 +223,7 @@ private fun PairingCodeHero(
         if (!pageUrl.isNullOrBlank()) {
             Text(
                 pageUrl,
-                color = Muted,
+                color = LocalFtpColors.current.muted,
                 fontSize = textLabelM(),
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -230,7 +231,7 @@ private fun PairingCodeHero(
                 onClick = onCopyUrl,
                 modifier = Modifier.testTag("library_upload_copy_url"),
             ) {
-                Text(stringResource(R.string.settings_library_upload_copy_url), color = BrandTeal)
+                Text(stringResource(R.string.settings_library_upload_copy_url), color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -248,7 +249,7 @@ private fun PairCountdown(expiresAtMillis: Long) {
     val remain = ((expiresAtMillis - now) / 1000L).coerceAtLeast(0L)
     Text(
         stringResource(R.string.settings_library_upload_expires, remain),
-        color = Muted,
+        color = LocalFtpColors.current.muted,
         fontSize = textLabelM(),
         modifier = Modifier.padding(top = 4.dp),
     )
@@ -273,7 +274,7 @@ private fun SessionRow(row: LibraryPairSession, onRevoke: () -> Unit) {
                 )
                 Text(
                     sessionStatusLine(row),
-                    color = Muted,
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelM(),
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -282,7 +283,7 @@ private fun SessionRow(row: LibraryPairSession, onRevoke: () -> Unit) {
                 onClick = onRevoke,
                 modifier = Modifier.testTag("library_upload_revoke_${row.id}"),
             ) {
-                Text(stringResource(R.string.settings_library_upload_revoke), color = BrandTeal)
+                Text(stringResource(R.string.settings_library_upload_revoke), color = MaterialTheme.colorScheme.primary)
             }
         }
     }

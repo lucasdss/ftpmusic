@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui.library
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,19 +30,22 @@ data class CoverArtColors(
 
 @Composable
 fun rememberCoverArtColors(coverArtUrl: String?): CoverArtColors {
-    var colors by remember(coverArtUrl) { mutableStateOf(CoverArtColors()) }
+    val accentFallback = MaterialTheme.colorScheme.primary
+    var colors by remember(coverArtUrl, accentFallback) {
+        mutableStateOf(CoverArtColors(scheme = CoverScheme.neutral(accentFallback)))
+    }
     val context = LocalContext.current
 
-    LaunchedEffect(coverArtUrl) {
+    LaunchedEffect(coverArtUrl, accentFallback) {
         if (coverArtUrl.isNullOrBlank()) {
-            colors = CoverArtColors()
+            colors = CoverArtColors(scheme = CoverScheme.neutral(accentFallback))
             return@LaunchedEffect
         }
         val artKey = "player|$coverArtUrl"
         val sourceVersion = coverArtUrl
         ArtSeedExtractor.peekMemory(artKey, sourceVersion)?.let { hit ->
             if (!hit.softFailure) {
-                colors = hit.toCoverArtColors()
+                colors = hit.toCoverArtColors(accentFallback)
                 return@LaunchedEffect
             }
         }
@@ -51,15 +55,17 @@ fun rememberCoverArtColors(coverArtUrl: String?): CoverArtColors {
             artKey = artKey,
             sourceVersion = sourceVersion,
         )
-        colors = result.toCoverArtColors()
+        colors = result.toCoverArtColors(accentFallback)
     }
     return colors
 }
 
-private fun ArtSeedExtractor.SeedResult.toCoverArtColors(): CoverArtColors {
-    val seed = color ?: return CoverArtColors()
-    if (!CoverScheme.isUsableSeed(seed)) return CoverArtColors()
-    val scheme = PlayerCoverScheme.fromSeed(seed)
+private fun ArtSeedExtractor.SeedResult.toCoverArtColors(accentFallback: Color): CoverArtColors {
+    val seed = color ?: return CoverArtColors(scheme = CoverScheme.neutral(accentFallback))
+    if (!CoverScheme.isUsableSeed(seed)) {
+        return CoverArtColors(scheme = CoverScheme.neutral(accentFallback))
+    }
+    val scheme = PlayerCoverScheme.fromSeed(seed, accentFallback)
     // Player mini keeps a brighter mid stop than detail backdrops (Y≤0.15) so the
     // mini gradient stays colorful while darkMuted / scheme.bgTop stay readable.
     return CoverArtColors(

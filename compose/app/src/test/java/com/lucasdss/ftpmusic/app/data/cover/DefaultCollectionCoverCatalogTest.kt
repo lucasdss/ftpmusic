@@ -2,7 +2,10 @@ package com.lucasdss.ftpmusic.app.data.cover
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.lucasdss.ftpmusic.app.ui.FtpColors
+import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,8 +25,23 @@ class DefaultCollectionCoverCatalogTest {
     }
 
     @Test
-    fun `default pack is anime`() {
-        assertEquals("anime", catalog.defaultPackId())
+    fun `default pack is classic`() {
+        assertEquals("classic", catalog.defaultPackId())
+    }
+
+    @Test
+    fun `classic covers alias to anime assets`() {
+        assertEquals("anime", catalog.coverAssetPackId("classic"))
+        val r = catalog.resolveMix("classic", "Rock Mix")
+        assertNotNull(r)
+        assertTrue(
+            "classic should resolve under anime folder, got ${r!!.assetPath}",
+            r.assetPath.contains("collection_defaults/anime/"),
+        )
+        assertEquals("classic", r.packId)
+        val listed = catalog.listAssets("classic")
+        assertTrue(listed.isNotEmpty())
+        assertTrue(listed.all { it.assetPath.contains("/anime/") })
     }
 
     @Test
@@ -74,5 +92,64 @@ class DefaultCollectionCoverCatalogTest {
     @Test
     fun `listAssets unknown pack empty`() {
         assertTrue(catalog.listAssets("no-such-pack").isEmpty())
+    }
+
+    @Test
+    fun `classic resolveGenre and resolvePlaylist alias anime assets`() {
+        val genre = catalog.resolveGenre("classic", "Rock")
+        assertNotNull(genre)
+        assertTrue(
+            "classic genre should resolve under anime folder, got ${genre!!.assetPath}",
+            genre.assetPath.contains("collection_defaults/anime/"),
+        )
+        assertEquals("classic", genre.packId)
+
+        val playlist = catalog.resolvePlaylist("classic", "Totally Unknown Playlist XYZ")
+        assertNotNull(playlist)
+        assertTrue(
+            playlist!!.assetPath.contains("collection_defaults/anime/"),
+        )
+        assertEquals("classic", playlist.packId)
+    }
+
+    @Test
+    fun `packsWithOwnCoverAssets excludes classic alias`() {
+        val own = catalog.packsWithOwnCoverAssets()
+        assertTrue(own.none { it.id == "classic" })
+        assertTrue(own.any { it.id == "anime" })
+        assertEquals(own.map { it.id }.toSet(), own.map { it.coversPackId }.toSet())
+    }
+
+    @Test
+    fun `blank coverAssetPackId returns default pack`() {
+        assertEquals("classic", catalog.coverAssetPackId(""))
+        assertEquals("classic", catalog.coverAssetPackId("   "))
+    }
+
+    @Test
+    fun `packs json ids match ThemeCatalog knownIds`() {
+        val catalogIds = catalog.packs().map { it.id }.toSet()
+        val themeIds = ThemeCatalog.knownIds()
+        assertEquals(
+            "catalog packs missing ThemeCatalog ids: ${themeIds - catalogIds}",
+            themeIds,
+            catalogIds,
+        )
+        assertEquals(
+            "ThemeCatalog missing packs.json ids: ${catalogIds - themeIds}",
+            catalogIds,
+            themeIds,
+        )
+        for (id in catalogIds) {
+            if (id == "classic") {
+                assertEquals(FtpColors.Classic, ThemeCatalog.colors(id))
+            } else {
+                assertNotEquals(
+                    "pack $id must not silently use Classic primary",
+                    FtpColors.Classic.primary,
+                    ThemeCatalog.colors(id).primary,
+                )
+            }
+        }
     }
 }

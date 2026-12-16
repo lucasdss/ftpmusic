@@ -7,6 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -101,10 +102,13 @@ fun appHeaderRidingMeasureHeight(constraintsMaxHeight: Int, maxOffsetPx: Float):
  * [appHeaderRidingContent] can reclaim the pad band while bottom overhang is
  * still clipped at the column edge (no strip above nav/mini).
  */
-fun Modifier.appHeaderRidingClipHost(headerPad: Dp): Modifier = this
+fun Modifier.appHeaderRidingClipHost(
+    headerPad: Dp,
+    background: Color,
+): Modifier = this
     .fillMaxSize()
     .clipToBounds()
-    .background(Background)
+    .background(background)
     .padding(top = headerPad)
 
 /**

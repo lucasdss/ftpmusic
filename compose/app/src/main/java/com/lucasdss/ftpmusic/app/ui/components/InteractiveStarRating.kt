@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -12,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.art.CoverScheme
 import com.lucasdss.ftpmusic.app.ui.ratingStarInteractiveSize
 
@@ -27,7 +28,7 @@ fun InteractiveStarRating(
     modifier: Modifier = Modifier,
     contentDescriptionPrefix: String = "Rate",
     expandTouchTarget: Boolean = true,
-    filledTint: Color = BrandTeal,
+    filledTint: Color = MaterialTheme.colorScheme.primary,
     emptyTint: Color = CoverScheme.DEFAULT_SECONDARY,
 ) {
     val clamped = rating.coerceIn(0, 5)

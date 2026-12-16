@@ -102,7 +102,7 @@ fun PartyInviteContent(
     onHistory: () -> Unit = {},
     showChromeLinks: Boolean = true,
 ) {
-    val accent = PartyModeChrome.accent(listeningMode)
+    val accent = partyModeAccent(listeningMode)
     val qr: Bitmap? = remember(spaUrl) { PartyQrEncoder.encode(spaUrl, 640) }
     val view = LocalView.current
     DisposableEffect(Unit) {

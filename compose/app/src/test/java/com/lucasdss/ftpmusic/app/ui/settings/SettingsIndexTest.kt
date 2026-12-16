@@ -41,6 +41,26 @@ class SettingsIndexTest {
     }
 
     @Test
+    fun `filter theme colors classic keywords anchor Appearance`() {
+        val state = SettingsUiState()
+        for (q in listOf("theme", "colors", "classic")) {
+            val hits = SettingsIndex.filter(q, state, context)
+            assertTrue(
+                "expected Appearance hit for '$q'",
+                hits.any { it.route == SettingsRoutes.APPEARANCE },
+            )
+        }
+    }
+
+    @Test
+    fun `Appearance hub summary mentions theme`() {
+        val node = SettingsIndex.nodes.first { it.route == SettingsRoutes.APPEARANCE }
+        val summary = node.summaryProvider(SettingsUiState(), context)
+        assertTrue(summary.contains("theme", ignoreCase = true))
+        assertEquals(context.getString(R.string.settings_summary_appearance), summary)
+    }
+
+    @Test
     fun `empty query returns visible nodes`() {
         val all = SettingsIndex.filter("", SettingsUiState(libraryUploadAvailable = true), context)
         assertTrue(all.size == SettingsIndex.nodes.size)

@@ -30,19 +30,21 @@ data class CoverScheme(
 
         const val ALGORITHM_VERSION = 1
 
-        fun neutral(): CoverScheme = CoverScheme(
+        fun neutral(accent: Color = BrandTeal): CoverScheme = CoverScheme(
             bgTop = Background,
             bgMid = Background,
             bgBottom = Background,
+            accent = accent,
         )
 
         /**
          * Build a scheme from an optional seed.
          * Null / near-gray / near-black / near-white → neutral (no muddy tint).
+         * [accentFallback] is theme primary when art seed is unusable (ADR-0194).
          */
-        fun fromSeed(seed: Color?): CoverScheme {
-            if (seed == null || seed.alpha < 0.05f) return neutral()
-            if (!isUsableSeed(seed)) return neutral()
+        fun fromSeed(seed: Color?, accentFallback: Color = BrandTeal): CoverScheme {
+            if (seed == null || seed.alpha < 0.05f) return neutral(accentFallback)
+            if (!isUsableSeed(seed)) return neutral(accentFallback)
             val top = darkenToMaxLuminance(seed, MAX_TOP_LUMINANCE)
             val mid = lerp(top, Background, 0.55f)
             return CoverScheme(
@@ -51,7 +53,7 @@ data class CoverScheme(
                 bgBottom = Background,
                 onBg = Foreground,
                 onBgSecondary = DEFAULT_SECONDARY,
-                accent = BrandTeal,
+                accent = accentFallback,
             )
         }
 

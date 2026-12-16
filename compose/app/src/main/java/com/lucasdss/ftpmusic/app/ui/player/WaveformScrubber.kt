@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -59,8 +61,8 @@ fun WaveformScrubber(
     duration: Long,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    playedStart: Color = com.lucasdss.ftpmusic.app.ui.BrandTeal,
-    playedEnd: Color = com.lucasdss.ftpmusic.app.ui.BrandPurple,
+    playedStart: Color = MaterialTheme.colorScheme.primary,
+    playedEnd: Color = MaterialTheme.colorScheme.secondary,
     hapticsEnabled: Boolean = true,
 ) {
     val scrubberHeight = 48.dp

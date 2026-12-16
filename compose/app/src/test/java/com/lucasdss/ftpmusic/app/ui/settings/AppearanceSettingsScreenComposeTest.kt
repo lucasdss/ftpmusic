@@ -2,6 +2,9 @@ package com.lucasdss.ftpmusic.app.ui.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -100,5 +103,124 @@ class AppearanceSettingsScreenComposeTest {
             .performScrollTo()
             .performClick()
         verify { vm.setAlbumTrackSort(com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort.PLAY_COUNT_ASC) }
+    }
+
+    @Test
+    fun `classic theme is selected by default and futuristic delegates`() {
+        val packs = listOf(
+            "classic" to "Classic",
+            "anime" to "Anime",
+            "futuristic" to "Futuristic",
+            "vintage" to "Vintage",
+            "watercolor" to "Watercolor",
+            "noir" to "Noir",
+        )
+        val vm = mockViewModel(
+            SettingsUiState(
+                coverStylePackId = "classic",
+                coverStylePacks = packs,
+            ),
+        )
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_cover_pack_classic").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Classic (default)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_cover_pack_classic")
+            .performScrollTo()
+            .assertIsSelected()
+        composeRule.onNode(
+            hasStateDescription("Selected") and hasTestTag("settings_cover_pack_classic"),
+        ).assertExists()
+        composeRule.onNodeWithTag("settings_cover_pack_futuristic").performScrollTo().performClick()
+        verify { vm.setCoverStylePack("futuristic") }
+    }
+
+    @Test
+    fun `theme row speaks pack name without separate swatch description`() {
+        val packs = listOf(
+            "classic" to "Classic",
+            "noir" to "Noir",
+        )
+        val vm = mockViewModel(
+            SettingsUiState(
+                coverStylePackId = "classic",
+                coverStylePacks = packs,
+            ),
+        )
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
+        composeRule.waitForIdle()
+        // Row is the selectable; ThemeSwatch clearsAndSetSemantics so dots stay silent.
+        composeRule.onNodeWithTag("settings_cover_pack_classic")
+            .performScrollTo()
+            .assertIsSelected()
+        composeRule.onNodeWithText("Classic (default)").assertIsDisplayed()
+        composeRule.onNode(
+            hasStateDescription("Selected") and hasTestTag("settings_cover_pack_classic"),
+        ).assertExists()
+    }
+
+    @Test
+    fun `empty coverStylePacks still shows hardcoded six theme rows`() {
+        val vm = mockViewModel(
+            SettingsUiState(
+                coverStylePackId = "classic",
+                coverStylePacks = emptyList(),
+            ),
+        )
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
+        composeRule.waitForIdle()
+        for (id in listOf("classic", "anime", "futuristic", "vintage", "watercolor", "noir")) {
+            composeRule.onNodeWithTag("settings_cover_pack_$id").performScrollTo().assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("settings_cover_pack_noir").performScrollTo().performClick()
+        verify { vm.setCoverStylePack("noir") }
+    }
+
+    @Test
+    fun `all six theme packs are tagged and active shows Active subtitle`() {
+        val packs = listOf(
+            "classic" to "Classic",
+            "anime" to "Anime",
+            "futuristic" to "Futuristic",
+            "vintage" to "Vintage",
+            "watercolor" to "Watercolor",
+            "noir" to "Noir",
+        )
+        val vm = mockViewModel(
+            SettingsUiState(
+                coverStylePackId = "noir",
+                coverStylePacks = packs,
+            ),
+        )
+        composeRule.setContent {
+            AppearanceSettingsScreen(
+                viewModel = vm,
+                playbackViewModel = mockk(relaxed = true),
+            )
+        }
+        composeRule.waitForIdle()
+
+        packs.forEach { (id, _) ->
+            composeRule.onNodeWithTag("settings_cover_pack_$id").performScrollTo().assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("Active").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_cover_pack_watercolor").performScrollTo().performClick()
+        verify { vm.setCoverStylePack("watercolor") }
     }
 }

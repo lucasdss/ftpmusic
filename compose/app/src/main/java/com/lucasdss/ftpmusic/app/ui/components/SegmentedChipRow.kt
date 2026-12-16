@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,8 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.SurfaceChip
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -28,7 +29,7 @@ import com.lucasdss.ftpmusic.app.ui.textLabelL
 import com.lucasdss.ftpmusic.app.ui.textMicro
 
 /**
- * Brand-forward segmented control: teal fill when selected, SurfaceChip when idle.
+ * Brand-forward segmented control: teal fill when selected, LocalFtpColors.current.surfaceChip when idle.
  * Used by Library tabs and Favorites modes for one visual language.
  * ADR-0173: Role.Tab + selected semantics, min touch floor.
  */
@@ -44,7 +45,7 @@ fun SegmentedChip(label: String, selected: Boolean, onClick: () -> Unit, modifie
         modifier = modifier
             .heightIn(min = minTouchTarget())
             .clip(RoundedCornerShape(adp(20f)))
-            .background(if (selected) BrandTeal else SurfaceChip)
+            .background(if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.surfaceChip)
             .selectable(
                 selected = selected,
                 onClick = onClick,

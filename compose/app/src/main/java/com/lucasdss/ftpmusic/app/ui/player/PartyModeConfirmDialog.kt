@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,13 +54,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
-import com.lucasdss.ftpmusic.app.ui.Dimmed
-import com.lucasdss.ftpmusic.app.ui.Foreground
-import com.lucasdss.ftpmusic.app.ui.Muted
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.StatusOk
-import com.lucasdss.ftpmusic.app.ui.Surface2
 import com.lucasdss.ftpmusic.app.ui.spacingM
 import com.lucasdss.ftpmusic.app.ui.spacingS
 import com.lucasdss.ftpmusic.app.ui.spacingXS
@@ -130,7 +128,7 @@ fun PartyModeConfirmDialog(
             ) {
                 Text(
                     stringResource(R.string.player_party_confirm_body),
-                    color = Foreground,
+                    color = LocalFtpColors.current.foreground,
                     fontSize = 22.sp,
                 )
                 Spacer(Modifier.height(spacingM()))
@@ -142,7 +140,7 @@ fun PartyModeConfirmDialog(
                 val selectedHint = stringResource(hintRes(selected))
                 Text(
                     selectedHint,
-                    color = Muted,
+                    color = LocalFtpColors.current.muted,
                     fontSize = PartyModeConfirmSelection.HINT_SP.sp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,7 +240,7 @@ private fun PartyModeCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val borderColor = if (selected) BrandTeal else Dimmed
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.dimmed
     Column(
         modifier
             .semantics { this.selected = selected }
@@ -268,7 +266,7 @@ private fun PartyModeCard(
                     alpha = if (selected) 1f else 0.85f
                 }
                 .clip(RoundedCornerShape(14.dp))
-                .background(Surface2),
+                .background(LocalFtpColors.current.surface2),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -282,7 +280,7 @@ private fun PartyModeCard(
         Spacer(Modifier.height(spacingXS()))
         Text(
             stringResource(labelRes(mode)),
-            color = if (selected) BrandTeal else Foreground,
+            color = if (selected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.foreground,
             fontSize = PartyModeConfirmSelection.LABEL_SP.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,

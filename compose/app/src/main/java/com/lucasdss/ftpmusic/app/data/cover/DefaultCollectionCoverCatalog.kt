@@ -20,6 +20,8 @@ class DefaultCollectionCoverCatalog @Inject constructor(
         val id: String,
         val label: String,
         val isDefault: Boolean,
+        /** WebP folder id; equals [id] unless packs.json sets `"covers"` alias. */
+        val coversPackId: String = id,
     )
 
     data class ResolvedAsset(
@@ -45,7 +47,21 @@ class DefaultCollectionCoverCatalog @Inject constructor(
     fun defaultPackId(): String =
         packs().firstOrNull { it.isDefault }?.id
             ?: packs().firstOrNull()?.id
-            ?: "anime"
+            ?: "classic"
+
+    /** Folder used for WebP assets (ADR-0194 cover alias, e.g. classic → anime). */
+    fun coverAssetPackId(packId: String): String {
+        val id = packId.trim()
+        if (id.isBlank()) return defaultPackId()
+        return packs().firstOrNull { it.id == id }?.coversPackId ?: id
+    }
+
+    /**
+     * Packs that own their own WebP folder (excludes alias-only themes like classic).
+     * Cover gallery / PackCoverBrowser use this to avoid duplicate identical thumbs.
+     */
+    fun packsWithOwnCoverAssets(): List<Pack> =
+        packs().filter { it.coversPackId == it.id }
 
     fun resolveGenre(packId: String, genreName: String): ResolvedAsset? {
         val slug = genreSlug()[normalize(genreName)] ?: "default"
@@ -108,11 +124,12 @@ class DefaultCollectionCoverCatalog @Inject constructor(
     }
 
     private fun loadPackAssets(packId: String): List<PackAsset> {
+        val assetRoot = coverAssetPackId(packId)
         val folders = listOf("genres", "mixes", "playlists")
         return buildList {
             for (folder in folders) {
                 val names = try {
-                    context.assets.list("collection_defaults/$packId/$folder") ?: emptyArray()
+                    context.assets.list("collection_defaults/$assetRoot/$folder") ?: emptyArray()
                 } catch (_: Exception) {
                     emptyArray()
                 }
@@ -124,7 +141,7 @@ class DefaultCollectionCoverCatalog @Inject constructor(
                                 packId = packId,
                                 folder = folder,
                                 fileName = fileName,
-                                assetPath = "collection_defaults/$packId/$folder/$fileName",
+                                assetPath = "collection_defaults/$assetRoot/$folder/$fileName",
                             ),
                         )
                     }
@@ -133,7 +150,8 @@ class DefaultCollectionCoverCatalog @Inject constructor(
     }
 
     private fun assetIfExists(packId: String, relative: String): ResolvedAsset? {
-        val path = "collection_defaults/$packId/$relative"
+        val assetRoot = coverAssetPackId(packId)
+        val path = "collection_defaults/$assetRoot/$relative"
         return try {
             context.assets.open(path).use { /* exists */ }
             ResolvedAsset(packId, path)
@@ -153,7 +171,7 @@ class DefaultCollectionCoverCatalog @Inject constructor(
 
     private fun loadPacks(): List<Pack> {
         val json = readAssetJson("collection_defaults/packs.json") ?: return listOf(
-            Pack("anime", "Anime", true),
+            Pack("classic", "Classic", true, coversPackId = "anime"),
         )
         val arr = json.optJSONArray("packs") ?: JSONArray()
         return buildList {
@@ -161,11 +179,13 @@ class DefaultCollectionCoverCatalog @Inject constructor(
                 val o = arr.optJSONObject(i) ?: continue
                 val id = o.optString("id")
                 if (id.isBlank()) continue
+                val covers = o.optString("covers").trim().ifBlank { id }
                 add(
                     Pack(
                         id = id,
                         label = o.optString("label", id),
                         isDefault = o.optBoolean("default", false),
+                        coversPackId = covers,
                     ),
                 )
             }

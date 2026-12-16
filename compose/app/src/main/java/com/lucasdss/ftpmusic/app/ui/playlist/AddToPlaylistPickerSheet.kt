@@ -1,5 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.playlist
 
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.cornerM
 import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.spacing3XL
@@ -66,7 +68,7 @@ fun AddToPlaylistPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -85,15 +87,15 @@ fun AddToPlaylistPickerSheet(
                     Modifier.fillMaxWidth().clickable(onClick = onCreateNew)
                         .padding(horizontal = spacingL(), vertical = spacingM())
                         .clip(RoundedCornerShape(cornerM()))
-                        .border(1.dp, BrandTeal.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(cornerM()))
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Add, null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
                     Text(
                         "New Playlist…",
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textBodyM(),
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -105,7 +107,7 @@ fun AddToPlaylistPickerSheet(
                         .padding(horizontal = spacingL(), vertical = spacingM()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.CloudDownload, null, tint = BrandTeal, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.CloudDownload, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
                     Text("Add from Server", color = Color.White, fontSize = textBodyM(), fontWeight = FontWeight.Medium)
                 }

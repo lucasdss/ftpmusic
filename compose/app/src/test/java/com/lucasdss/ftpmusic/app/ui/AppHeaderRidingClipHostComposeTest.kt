@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui
 
+import com.lucasdss.ftpmusic.app.ui.Background
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,7 +71,7 @@ class AppHeaderRidingClipHostComposeTest {
             Box(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
-                        .appHeaderRidingClipHost(headerPad)
+                        .appHeaderRidingClipHost(headerPad, Background)
                         .testTag("riding_clip_host"),
                 ) {
                     Column(
@@ -133,7 +134,7 @@ class AppHeaderRidingClipHostComposeTest {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
-                        .appHeaderRidingClipHost(headerPad)
+                        .appHeaderRidingClipHost(headerPad, Background)
                         .testTag("riding_clip_host")
                         .onGloballyPositioned { hostBounds = it.boundsInRoot() },
                 ) {
@@ -190,7 +191,7 @@ class AppHeaderRidingClipHostComposeTest {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
-                        .appHeaderRidingClipHost(headerPad)
+                        .appHeaderRidingClipHost(headerPad, Background)
                         .testTag("riding_clip_host"),
                 ) {
                     Column(

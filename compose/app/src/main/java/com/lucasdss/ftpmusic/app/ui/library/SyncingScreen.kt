@@ -35,9 +35,7 @@ import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
 import com.lucasdss.ftpmusic.app.data.db.SyncExitGate
 import com.lucasdss.ftpmusic.app.data.db.SyncStatus
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.textBodyM
 import com.lucasdss.ftpmusic.app.ui.textDisplay
@@ -495,7 +493,7 @@ fun SyncingScreen(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // Logo pulse (unchanged)
-            Text("♫", fontSize = 48.sp, color = BrandTeal.copy(alpha = pulse))
+            Text("♫", fontSize = 48.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = pulse))
             Spacer(Modifier.height(24.dp))
             Text("Syncing your library…", color = Color.White, fontSize = textDisplay(), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -587,7 +585,7 @@ fun SyncingScreen(
                         else -> {
                             Text(
                                 "Ready! 🎵",
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontSize = textHeadingM(),
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -614,7 +612,7 @@ fun SyncingScreen(
                                         onComplete()
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(12.dp),
                             ) {
                                 Text(
@@ -627,7 +625,7 @@ fun SyncingScreen(
                         } else {
                             Button(
                                 onClick = onComplete,
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(12.dp),
                             ) {
                                 Text("OK", color = Color.White, fontSize = textHeadingS(), fontWeight = FontWeight.Bold)
@@ -646,7 +644,7 @@ private fun SyncRowCard(row: SyncStatus.Row) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Surface)
+            .background(LocalFtpColors.current.surface)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -654,7 +652,7 @@ private fun SyncRowCard(row: SyncStatus.Row) {
         Text(
             row.icon,
             fontSize = textHeadingS(),
-            color = statusColor(row.icon),
+            color = statusColor(row.icon, MaterialTheme.colorScheme.primary, LocalFtpColors.current.navUnselected),
             modifier = Modifier.width(24.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -672,7 +670,7 @@ private fun SyncRowCard(row: SyncStatus.Row) {
                 LinearProgressIndicator(
                     progress = { if (row.total > 0) row.progress.toFloat() / row.total else 0f },
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.White.copy(alpha = 0.1f),
                 )
             }
@@ -688,10 +686,10 @@ private fun SyncRowCard(row: SyncStatus.Row) {
     }
 }
 
-private fun statusColor(icon: String) = when (icon) {
-    "✓" -> BrandTeal
+private fun statusColor(icon: String, accent: Color, idle: Color) = when (icon) {
+    "✓" -> accent
     "⟳" -> Color(0xFFFFA726)
-    else -> NavUnselected
+    else -> idle
 }
 
 private fun formatNumber(n: Int): String = if (n >= 1000) "%,d".format(java.util.Locale.US, n) else n.toString()

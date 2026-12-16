@@ -1,5 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,8 +46,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
 import com.lucasdss.ftpmusic.app.ui.components.SectionDivider
@@ -160,12 +162,12 @@ fun NetworkSettingsScreen(
                 ) {
                     if (state.isResyncing) {
                         CircularProgressIndicator(
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(iconSmall()),
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Icon(Icons.Default.Sync, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                        Icon(Icons.Default.Sync, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -203,7 +205,7 @@ fun NetworkSettingsScreen(
                         )
                     }
                 }
-                Divider(color = Surface, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                Divider(color = LocalFtpColors.current.surface, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
                     Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -227,7 +229,7 @@ fun NetworkSettingsScreen(
                     Box {
                         Text(
                             "${state.syncIntervalHours}h",
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = textHeadingS(),
                             modifier = Modifier.clickable {
                                 expanded = true
@@ -289,7 +291,7 @@ fun NetworkSettingsScreen(
                         com.lucasdss.ftpmusic.app.data.db.HomeRecentCache.formatTtlLabel(
                             state.homeRecentTtlMinutes,
                         ),
-                        color = BrandTeal,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = textHeadingS(),
                         modifier = Modifier.padding(start = 8.dp),
                     )

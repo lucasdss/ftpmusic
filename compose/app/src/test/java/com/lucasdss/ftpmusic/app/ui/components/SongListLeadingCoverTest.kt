@@ -32,7 +32,7 @@ class SongListLeadingCoverTest {
         }
         composeRule.onNodeWithTag("song_list_leading_cover").assertIsDisplayed()
         composeRule.onNodeWithTag("song_list_leading_eq").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("song_list_leading_fallback").assertDoesNotExist()
+        composeRule.onNodeWithTag("song_list_leading_fallback").assertDoesNotExist()
     }
 
     @Test
@@ -46,7 +46,7 @@ class SongListLeadingCoverTest {
         }
         composeRule.onNodeWithTag("song_list_leading_cover").assertIsDisplayed()
         composeRule.onNodeWithTag("song_list_leading_eq").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("song_list_leading_fallback").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_list_leading_fallback").assertIsDisplayed()
     }
 
     @Test
@@ -60,7 +60,7 @@ class SongListLeadingCoverTest {
         }
         composeRule.onNodeWithTag("song_list_leading_cover").assertIsDisplayed()
         composeRule.onNodeWithTag("song_list_leading_eq").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("song_list_leading_fallback").assertDoesNotExist()
+        composeRule.onNodeWithTag("song_list_leading_fallback").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Album Cover").assertIsDisplayed()
     }
 }

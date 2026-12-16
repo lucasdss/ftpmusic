@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -79,12 +81,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.MetricRow
@@ -159,7 +156,7 @@ fun StorageSettingsScreen(
                     Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.DownloadDone, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                    Icon(Icons.Default.DownloadDone, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -174,7 +171,7 @@ fun StorageSettingsScreen(
                             fontSize = textLabelM(),
                         )
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = NavUnselected, modifier = Modifier.size(iconSmall()))
+                    Icon(Icons.Default.ChevronRight, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(iconSmall()))
                 }
             }
 
@@ -206,7 +203,7 @@ fun StorageSettingsScreen(
                     modifier = Modifier.padding(horizontal = spacingM()),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = BrandTeal,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -239,7 +236,7 @@ fun StorageSettingsScreen(
                     modifier = Modifier.padding(horizontal = spacingM()),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = BrandTeal,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -260,7 +257,7 @@ fun StorageSettingsScreen(
             ) {
                 SectionCard(Modifier.weight(1f).clickable { showClearCacheConfirm = true }) {
                     Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Storage, null, tint = BrandTeal, modifier = Modifier.size(iconSmall()))
+                        Icon(Icons.Default.Storage, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(iconSmall()))
                         Spacer(Modifier.height(4.dp))
                         Text(
                             stringResource(R.string.settings_storage_clear_cache),
@@ -303,7 +300,7 @@ fun StorageSettingsScreen(
                     Icon(
                         Icons.Default.Image,
                         null,
-                        tint = BrandTeal,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(iconSmall()),
                     )
                     Spacer(Modifier.width(spacingM()))

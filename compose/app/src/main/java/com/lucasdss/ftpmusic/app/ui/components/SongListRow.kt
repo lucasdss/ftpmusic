@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -25,9 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.LocalListChromePrefs
-import com.lucasdss.ftpmusic.app.ui.Muted
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.knobSize
 import com.lucasdss.ftpmusic.app.ui.primaryTextWeight
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -90,7 +91,7 @@ fun SongListRow(
             ) {
                 Text(
                     text = title,
-                    color = if (isActive) BrandTeal else Color.White,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else Color.White,
                     fontSize = textHeadingS(),
                     fontWeight = primaryTextWeight(),
                     maxLines = 2,
@@ -102,7 +103,7 @@ fun SongListRow(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = durationLabel!!,
-                        color = Muted,
+                        color = LocalFtpColors.current.muted,
                         fontSize = textLabelM(),
                         maxLines = 1,
                     )
@@ -136,7 +137,7 @@ fun SongListRow(
                         ReactionGlyphButton(
                             icon = Icons.Filled.ThumbUp,
                             contentDescription = if (isLiked == true) "Unlike" else "Like",
-                            tint = if (isLiked == true) BrandTeal else Color(0xFF444444),
+                            tint = if (isLiked == true) MaterialTheme.colorScheme.primary else Color(0xFF444444),
                             onClick = onLike!!,
                         )
                     }

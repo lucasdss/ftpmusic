@@ -70,9 +70,6 @@ import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.DailyMixRepository
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -314,7 +311,7 @@ fun MixDetailScreen(
                 Box(Modifier.fillMaxSize()) {
                     DetailBackButton(onBack = leaveAndBack)
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = BrandTeal)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
             } else if (state.tracks.isEmpty()) {
@@ -348,7 +345,7 @@ fun MixDetailScreen(
                                         .clip(RoundedCornerShape(cornerM()))
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(BrandTeal, BrandPurple),
+                                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary),
                                                 start = androidx.compose.ui.geometry.Offset(0f, 0f),
                                                 end = androidx.compose.ui.geometry.Offset(
                                                     Float.POSITIVE_INFINITY,
@@ -456,7 +453,7 @@ fun MixDetailScreen(
                                         colorStops = arrayOf(
                                             0.0f to Color.Transparent,
                                             0.62f to Color.Transparent,
-                                            1.0f to Background.copy(alpha = 0.94f),
+                                            1.0f to LocalFtpColors.current.background.copy(alpha = 0.94f),
                                         ),
                                     ),
                                 ),
@@ -740,7 +737,7 @@ private fun MixUpdateBanner(onIgnore: () -> Unit, onUpdate: () -> Unit) {
         ) { Text("Ignore") }
         TextButton(
             onClick = onUpdate,
-            colors = ButtonDefaults.textButtonColors(contentColor = BrandTeal),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         ) { Text("Update") }
     }
 }
@@ -1327,7 +1324,7 @@ private fun MixActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1345,7 +1342,7 @@ private fun MixActionSheet(
                 "Play Next",
                 "Insert $trackCount tracks after current",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNextAll,
             )
             MixSheetAction(
@@ -1362,7 +1359,7 @@ private fun MixActionSheet(
                 Color(0xFF888888),
                 onDownloadAll,
             )
-            MixSheetAction("Refresh Mix", "Regenerate this mix", Icons.Default.Refresh, BrandTeal, onRefresh)
+            MixSheetAction("Refresh Mix", "Regenerate this mix", Icons.Default.Refresh, MaterialTheme.colorScheme.primary, onRefresh)
         }
     }
 }
@@ -1380,7 +1377,7 @@ private fun MixTrackActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1416,7 +1413,7 @@ private fun MixTrackActionSheet(
                 "Play Next",
                 "Insert at top of Priority Queue",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNext,
             )
             MixSheetAction(

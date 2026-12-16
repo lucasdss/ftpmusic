@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
             val settingsViewModel: SettingsViewModel = hiltViewModel()
             val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
             FtpmusicTheme(
+                themeId = settingsState.coverStylePackId,
                 typographyPrefs = settingsState.typographyPrefs,
                 listChromePrefs = settingsState.listChromePrefs,
                 playerChromePrefs = settingsState.playerChromePrefs,

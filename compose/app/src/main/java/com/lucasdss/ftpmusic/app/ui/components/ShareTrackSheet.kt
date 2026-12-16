@@ -1,5 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,8 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.repository.ShareExpiryPreset
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.spacing3XL
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingS
@@ -65,7 +67,7 @@ fun ShareTrackSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!preparing) onDismiss() },
         sheetState = sheetState,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(
@@ -199,7 +201,7 @@ fun ShareTrackSheet(
                     }
                 },
                 enabled = !preparing,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.Black),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = spacingXL())

@@ -1,8 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.FtpColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,14 +9,28 @@ import org.junit.Test
 class PartyModeChromeTest {
 
     @Test
-    fun `HostSpeaker uses teal speaker chrome`() {
-        assertEquals(BrandTeal, PartyModeChrome.accent(PartyListeningMode.HostSpeaker))
+    fun `HostSpeaker uses theme primary speaker chrome`() {
+        assertEquals(
+            FtpColors.Classic.primary,
+            PartyModeChrome.accent(PartyListeningMode.HostSpeaker),
+        )
+        assertEquals(
+            FtpColors.Futuristic.primary,
+            PartyModeChrome.accent(PartyListeningMode.HostSpeaker, FtpColors.Futuristic),
+        )
         assertEquals(PartyModeChrome.IconKind.Speaker, PartyModeChrome.iconKind(PartyListeningMode.HostSpeaker))
     }
 
     @Test
-    fun `ListenAlong uses purple headphones chrome`() {
-        assertEquals(BrandPurple, PartyModeChrome.accent(PartyListeningMode.ListenAlong))
+    fun `ListenAlong uses theme secondary headphones chrome`() {
+        assertEquals(
+            FtpColors.Classic.secondary,
+            PartyModeChrome.accent(PartyListeningMode.ListenAlong),
+        )
+        assertEquals(
+            FtpColors.Futuristic.secondary,
+            PartyModeChrome.accent(PartyListeningMode.ListenAlong, FtpColors.Futuristic),
+        )
         assertEquals(
             PartyModeChrome.IconKind.Headphones,
             PartyModeChrome.iconKind(PartyListeningMode.ListenAlong),

@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,10 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
 import com.lucasdss.ftpmusic.app.ui.DestructiveRed
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.StatusWarn
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.SectionCard
@@ -76,7 +76,7 @@ fun ServerSettingsScreen(
                     OutlinedTextField(
                         value = state.serverUrl,
                         onValueChange = viewModel::setServerUrl,
-                        label = { Text(stringResource(R.string.connect_field_url_label), color = Muted) },
+                        label = { Text(stringResource(R.string.connect_field_url_label), color = LocalFtpColors.current.muted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("settings_url"),
                         colors = settingsTextFieldColors(),
@@ -84,7 +84,7 @@ fun ServerSettingsScreen(
                         placeholder = {
                             Text(
                                 stringResource(R.string.connect_field_url_placeholder),
-                                color = NavUnselected,
+                                color = LocalFtpColors.current.navUnselected,
                             )
                         },
                     )
@@ -107,7 +107,7 @@ fun ServerSettingsScreen(
                     OutlinedTextField(
                         value = state.username,
                         onValueChange = viewModel::setUsername,
-                        label = { Text(stringResource(R.string.connect_field_username_label), color = Muted) },
+                        label = { Text(stringResource(R.string.connect_field_username_label), color = LocalFtpColors.current.muted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("settings_username"),
                         colors = settingsTextFieldColors(),
@@ -118,7 +118,7 @@ fun ServerSettingsScreen(
                     OutlinedTextField(
                         value = state.password,
                         onValueChange = viewModel::setPassword,
-                        label = { Text(stringResource(R.string.connect_field_password_label), color = Muted) },
+                        label = { Text(stringResource(R.string.connect_field_password_label), color = LocalFtpColors.current.muted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("settings_password"),
                         colors = settingsTextFieldColors(),
@@ -137,7 +137,7 @@ fun ServerSettingsScreen(
                                     } else {
                                         stringResource(R.string.connect_password_show)
                                     },
-                                    tint = Muted,
+                                    tint = LocalFtpColors.current.muted,
                                 )
                             }
                         },
@@ -151,12 +151,12 @@ fun ServerSettingsScreen(
                         ) {
                             if (state.isTesting) {
                                 CircularProgressIndicator(
-                                    color = BrandTeal,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                Text(stringResource(R.string.settings_server_test_label), color = BrandTeal)
+                                Text(stringResource(R.string.settings_server_test_label), color = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Button(
@@ -164,7 +164,7 @@ fun ServerSettingsScreen(
                                 if (viewModel.saveServerSettings()) onServerSettingsSaved()
                             },
                             modifier = Modifier.weight(1f).testTag("settings_server_save"),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(cornerS()),
                         ) { Text(stringResource(R.string.settings_server_save_label), color = Color.White) }
                     }
@@ -172,7 +172,7 @@ fun ServerSettingsScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             result,
-                            color = if (result.startsWith("✓")) BrandTeal else Color(0xFFFF6B6B),
+                            color = if (result.startsWith("✓")) MaterialTheme.colorScheme.primary else Color(0xFFFF6B6B),
                             fontSize = textLabelM(),
                             modifier = Modifier.testTag("settings_server_result"),
                         )

@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,10 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.lucasdss.ftpmusic.app.R
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Foreground
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssue
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueAction
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueKind
@@ -41,7 +40,7 @@ fun IssueStatusSheet(issues: List<AppIssue>, onDismiss: () -> Unit, onAction: (A
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         modifier = Modifier.testTag("issue_status_sheet"),
     ) {
         Column(
@@ -53,7 +52,7 @@ fun IssueStatusSheet(issues: List<AppIssue>, onDismiss: () -> Unit, onAction: (A
         ) {
             Text(
                 text = stringResource(R.string.issue_status_sheet_title),
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingS(),
                 fontWeight = FontWeight.Bold,
             )
@@ -81,14 +80,14 @@ private fun IssueStatusRow(issue: AppIssue, onAction: (AppIssueAction) -> Unit) 
     ) {
         Text(
             text = issue.title,
-            color = Foreground,
+            color = LocalFtpColors.current.foreground,
             fontSize = textLabelL(),
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(spacingS()))
         Text(
             text = issue.body,
-            color = Muted,
+            color = LocalFtpColors.current.muted,
             fontSize = textLabelM(),
         )
         if (actionLabel != null || (secondary != null && secondaryLabel != null)) {
@@ -98,7 +97,7 @@ private fun IssueStatusRow(issue: AppIssue, onAction: (AppIssueAction) -> Unit) 
                         onClick = { onAction(issue.action) },
                         modifier = Modifier.testTag("issue_status_action_${issue.id}"),
                     ) {
-                        Text(actionLabel, color = BrandTeal, fontSize = textLabelM())
+                        Text(actionLabel, color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                     }
                 }
                 if (secondary != null && secondaryLabel != null) {
@@ -106,7 +105,7 @@ private fun IssueStatusRow(issue: AppIssue, onAction: (AppIssueAction) -> Unit) 
                         onClick = { onAction(secondary) },
                         modifier = Modifier.testTag("issue_status_secondary_${issue.id}"),
                     ) {
-                        Text(secondaryLabel, color = BrandTeal, fontSize = textLabelM())
+                        Text(secondaryLabel, color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                     }
                 }
             }

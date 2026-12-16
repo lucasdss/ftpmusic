@@ -9,6 +9,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyHolder
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
+import com.lucasdss.ftpmusic.app.data.cover.CoverStylePackPreference
 import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.db.GenreMixDao
 import com.lucasdss.ftpmusic.app.data.db.LyricsCacheDao
@@ -102,7 +103,9 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel() = SettingsViewModel(
+    private fun createViewModel(
+        coverStylePackPreference: CoverStylePackPreference = mockk(relaxed = true),
+    ) = SettingsViewModel(
         context,
         cacheService,
         audioCacheEvictor,
@@ -125,7 +128,7 @@ class SettingsViewModelTest {
         mockk<com.lucasdss.ftpmusic.app.data.update.AppUpdateAvailabilityHolder>(relaxed = true).also {
             every { it.available } returns kotlinx.coroutines.flow.MutableStateFlow(null)
         },
-        mockk(relaxed = true), // coverStylePackPreference
+        coverStylePackPreference,
         mockk(relaxed = true), // coverCatalog
         mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
             every { probe.last } returns kotlinx.coroutines.flow.MutableStateFlow(null)
@@ -1188,6 +1191,97 @@ class SettingsViewModelTest {
         assertEquals(
             com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort.PLAY_COUNT_ASC,
             viewModel.state.value.albumTrackSort,
+        )
+    }
+
+    @Test
+    fun `init seeds coverStylePackId from preference anime`() {
+        val pref = mockk<CoverStylePackPreference>(relaxed = true)
+        every { pref.current() } returns "anime"
+        val catalog = mockk<com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog>(relaxed = true)
+        every { catalog.packs() } returns listOf(
+            com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog.Pack("classic", "Classic", true),
+            com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog.Pack("anime", "Anime", false),
+        )
+        val vm = SettingsViewModel(
+            context,
+            cacheService,
+            audioCacheEvictor,
+            castPreferences,
+            storage,
+            offlineModeManager,
+            networkPolicyHolder,
+            coverArtFallback,
+            playbackManager,
+            metadataDao,
+            lyricsCacheDao,
+            playlistDao,
+            genreMixDao,
+            trackDao,
+            metadataSyncWorker,
+            serverConfigStore,
+            serverProbe,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk<com.lucasdss.ftpmusic.app.data.update.AppUpdateAvailabilityHolder>(relaxed = true).also {
+                every { it.available } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+            },
+            pref,
+            catalog,
+            mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
+                every { probe.last } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+                coEvery { probe.probe() } returns null
+            },
+            mockk(relaxed = true),
+        )
+        assertEquals("anime", vm.state.value.coverStylePackId)
+        assertEquals(
+            listOf("classic" to "Classic", "anime" to "Anime"),
+            vm.state.value.coverStylePacks,
+        )
+    }
+
+    @Test
+    fun `setCoverStylePack updates state on success`() {
+        val pref = mockk<CoverStylePackPreference>(relaxed = true)
+        every { pref.current() } returns "classic" andThen "futuristic"
+        every { pref.set("futuristic") } returns true
+        val vm = createViewModel(coverStylePackPreference = pref)
+        assertEquals("classic", vm.state.value.coverStylePackId)
+
+        vm.setCoverStylePack("futuristic")
+
+        verify { pref.set("futuristic") }
+        assertEquals("futuristic", vm.state.value.coverStylePackId)
+        assertNull(vm.persistToast.value)
+    }
+
+    @Test
+    fun `setCoverStylePack blank is no-op`() {
+        val pref = mockk<CoverStylePackPreference>(relaxed = true)
+        every { pref.current() } returns "classic"
+        val vm = createViewModel(coverStylePackPreference = pref)
+
+        vm.setCoverStylePack("   ")
+
+        verify(exactly = 0) { pref.set(any()) }
+        assertEquals("classic", vm.state.value.coverStylePackId)
+    }
+
+    @Test
+    fun `setCoverStylePack fails closed when put returns false`() {
+        val pref = mockk<CoverStylePackPreference>(relaxed = true)
+        every { pref.current() } returns "classic"
+        every { pref.set("noir") } returns false
+        every { context.getString(any()) } returns "Could not save setting securely. Try again."
+        val vm = createViewModel(coverStylePackPreference = pref)
+
+        vm.setCoverStylePack("noir")
+
+        assertEquals("classic", vm.state.value.coverStylePackId)
+        assertEquals(
+            "Could not save setting securely. Try again.",
+            vm.persistToast.value,
         )
     }
 }

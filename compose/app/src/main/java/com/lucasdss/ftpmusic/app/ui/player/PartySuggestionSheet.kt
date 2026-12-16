@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +49,6 @@ import coil.compose.AsyncImage
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.party.PartySuggestion
 import com.lucasdss.ftpmusic.app.party.PartySuggestionAction
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
@@ -106,7 +107,7 @@ fun PartySuggestionInboxContent(
             stringResource(R.string.player_party_suggestion_inbox_title),
             fontWeight = FontWeight.SemiBold,
             fontSize = 18.sp,
-            color = BrandPurple,
+            color = MaterialTheme.colorScheme.secondary,
         )
         Spacer(Modifier.height(spacingS()))
         when {
@@ -193,7 +194,7 @@ private fun SuggestionCard(
                         contentScale = ContentScale.Crop,
                     )
                 } else {
-                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = BrandPurple)
+                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                 }
             }
             Spacer(Modifier.width(spacingM()))
@@ -321,7 +322,7 @@ private fun ResolvedSuggestionCard(suggestion: PartySuggestion) {
                     contentScale = ContentScale.Crop,
                 )
             } else {
-                Icon(Icons.Default.MusicNote, contentDescription = null, tint = BrandPurple)
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
             }
         }
         Spacer(Modifier.width(spacingM()))
@@ -340,7 +341,7 @@ private fun ResolvedSuggestionCard(suggestion: PartySuggestion) {
             if (suggestion.artist.isNotBlank()) {
                 Text(suggestion.artist, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(statusLabel, fontSize = 12.sp, color = BrandPurple)
+            Text(statusLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
         }
     }
 }

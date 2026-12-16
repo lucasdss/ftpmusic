@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.player
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,9 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.PlayerSeekStyle
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.interFontFamily
@@ -78,8 +78,8 @@ fun PlayerSeekBar(
     duration: Long,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    accent: Color = BrandTeal,
-    playedEnd: Color = BrandPurple,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    playedEnd: Color = MaterialTheme.colorScheme.secondary,
     hapticsEnabled: Boolean = true,
 ) {
     if (duration <= 0L) return
@@ -103,7 +103,7 @@ fun PlayerSeekBar(
             modifier = modifier.testTag("player_seek_gradient"),
             trackHeight = 4.dp,
             showKnob = true,
-            fillBrush = Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
+            fillBrush = Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
             trackColor = Color.White.copy(alpha = 0.15f),
             fillColor = null,
             hapticsEnabled = hapticsEnabled,
@@ -115,7 +115,7 @@ fun PlayerSeekBar(
             modifier = modifier.testTag("player_seek_capsule_thin"),
             trackHeight = adp(3.5f),
             showKnob = false,
-            fillBrush = Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
+            fillBrush = Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
             trackColor = Color.White.copy(alpha = 0.18f),
             fillColor = null,
             hapticsEnabled = hapticsEnabled,
@@ -129,7 +129,7 @@ fun PlayerSeekBar(
             showKnob = false,
             fillBrush = null,
             trackColor = Color.White.copy(alpha = 0.22f),
-            fillColor = accent.copy(alpha = 0.95f).takeIf { accent != BrandTeal }
+            fillColor = accent.copy(alpha = 0.95f).takeIf { accent != MaterialTheme.colorScheme.primary }
                 ?: Color.White.copy(alpha = 0.85f),
             hapticsEnabled = hapticsEnabled,
         )
@@ -144,7 +144,7 @@ fun MiniProgressStrip(
     style: PlayerSeekStyle,
     fraction: Float,
     modifier: Modifier = Modifier,
-    accent: Color = BrandTeal,
+    accent: Color = MaterialTheme.colorScheme.primary,
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
     val animated by animateFloatAsState(
@@ -165,11 +165,11 @@ fun MiniProgressStrip(
     }
     val fillBrush = when (style) {
         PlayerSeekStyle.AppleCapsule -> null
-        else -> Brush.horizontalGradient(listOf(BrandTeal, BrandPurple))
+        else -> Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
     }
     val fillSolid = when (style) {
         PlayerSeekStyle.AppleCapsule ->
-            if (accent != BrandTeal) accent.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.75f)
+            if (accent != MaterialTheme.colorScheme.primary) accent.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.75f)
         else -> null
     }
     Row(
@@ -311,7 +311,7 @@ private fun LinearSeekTrack(
                                 when {
                                     fillColor != null -> Modifier.background(fillColor)
                                     fillBrush != null -> Modifier.background(fillBrush)
-                                    else -> Modifier.background(BrandTeal)
+                                    else -> Modifier.background(MaterialTheme.colorScheme.primary)
                                 },
                             ),
                     )
@@ -335,13 +335,13 @@ private fun LinearSeekTrack(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 formatPlayerBarTime(shownPos),
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textBodyM(),
                 fontFamily = interFontFamily(),
             )
             Text(
                 "-${formatPlayerBarTime((duration - shownPos).coerceAtLeast(0))}",
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textBodyM(),
                 fontFamily = interFontFamily(),
             )

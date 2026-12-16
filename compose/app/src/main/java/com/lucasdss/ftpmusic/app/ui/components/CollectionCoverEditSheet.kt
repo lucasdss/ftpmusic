@@ -1,5 +1,9 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+
+import androidx.compose.material3.MaterialTheme
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -56,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,8 +80,6 @@ import com.lucasdss.ftpmusic.app.data.cover.CollectionCoverPackOrder
 import com.lucasdss.ftpmusic.app.data.cover.CoverStylePackPreference
 import com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog
 import com.lucasdss.ftpmusic.app.data.cover.UserCoverLibrary
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.spacing3XL
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
@@ -135,11 +138,21 @@ fun CollectionCoverEditSheet(
     }
     var loadedPackId by remember { mutableStateOf<String?>(null) }
     val browsingLoading = packBrowseIsLoading(browsingPackId, loadedPackId)
-    val activePack = remember { deps.coverStylePackPreference().current() }
-    val packThumbs = remember(activePack, subject, collectionName, dominantGenre) {
-        CollectionCoverPackOrder.orderedThumbs(
-            packs = catalog.packs(),
+    val activePack by deps.coverStylePackPreference().packId.collectAsStateWithLifecycle()
+    // Gallery: only packs with own assets (classic aliases anime — hide duplicate).
+    val galleryPacks = remember(catalog) { catalog.packsWithOwnCoverAssets() }
+    // Alias-only themes (classic → anime) highlight the asset-owning gallery thumb.
+    val highlightPackId = remember(activePack, galleryPacks) {
+        CollectionCoverPackOrder.galleryHighlightPackId(
             activePackId = activePack,
+            galleryPackIds = galleryPacks.map { it.id },
+            coverAssetPackId = catalog::coverAssetPackId,
+        )
+    }
+    val packThumbs = remember(activePack, subject, collectionName, dominantGenre, galleryPacks, highlightPackId) {
+        CollectionCoverPackOrder.orderedThumbs(
+            packs = galleryPacks,
+            activePackId = highlightPackId,
             resolveAsset = { packId ->
                 when (subject) {
                     CollectionCoverSubject.GENRE ->
@@ -199,7 +212,7 @@ fun CollectionCoverEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
         modifier = Modifier.semantics { testTag = "collection_cover_edit_sheet" },
     ) {
@@ -284,10 +297,10 @@ fun CollectionCoverEditSheet(
                                     .clip(RoundedCornerShape(8.dp))
                                     .border(
                                         1.dp,
-                                        if (thumb.packId == activePack) {
-                                            BrandTeal
+                                        if (thumb.packId == highlightPackId) {
+                                            MaterialTheme.colorScheme.primary
                                         } else {
-                                            BrandTeal.copy(alpha = 0.4f)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                                         },
                                         RoundedCornerShape(8.dp),
                                     )
@@ -308,7 +321,7 @@ fun CollectionCoverEditSheet(
                         onClick = onPickDerived,
                         modifier = Modifier.padding(horizontal = spacingXL()),
                     ) {
-                        Text("Track collage", color = BrandTeal)
+                        Text("Track collage", color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 HorizontalDivider(
@@ -369,14 +382,14 @@ fun CollectionCoverEditSheet(
                 CoverEditAction(
                     label = "From albums",
                     icon = Icons.Default.PhotoLibrary,
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     testTag = "collection_cover_edit_library",
                     onClick = onPickLibrary,
                 )
                 CoverEditAction(
                     label = "From Device",
                     icon = Icons.Default.Image,
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     testTag = "collection_cover_edit_device",
                     onClick = onPickDevice,
                 )
@@ -521,11 +534,11 @@ internal fun PackCoverBrowser(
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = BrandTeal,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("Back", color = BrandTeal)
+                Text("Back", color = MaterialTheme.colorScheme.primary)
             }
             Text(
                 packLabel,
@@ -543,7 +556,7 @@ internal fun PackCoverBrowser(
                         .weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(color = BrandTeal, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                 }
             }
 
@@ -618,7 +631,7 @@ private fun PackCoverTile(
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
-            .background(Surface)
+            .background(LocalFtpColors.current.surface)
             .clickable(
                 onClickLabel = "Use as cover",
                 role = Role.Button,

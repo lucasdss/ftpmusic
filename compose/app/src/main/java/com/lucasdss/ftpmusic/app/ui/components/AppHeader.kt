@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,19 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Foreground
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.issues.AppIssueHeaderState
 import com.lucasdss.ftpmusic.app.ui.player.CastButton
 
@@ -55,32 +52,29 @@ fun AppHeader(
     val logoSize = appHeaderLogoSize()
     val logoCorner = appHeaderLogoCorner()
     val logoShape = RoundedCornerShape(logoCorner)
+    val ftpColors = LocalFtpColors.current
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = spacingL(), vertical = spacingS()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ── Logo ──
+        // ── Logo (theme-tinted mark, ADR-0194) ──
         Box(
             modifier = Modifier
                 .size(logoSize)
                 .clip(logoShape)
-                .background(BrandBg)
-                .border(1.dp, BrandTeal.copy(alpha = 0.18f), logoShape)
+                .background(ftpColors.brandBg)
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), logoShape)
                 .shadow(
                     elevation = spacingXS(),
                     shape = logoShape,
-                    ambientColor = BrandTeal,
-                    spotColor = BrandTeal,
+                    ambientColor = MaterialTheme.colorScheme.primary,
+                    spotColor = MaterialTheme.colorScheme.primary,
                 )
                 .testTag("app_header_logo"),
             contentAlignment = Alignment.Center,
         ) {
-            androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.play_store_icon_512),
-                contentDescription = "FTP Music",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // Decorative: title Text already announces "FTP Music".
+            FtpMusicLogo(modifier = Modifier.fillMaxSize(), contentDescription = null)
         }
 
         Spacer(Modifier.width(spacingM()))
@@ -89,7 +83,7 @@ fun AppHeader(
         Column(modifier = Modifier.weight(2f)) {
             Text(
                 text = "FTP Music",
-                color = Foreground,
+                color = LocalFtpColors.current.foreground,
                 fontSize = textHeadingM(),
                 fontWeight = FontWeight.Bold,
                 fontFamily = outfitFontFamily(),
@@ -99,7 +93,7 @@ fun AppHeader(
             )
             Text(
                 text = "Flow Tempo Pulse",
-                color = BrandTeal,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = textLabelM(),
                 fontWeight = FontWeight.Medium,
                 fontFamily = outfitFontFamily(),
@@ -135,7 +129,7 @@ fun AppHeader(
                 Icon(
                     imageVector = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
                     contentDescription = null,
-                    tint = if (settingsSelected) BrandTeal else NavUnselected,
+                    tint = if (settingsSelected) MaterialTheme.colorScheme.primary else LocalFtpColors.current.navUnselected,
                     modifier = Modifier.size(adp(22f)),
                 )
             }

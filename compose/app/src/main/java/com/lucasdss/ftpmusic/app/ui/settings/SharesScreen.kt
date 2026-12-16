@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -52,11 +54,8 @@ import com.lucasdss.ftpmusic.app.data.repository.ManagedShare
 import com.lucasdss.ftpmusic.app.data.repository.ShareDeleteResult
 import com.lucasdss.ftpmusic.app.data.repository.ShareListResult
 import com.lucasdss.ftpmusic.app.data.repository.ShareRepository
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.SurfaceElevated
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.textBodyM
@@ -192,7 +191,7 @@ fun SharesScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Background)
+            .background(LocalFtpColors.current.background)
             .testTag("shares_screen"),
     ) {
         Row(
@@ -213,7 +212,7 @@ fun SharesScreen(
                     modifier = Modifier
                         .padding(end = 8.dp)
                         .size(18.dp),
-                    color = BrandTeal,
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 2.dp,
                 )
             } else {
@@ -221,14 +220,14 @@ fun SharesScreen(
                     onClick = { viewModel.refresh() },
                     modifier = Modifier.testTag("shares_refresh"),
                 ) {
-                    Text("Refresh", color = BrandTeal, fontSize = textLabelM())
+                    Text("Refresh", color = MaterialTheme.colorScheme.primary, fontSize = textLabelM())
                 }
             }
         }
 
         Text(
             text = stringResource(R.string.settings_shares_hint),
-            color = NavUnselected,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textBodyM(),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
@@ -239,7 +238,7 @@ fun SharesScreen(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.settings_shares_loading),
-                            color = NavUnselected,
+                            color = LocalFtpColors.current.navUnselected,
                         )
                     }
                 }
@@ -262,7 +261,7 @@ fun SharesScreen(
                                 Icon(
                                     Icons.Default.Share,
                                     contentDescription = null,
-                                    tint = NavUnselected,
+                                    tint = LocalFtpColors.current.navUnselected,
                                     modifier = Modifier.size(48.dp),
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -273,7 +272,7 @@ fun SharesScreen(
                                 )
                                 Text(
                                     stringResource(R.string.settings_shares_empty_hint),
-                                    color = NavUnselected,
+                                    color = LocalFtpColors.current.navUnselected,
                                     fontSize = textBodyM(),
                                     modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 32.dp),
                                 )
@@ -349,7 +348,7 @@ private fun SharesMessageBody(message: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
             message,
-            color = NavUnselected,
+            color = LocalFtpColors.current.navUnselected,
             fontSize = textBodyM(),
             modifier = Modifier.padding(horizontal = 32.dp),
         )
@@ -368,7 +367,7 @@ private fun ShareRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceElevated)
+            .background(LocalFtpColors.current.surfaceElevated)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("shares_row_${share.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -383,7 +382,7 @@ private fun ShareRow(
             )
             Text(
                 subtitle,
-                color = NavUnselected,
+                color = LocalFtpColors.current.navUnselected,
                 fontSize = textLabelM(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -397,7 +396,7 @@ private fun ShareRow(
             Icon(
                 Icons.Default.Share,
                 contentDescription = stringResource(R.string.settings_shares_reshare),
-                tint = BrandTeal,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         IconButton(

@@ -58,9 +58,6 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Surface
 import com.lucasdss.ftpmusic.app.ui.TextRole
 import com.lucasdss.ftpmusic.app.ui.art.ArtBackdrop
 import com.lucasdss.ftpmusic.app.ui.art.rememberCoverScheme
@@ -210,7 +207,7 @@ fun PlaylistDetailScreen(
                 Box(Modifier.fillMaxSize()) {
                     DetailBackButton(onBack = onBack)
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = BrandTeal)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
             } else if (state.error != null && state.playlist == null) {
@@ -223,7 +220,7 @@ fun PlaylistDetailScreen(
                         Text("Error: ${state.error}", color = Color(0xFF888888))
                         Spacer(Modifier.height(spacingS()))
                         TextButton(onClick = { viewModel.loadPlaylist(playlistId) }) {
-                            Text("Retry", color = BrandTeal)
+                            Text("Retry", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -271,7 +268,7 @@ fun PlaylistDetailScreen(
                                         colorStops = arrayOf(
                                             0.0f to Color.Transparent,
                                             0.62f to Color.Transparent,
-                                            1.0f to Background.copy(alpha = 0.94f),
+                                            1.0f to LocalFtpColors.current.background.copy(alpha = 0.94f),
                                         ),
                                     ),
                                 ),
@@ -340,7 +337,7 @@ fun PlaylistDetailScreen(
                                     .background(Color(0xFF252538))
                                     .border(
                                         1.dp,
-                                        Brush.horizontalGradient(listOf(BrandTeal, BrandPurple)),
+                                        Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                         RoundedCornerShape(cornerM()),
                                     )
                                     .clickable { showAddSongsSheet = true },
@@ -350,7 +347,7 @@ fun PlaylistDetailScreen(
                                     Icon(
                                         Icons.AutoMirrored.Filled.PlaylistAdd,
                                         null,
-                                        tint = BrandTeal,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(knobSize()),
                                     )
                                     Spacer(Modifier.width(spacingS()))
@@ -410,7 +407,7 @@ fun PlaylistDetailScreen(
                                     },
                                     label = { Text(if (editMode) "Done" else "Edit") },
                                     colors = AssistChipDefaults.assistChipColors(
-                                        labelColor = if (editMode) BrandTeal else Color.White,
+                                        labelColor = if (editMode) MaterialTheme.colorScheme.primary else Color.White,
                                         containerColor = Color(0xFF252538),
                                     ),
                                 )
@@ -434,11 +431,11 @@ fun PlaylistDetailScreen(
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedTextColor = Color.White,
                                     unfocusedTextColor = Color.White,
-                                    focusedBorderColor = BrandTeal,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                                     unfocusedBorderColor = Color.Transparent,
                                     focusedContainerColor = Color(0xFF1C1C1C),
                                     unfocusedContainerColor = Color(0xFF1C1C1C),
-                                    cursorColor = BrandTeal,
+                                    cursorColor = MaterialTheme.colorScheme.primary,
                                 ),
                             )
                             if (editMode && selectedEditIds.isNotEmpty()) {
@@ -480,7 +477,7 @@ fun PlaylistDetailScreen(
                                     Box(
                                         Modifier.height(adp(42f)).clip(RoundedCornerShape(cornerM()))
                                             .background(
-                                                Brush.linearGradient(listOf(BrandTeal, BrandPurple)),
+                                                Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
                                             )
                                             .clickable { showAddSongsSheet = true }
                                             .padding(horizontal = spacingXL()),
@@ -557,7 +554,7 @@ fun PlaylistDetailScreen(
                                         Icon(
                                             if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
                                             contentDescription = if (isSelected) "Selected" else "Not selected",
-                                            tint = if (isSelected) BrandTeal else Color(0xFF666666),
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFF666666),
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -1052,7 +1049,7 @@ private fun PlaylistActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1068,21 +1065,21 @@ private fun PlaylistActionSheet(
                 "Add Songs",
                 "Add tracks to this playlist",
                 Icons.Default.Add,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onAddSongs,
             )
             PlaylistSheetAction(
                 "Play Next",
                 "Insert all tracks after current",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNextAll,
             )
             PlaylistSheetAction(
                 "Add to Queue",
                 "Add all tracks to play queue",
                 Icons.AutoMirrored.Filled.QueueMusic,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddToQueue,
             )
             PlaylistSheetAction(
@@ -1096,14 +1093,14 @@ private fun PlaylistActionSheet(
                 "Download All",
                 "Save all tracks for offline listening",
                 Icons.Default.Download,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onDownloadAll,
             )
             PlaylistSheetAction(
                 "Sync from Server",
                 "Pull latest tracks from server",
                 Icons.Outlined.Sync,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onSyncFromServer,
             )
             PlaylistSheetAction(

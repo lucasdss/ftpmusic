@@ -1,5 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -79,12 +81,7 @@ import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
-import com.lucasdss.ftpmusic.app.ui.BrandBg
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.Muted
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.adp
 import com.lucasdss.ftpmusic.app.ui.components.ConfirmationSheet
 import com.lucasdss.ftpmusic.app.ui.components.MetricRow
@@ -176,18 +173,18 @@ fun LastFmSettingsScreen(
                                 )
                             }
                         },
-                        placeholder = { Text("from last.fm/api", color = NavUnselected) },
+                        placeholder = { Text("from last.fm/api", color = LocalFtpColors.current.navUnselected) },
                     )
                     if (state.lastFmKeySaved) {
                         Spacer(Modifier.height(4.dp))
-                        Text("Key saved", color = BrandTeal, fontSize = textLabelS())
+                        Text("Key saved", color = MaterialTheme.colorScheme.primary, fontSize = textLabelS())
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacingS())) {
                         Button(
                             onClick = { viewModel.setLastFmApiKey(lastFmDraft) },
                             modifier = Modifier.weight(1f).testTag("settings_lastfm_save"),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(cornerS()),
                         ) { Text("Save", color = Color.White) }
                         OutlinedButton(
@@ -197,7 +194,7 @@ fun LastFmSettingsScreen(
                             },
                             modifier = Modifier.weight(1f).testTag("settings_lastfm_clear"),
                             shape = RoundedCornerShape(cornerS()),
-                        ) { Text("Clear", color = BrandTeal) }
+                        ) { Text("Clear", color = MaterialTheme.colorScheme.primary) }
                     }
                 }
             }

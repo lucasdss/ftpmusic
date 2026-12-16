@@ -73,11 +73,7 @@ import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsSort
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.util.TextHtml
 import com.lucasdss.ftpmusic.app.ui.*
-import com.lucasdss.ftpmusic.app.ui.Background
-import com.lucasdss.ftpmusic.app.ui.BrandPurple
-import com.lucasdss.ftpmusic.app.ui.BrandTeal
-import com.lucasdss.ftpmusic.app.ui.NavUnselected
-import com.lucasdss.ftpmusic.app.ui.Surface
+import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailActionRow
@@ -136,13 +132,13 @@ fun ArtistDetailScreen(
     }
 
     if (state.isLoading && state.albums.isEmpty() && state.tracks.isEmpty() && state.error == null) {
-        Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = BrandTeal)
+        Box(Modifier.fillMaxSize().background(LocalFtpColors.current.background), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
     if (state.error != null && state.albums.isEmpty() && state.tracks.isEmpty()) {
-        Box(Modifier.fillMaxSize().background(Background)) {
+        Box(Modifier.fillMaxSize().background(LocalFtpColors.current.background)) {
             DetailBackButton(onBack = onBack)
             Column(
                 Modifier.align(Alignment.Center).padding(horizontal = spacing2XL()),
@@ -151,7 +147,7 @@ fun ArtistDetailScreen(
                 Text(state.error ?: "Couldn't load artist", color = Color.White)
                 Spacer(Modifier.height(spacingM()))
                 TextButton(onClick = { viewModel.loadArtist(artistId) }) {
-                    Text("Retry", color = BrandTeal, fontWeight = FontWeight.SemiBold)
+                    Text("Retry", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -252,7 +248,7 @@ fun ArtistDetailScreen(
                                         colorStops = arrayOf(
                                             0.0f to Color.Transparent,
                                             0.62f to Color.Transparent,
-                                            1.0f to Background.copy(alpha = 0.94f),
+                                            1.0f to LocalFtpColors.current.background.copy(alpha = 0.94f),
                                         ),
                                     ),
                                 ),
@@ -330,7 +326,7 @@ fun ArtistDetailScreen(
                             if (showAbout) {
                                 Text(
                                     text = stringResource(R.string.artist_about),
-                                    color = BrandTeal,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontSize = textLabelM(),
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
@@ -360,7 +356,7 @@ fun ArtistDetailScreen(
                             ) {
                                 Text(
                                     if (state.isDesired) "Remove from Desired" else "Add to Desired",
-                                    color = BrandTeal,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -405,7 +401,7 @@ fun ArtistDetailScreen(
                                         ) {
                                             Text(
                                                 sa.name.take(1).uppercase(),
-                                                color = BrandTeal,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 fontSize = textHeadingL(),
                                                 fontWeight = FontWeight.Bold,
                                             )
@@ -428,7 +424,7 @@ fun ArtistDetailScreen(
                 TabRow(
                     selectedTabIndex = selectedTab,
                     containerColor = Color.Transparent,
-                    contentColor = BrandTeal,
+                    contentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("artist_tab_row"),
                 ) {
                     Tab(
@@ -439,7 +435,7 @@ fun ArtistDetailScreen(
                                 "Albums",
                                 fontSize = textBodyM(),
                                 fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selectedTab == 0) BrandTeal else Color(0xFF888888),
+                                color = if (selectedTab == 0) MaterialTheme.colorScheme.primary else Color(0xFF888888),
                             )
                         },
                     )
@@ -451,7 +447,7 @@ fun ArtistDetailScreen(
                                 "Songs",
                                 fontSize = textBodyM(),
                                 fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selectedTab == 1) BrandTeal else Color(0xFF888888),
+                                color = if (selectedTab == 1) MaterialTheme.colorScheme.primary else Color(0xFF888888),
                             )
                         },
                     )
@@ -715,7 +711,7 @@ private fun TracksTab(
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(
-                            color = BrandTeal,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp),
                             strokeWidth = 2.dp,
                         )
@@ -732,7 +728,7 @@ private fun TracksTab(
                     ) {
                         if (state.isLoadingMoreTracks) {
                             CircularProgressIndicator(
-                                color = BrandTeal,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.dp,
                             )
@@ -783,7 +779,7 @@ private fun ArtistSongsSortBar(sort: ArtistSongsSort, onClick: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Text(
             summary,
-            color = BrandTeal,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = textLabelM(),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -803,7 +799,7 @@ internal fun ArtistAboutSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
         modifier = Modifier.testTag("artist_biography_sheet"),
     ) {
@@ -893,7 +889,7 @@ private fun artistSongsSortSummary(sort: ArtistSongsSort): String = stringResour
 private fun ArtistSongsSortSheet(sort: ArtistSongsSort, onSelect: (ArtistSongsSort) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(
@@ -1046,7 +1042,7 @@ private fun ArtistActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1064,7 +1060,7 @@ private fun ArtistActionSheet(
                 "Play Next",
                 "Insert $trackCount tracks after current",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNextAll,
             )
             ArtistSheetAction(
@@ -1078,7 +1074,7 @@ private fun ArtistActionSheet(
                 "Add to Playlist",
                 "Save artist tracks to a playlist",
                 Icons.AutoMirrored.Filled.PlaylistAdd,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddAllToPlaylist,
             )
             ArtistSheetAction(
@@ -1106,7 +1102,7 @@ private fun ArtistTrackActionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Surface,
+        containerColor = LocalFtpColors.current.surface,
         shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
     ) {
         Column(Modifier.padding(bottom = spacing3XL())) {
@@ -1127,7 +1123,7 @@ private fun ArtistTrackActionSheet(
                         Modifier.size(iconLarge()).clip(RoundedCornerShape(cornerS())).background(Color(0xFF1E1E1E)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.MusicNote, null, tint = NavUnselected, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.MusicNote, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1159,7 +1155,7 @@ private fun ArtistTrackActionSheet(
                 "Play Next",
                 "Insert at top of Priority Queue",
                 Icons.Default.ArrowUpward,
-                BrandTeal,
+                MaterialTheme.colorScheme.primary,
                 onPlayNext,
             )
             ArtistSheetAction(
@@ -1173,7 +1169,7 @@ private fun ArtistTrackActionSheet(
                 "Add to Playlist",
                 "Save to an existing playlist",
                 Icons.AutoMirrored.Filled.PlaylistAdd,
-                BrandPurple,
+                MaterialTheme.colorScheme.secondary,
                 onAddToPlaylist,
             )
             ArtistSheetAction(
@@ -1236,7 +1232,7 @@ private fun AlbumsTab(state: ArtistDetailState, viewModel: ArtistDetailViewModel
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (state.isLoading) {
-                CircularProgressIndicator(color = BrandTeal)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             } else {
                 Text("No albums found", color = Color(0xFF666666), fontSize = textBodyM())
             }
