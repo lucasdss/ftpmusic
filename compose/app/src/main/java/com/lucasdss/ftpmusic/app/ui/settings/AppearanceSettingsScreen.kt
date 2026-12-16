@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
@@ -219,7 +220,7 @@ fun AppearanceSettingsScreen(
             SectionCard {
                 Text(
                     stringResource(R.string.settings_player_seek_style_sub),
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelS(),
                     modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                 )
@@ -305,7 +306,7 @@ fun AppearanceSettingsScreen(
                 SectionCard {
                     Text(
                         stringResource(R.string.settings_album_track_order_sub),
-                        color = Color(0xFF888888),
+                        color = LocalFtpColors.current.muted,
                         fontSize = textLabelS(),
                         modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                     )
@@ -458,6 +459,7 @@ private fun CoverStylePackOption(
                 )
             }
             ThemeSwatch(
+                packId = packId,
                 primary = colors.primary,
                 secondary = colors.secondary,
                 surface = colors.surface,
@@ -469,6 +471,7 @@ private fun CoverStylePackOption(
 
 @Composable
 private fun ThemeSwatch(
+    packId: String,
     primary: Color,
     secondary: Color,
     surface: Color,
@@ -476,7 +479,10 @@ private fun ThemeSwatch(
 ) {
     Row(
         // Preview dots are decorative; radio label carries theme identity.
-        modifier = modifier.clearAndSetSemantics { },
+        // Keep testTag only so compose tests can prove silence (no CD / not selectable).
+        modifier = modifier.clearAndSetSemantics {
+            testTag = "theme_swatch_$packId"
+        },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

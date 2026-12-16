@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -242,7 +243,7 @@ fun CollectionCoverEditSheet(
                 )
                 Text(
                     "Cover art",
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textBodyM(),
                 )
             }
@@ -268,7 +269,7 @@ fun CollectionCoverEditSheet(
             if (browsePack == null && packThumbs.isNotEmpty()) {
                 Text(
                     "Style packs",
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelS(),
                     modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingS()),
                 )
@@ -297,18 +298,19 @@ fun CollectionCoverEditSheet(
                                     .clip(RoundedCornerShape(8.dp))
                                     .border(
                                         1.dp,
-                                        if (thumb.packId == highlightPackId) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                        },
+                                        galleryThumbBorderColor(
+                                            highlighted = thumb.packId == highlightPackId,
+                                            primary = MaterialTheme.colorScheme.primary,
+                                            secondary = MaterialTheme.colorScheme.secondary,
+                                            unselected = LocalFtpColors.current.navUnselected,
+                                        ),
                                         RoundedCornerShape(8.dp),
                                     )
                                     .clickable { browsingPackId = thumb.packId },
                             )
                             Text(
                                 thumb.label,
-                                color = Color(0xFFAAAAAA),
+                                color = LocalFtpColors.current.muted,
                                 fontSize = textMicro(),
                                 modifier = Modifier.padding(top = 4.dp),
                             )
@@ -333,7 +335,7 @@ fun CollectionCoverEditSheet(
             if (browsePack == null && savedEntries.isNotEmpty()) {
                 Text(
                     "Saved",
-                    color = Color(0xFF888888),
+                    color = LocalFtpColors.current.muted,
                     fontSize = textLabelS(),
                     modifier = Modifier.padding(horizontal = spacingXL(), vertical = spacingS()),
                 )
@@ -476,6 +478,20 @@ private const val PACK_ASSET_CONTENT_TYPE = "pack-asset"
  */
 internal fun packBrowseIsLoading(selectedPackId: String?, loadedPackId: String?): Boolean =
     selectedPackId != null && selectedPackId != loadedPackId
+
+/**
+ * Gallery thumb border: near-white primaries (Noir) use [secondary] so the
+ * highlight still reads; unselected uses [unselected] instead of faded primary.
+ */
+internal fun galleryThumbBorderColor(
+    highlighted: Boolean,
+    primary: Color,
+    secondary: Color,
+    unselected: Color,
+): Color {
+    if (!highlighted) return unselected
+    return if (primary.luminance() > 0.6f) secondary else primary
+}
 
 /** TalkBack name for a bundled pack file, e.g. genres/thrash-metal.webp → "Genre, Thrash metal". */
 internal fun packAssetContentDescription(folder: String, fileName: String): String {

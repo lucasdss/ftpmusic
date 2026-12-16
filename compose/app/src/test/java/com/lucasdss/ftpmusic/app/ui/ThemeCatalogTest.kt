@@ -1,7 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import com.lucasdss.ftpmusic.app.ui.art.CoverScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -70,6 +69,22 @@ class ThemeCatalogTest {
         assertTrue(
             CoverScheme.contrastRatio(onAccentFor(noir.primary), noir.primary) >= 4.5f,
         )
+    }
+
+    @Test
+    fun `onAccentFor clears AA on primary and secondary for every pack`() {
+        for (id in ThemeCatalog.knownIds()) {
+            val c = ThemeCatalog.colors(id)
+            for ((role, fill) in listOf("primary" to c.primary, "secondary" to c.secondary)) {
+                val ink = onAccentFor(fill)
+                assertTrue(
+                    "$id $role onAccent must clear AA vs fill",
+                    CoverScheme.contrastRatio(ink, fill) >= 4.5f,
+                )
+            }
+        }
+        // Mid-luminance Vintage gold must not keep failing white-on-fill.
+        assertEquals(Color(0xFF101010), onAccentFor(FtpColors.Vintage.primary))
     }
 
     @Test

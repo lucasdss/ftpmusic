@@ -8,7 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import com.lucasdss.ftpmusic.app.ui.art.CoverScheme
 import com.lucasdss.ftpmusic.app.ui.theme.ProvideReduceMotion
 
 /**
@@ -51,9 +51,19 @@ val ftpColors: FtpColors
     @ReadOnlyComposable
     get() = LocalFtpColors.current
 
-/** Dark text on light fills (e.g. Noir near-white primary); else white. */
-internal fun onAccentFor(fill: Color): Color =
-    if (fill.luminance() > 0.4f) Color(0xFF101010) else Color.White
+/**
+ * Ink on accent fills (Material onPrimary / onSecondary). Prefers white when it
+ * clears WCAG AA (4.5:1); else near-dark `#101010`; else black for mid-luminance
+ * accents (Classic purple secondary) where both lighter inks fail (ADR-0194).
+ */
+internal fun onAccentFor(fill: Color): Color {
+    val light = Color.White
+    val dark = Color(0xFF101010)
+    val black = Color.Black
+    if (CoverScheme.contrastRatio(light, fill) >= 4.5f) return light
+    if (CoverScheme.contrastRatio(dark, fill) >= 4.5f) return dark
+    return black
+}
 
 @Composable
 fun FtpmusicTheme(

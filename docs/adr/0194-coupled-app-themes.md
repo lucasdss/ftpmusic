@@ -48,8 +48,8 @@ Classic-specific cover art generation; per-screen overrides.
   `CollectionCoverPackOrder.galleryHighlightPackId`.
 - Header / About `FtpMusicLogo` is decorative (`contentDescription = null`);
   splash announces `"FTP Music"` (standalone, no adjacent title).
-- Material `onPrimary` / `onSecondary` use `onAccentFor` so Noir near-white
-  fills get dark label ink.
+- Material `onPrimary` / `onSecondary` use `onAccentFor`: white when it clears
+  AA (4.5:1), else dark — covers Vintage gold and mid-luminance secondaries.
 - Every pack’s `navUnselected` stays ≥4.5:1 vs its background for
   unselected nav labels (Classic base `#888888`; inherited by other packs).
 - Watercolor overrides `surfaceChipIdle` (not Classic idle grey).
@@ -63,8 +63,8 @@ Classic-specific cover art generation; per-screen overrides.
   classic; blank `coverAssetPackId` → classic.
 - `CollectionCoverPackOrderTest` — gallery highlight classic → anime.
 - `ThemeCatalogTest` — known ids; unknown → Classic; primary/secondary
-  contrast ≥ 3:1; Noir `onAccentFor` dark; all packs `navUnselected` ≥4.5:1;
-  Watercolor `surfaceChipIdle` ≠ Classic.
+  contrast ≥ 3:1; all packs `onAccentFor(primary|secondary)` ≥4.5:1;
+  all packs `navUnselected` ≥4.5:1; Watercolor `surfaceChipIdle` ≠ Classic.
 - `ThemeSurfaceTokensComposeTest` — `queueTrackRowIdleBackground` /
   `artBackdropFallback` under Classic and Noir.
 - Catalog ↔ `ThemeCatalog.knownIds` parity (every `packs.json` id).

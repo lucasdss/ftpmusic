@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -168,6 +169,13 @@ class AppearanceSettingsScreenComposeTest {
         composeRule.onNode(
             hasStateDescription("Selected") and hasTestTag("settings_cover_pack_classic"),
         ).assertExists()
+        composeRule.onNodeWithTag("theme_swatch_classic", useUnmergedTree = true).assertExists()
+        // Swatch must not be its own selectable / spoken control.
+        composeRule.onNode(
+            hasTestTag("theme_swatch_classic") and hasStateDescription("Selected"),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Classic").assertDoesNotExist()
     }
 
     @Test

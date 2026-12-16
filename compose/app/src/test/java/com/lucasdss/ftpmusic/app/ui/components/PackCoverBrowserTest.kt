@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -77,6 +78,41 @@ class PackCoverBrowserTest {
         // classic aliases anime assets but browse loading keys on the selected pack id
         assertTrue(packBrowseIsLoading(selectedPackId = "classic", loadedPackId = "anime"))
         assertFalse(packBrowseIsLoading(selectedPackId = "classic", loadedPackId = "classic"))
+    }
+
+    @Test
+    fun `gallery thumb border uses secondary when primary is near white`() {
+        val noirPrimary = Color(0xFFE8E8F0)
+        val noirSecondary = Color(0xFFAAAAAA)
+        val unselected = Color(0xFF888888)
+        assertEquals(
+            noirSecondary,
+            galleryThumbBorderColor(
+                highlighted = true,
+                primary = noirPrimary,
+                secondary = noirSecondary,
+                unselected = unselected,
+            ),
+        )
+        assertEquals(
+            unselected,
+            galleryThumbBorderColor(
+                highlighted = false,
+                primary = noirPrimary,
+                secondary = noirSecondary,
+                unselected = unselected,
+            ),
+        )
+        val classicPrimary = Color(0xFF00C8B4)
+        assertEquals(
+            classicPrimary,
+            galleryThumbBorderColor(
+                highlighted = true,
+                primary = classicPrimary,
+                secondary = Color(0xFFB040E8),
+                unselected = unselected,
+            ),
+        )
     }
 
     @Test
