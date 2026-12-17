@@ -203,11 +203,14 @@ fun AlbumDetailScreen(
                         .semantics { testTag = "album_cover_art" },
                 ) {
                     if (artUrl != null) {
-                        AsyncImage(
-                            model = artUrl,
+                        CoverArtImage(
+                            url = artUrl,
                             contentDescription = state.album?.name,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                            fallbackArtist = state.album?.artist,
+                            fallbackAlbum = state.album?.name,
+                            decodeSize = 600.dp,
                         )
                     } else {
                         Box(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {

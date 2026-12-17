@@ -27,6 +27,7 @@ import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFiles
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.art.rememberThemedCoverModel
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 
 /**
@@ -91,17 +92,22 @@ fun ArtistAvatar(artistName: String, coverArtId: String?, size: Dp, modifier: Mo
     val sizePx = remember(size, density) {
         with(density) { size.roundToPx().coerceAtLeast(1) }
     }
+    val displayUrl = rememberThemedCoverModel(
+        sourceUrl = effectiveUrl,
+        sizePx = sizePx,
+        sourceKey = artistCacheKey,
+    )
 
     Box(
         modifier.size(size).clip(CircleShape).background(Color(0xFF1E1E1E)),
         contentAlignment = Alignment.Center,
     ) {
-        if (effectiveUrl != null) {
-            val request = remember(effectiveUrl, sizePx) {
+        if (displayUrl != null) {
+            val request = remember(displayUrl, sizePx) {
                 ImageRequest.Builder(context)
-                    .data(effectiveUrl)
+                    .data(displayUrl)
                     .size(sizePx)
-                    .memoryCacheKey("$effectiveUrl@$sizePx")
+                    .memoryCacheKey("$displayUrl@$sizePx")
                     .crossfade(false)
                     .build()
             }
@@ -111,6 +117,11 @@ fun ArtistAvatar(artistName: String, coverArtId: String?, size: Dp, modifier: Mo
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 onError = {
+                    if (displayUrl != effectiveUrl) {
+                        val themed = java.io.File(displayUrl)
+                        if (themed.isAbsolute) runCatching { themed.delete() }
+                        return@AsyncImage
+                    }
                     if (effectiveUrl == navidromeUrl) {
                         navidromeFailed = true
                     } else {

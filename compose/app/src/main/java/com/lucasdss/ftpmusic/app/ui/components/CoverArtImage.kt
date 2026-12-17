@@ -20,6 +20,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFiles
+import com.lucasdss.ftpmusic.app.ui.art.rememberThemedCoverModel
 
 /**
  * Cover art with an error-driven fallback chain.
@@ -73,12 +74,17 @@ fun CoverArtImage(
     }
 
     val modelUrl = if (!primaryFailed) url else fallbackUrl
-    if (modelUrl != null) {
-        val request = remember(modelUrl, sizePx) {
+    val displayUrl = rememberThemedCoverModel(
+        sourceUrl = modelUrl,
+        sizePx = sizePx,
+        sourceKey = modelUrl,
+    )
+    if (displayUrl != null) {
+        val request = remember(displayUrl, sizePx) {
             ImageRequest.Builder(context)
-                .data(modelUrl)
+                .data(displayUrl)
                 .size(sizePx)
-                .memoryCacheKey("$modelUrl@$sizePx")
+                .memoryCacheKey("$displayUrl@$sizePx")
                 .crossfade(false)
                 // List covers have no alpha — half decode RAM vs ARGB_8888 (Pass 7).
                 .bitmapConfig(Bitmap.Config.RGB_565)
@@ -90,6 +96,11 @@ fun CoverArtImage(
             modifier = modifier,
             contentScale = contentScale,
             onError = {
+                if (displayUrl != modelUrl) {
+                    // Corrupt themed file: drop it and keep showing original next frame.
+                    deleteLocalImagePath(displayUrl)
+                    return@AsyncImage
+                }
                 if (!primaryFailed) {
                     // Corrupt/truncated file:// cache: evict so next resolve can
                     // re-fetch remote (ADR-0096 / ADR-0100; ArtistAvatar parity).
@@ -101,4 +112,14 @@ fun CoverArtImage(
     } else {
         Box(modifier.background(Color(0xFF1A1A1A)))
     }
+}
+
+private fun deleteLocalImagePath(path: String?) {
+    if (path.isNullOrBlank()) return
+    val file = when {
+        path.startsWith("file:") -> java.io.File(path.removePrefix("file://"))
+        path.startsWith("/") -> java.io.File(path)
+        else -> return
+    }
+    runCatching { file.delete() }
 }

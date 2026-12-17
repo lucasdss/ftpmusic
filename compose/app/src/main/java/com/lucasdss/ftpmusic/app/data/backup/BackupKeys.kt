@@ -31,6 +31,7 @@ object BackupKeys {
         SecureStorage.KEY_SESSION_AUTOPLAY_ENABLED,
         SecureStorage.KEY_COVER_ART_QUOTA_MB,
         SecureStorage.KEY_COVER_STYLE_PACK,
+        SecureStorage.KEY_THEMED_COVER_ART,
         SecureStorage.KEY_AUDIO_CACHE_MAX_BYTES,
         SecureStorage.KEY_SYNC_INTERVAL_HOURS,
         SecureStorage.KEY_HOME_RECENT_TTL_MINUTES,

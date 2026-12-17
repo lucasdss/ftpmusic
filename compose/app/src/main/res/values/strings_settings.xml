@@ -83,6 +83,8 @@
     <string name="settings_theme_classic_label">Classic (default)</string>
     <string name="settings_theme_active">Active</string>
     <string name="settings_theme_tap">Tap to use this theme</string>
+    <string name="settings_themed_cover_art">Style album and artist art</string>
+    <string name="settings_themed_cover_art_sub">Apply the active theme look to album and artist images. Cached on this phone; Classic leaves art unchanged.</string>
     <string name="settings_player_haptics">Player haptics</string>
     <string name="settings_player_haptics_sub">Scrub ticks, and a short confirmation on play, pause, and skip.</string>
     <string name="settings_player_haptics_sub_system_off">System Touch feedback is off, so this currently has no effect.</string>
