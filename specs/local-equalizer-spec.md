@@ -1,107 +1,46 @@
 # Spec: Local equalizer (Symfonium-class trajectory)
 
 Research: [docs/REPLAYGAIN_LOUDNESS_RESEARCH.md](../docs/REPLAYGAIN_LOUDNESS_RESEARCH.md).
-Peer bar: [Symfonium Advanced EQ](https://docs.symfonium.app/wiki/other/advanced-equalizer-autoeq/).
-
-## Problem
-
-FTP Music has no in-app EQ. Symfonium’s local PEQ/GEQ/AutoEQ is the product bar.
-Users need headphone/speaker tuning independent of loudness leveling.
 
 ## Goals
 
-1. Local-only DSP equalizer on ExoPlayer via Media3 `AudioProcessor`.
-2. Ship **EQ-0.5** this cut (uno-reverse): 10-band GEQ + preamp + on/off +
-   Flat/Bass/Treble chips (hardcoded). **Global** profile (not per-output yet).
-3. Per-output persistence deferred to EQ-1.1 after HITL.
-4. Entry: **Now Playing → Equalizer** only (Settings leaf deferred).
-5. Keep EQ separate from ReplayGain loudness (distinct toggles).
-6. Document EQ-2 (PEQ) and EQ-3 (AutoEQ import) as follow-on phases.
+1. Local-only Media3 `AudioProcessor` GEQ on ExoPlayer.
+2. **Global active curve** always applies until a more specific output profile exists.
+3. **Named presets** (save / load / delete) — library only; Load writes into the
+   current output (or global).
+4. **Per-output profiles** (Symfonium): phone speaker / wired / BT / USB keys;
+   route change loads that profile; unknown → global default.
+5. Keep EQ separate from ReplayGain loudness.
+6. Entry: Now Playing → Equalizer.
 
-## Non-goals (v1 / EQ-1)
+## Non-goals (this cut)
 
+- Custom Daily Mix / Genre EQ binds (deferred).
 - Cast / UPnP / party web EQ.
-- 64-band expert PEQ, crossfeed, compressor, virtualizer, Hi-Res/DSD engine.
-- Embedding the full AutoEQ database in EQ-1.
-- Android system `Equalizer` AudioEffect as the sole engine (optional fallback
-  only if Media3 processor proves unworkable on a device class — prefer custom
-  biquad processor for parity with Symfonium’s independent DSP).
+- PEQ / AutoEQ (EQ-2 / EQ-3).
 
-## Architecture
+## Resolution
 
 ```text
-ExoPlayer → DefaultAudioSink → [EqualizerAudioProcessor] → device
-                ↑
-         EqualizerController (bands, preamp, enabled, active output id)
+1. If current output has a saved profile → use it
+2. Else → global / default profile
 ```
-
-- Install processor in a `DefaultRenderersFactory` subclass used when building
-  the local ExoPlayer in `MediaService`.
-- PCM-16 stereo path; pass-through when EQ disabled.
-- Band updates must be thread-safe vs `queueInput` (lock or atomic profile swap).
-
-## EQ-0.5 product shape (this cut)
-
-| Control | Spec |
-| --- | --- |
-| Bands | 10 fixed ISO-ish centers: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz |
-| Gain per band | −12 … +12 dB |
-| Preamp | −12 … +12 dB (default 0) |
-| Enabled | Boolean; when off, processor is inactive pass-through |
-| Presets | Chips only: Flat / Bass / Treble (hardcoded curves; no named preset DB) |
-| Persistence | Global SharedPreferences (one profile) |
-
-## Uno-reverse (2026-12-16)
-
-Cut from this sprint: per-output maps, user preset library, Settings duplicate
-entry, system Equalizer fallback engine, spectral band-energy tests. Keep Media3
-processor trajectory for EQ-2 PEQ / EQ-3 AutoEQ.
-
-## UI
-
-- Hero: one EQ surface — band sliders + preamp + enable; no card clutter.
-- Empty/disabled: clear “Equalizer off” state; sliders inert or dimmed.
-- A11y: each band has content description with frequency and gain; TalkBack
-  adjustable.
-- Respect reduced-motion; no decorative animation required for EQ-1.
 
 ## Persistence
 
-- SharedPreferences or DataStore JSON: map `outputKey → EqualizerProfile`.
-- Profile: `enabled`, `preampDb`, `bands: FloatArray(10)`, `name?`.
-- Named presets stored separately from per-output active profile.
-
-## Interaction with loudness
-
-- RG adjusts `ExoPlayer.volume`; EQ shapes PCM in the sink.
-- Order: decode → EQ processor → volume/sink. Do not fold RG into EQ bands.
-- Cast: EQ processor not in remote path (CastPlayer); no-op.
-
-## Phases after EQ-1
-
-| Phase | Deliverable |
-| --- | --- |
-| EQ-2 | Parametric bands (freq, Q, gain); optional L/R; migrate GEQ as starting curve |
-| EQ-3 | AutoEQ / APO `GraphicEQ.txt` import; optional curated headphone pack |
+SharedPreferences `ftpmusic_equalizer`: legacy flat keys + JSON maps for
+`output_profiles_json` and `named_presets_json`.
 
 ## Edge cases
 
 | Case | Behavior |
 | --- | --- |
-| Route change mid-track | Load that output’s saved profile without stopping playback |
-| Unknown output | Fall back to phone-speaker profile or Flat |
-| Process death | Restore last active output profile |
-| Extreme boosts | Preamp + band sum may clip; document; EQ-2+ limiter optional |
-
-## Tests
-
-- Processor: disabled = bit-identical pass-through of silence/fixture buffer.
-- Band gain changes alter energy in expected bands (unit on biquad coeffs).
-- Profile serialize/deserialize; per-output switch.
-- Controller ignores apply while casting flag set.
+| Unknown output | Load global default (flat if never seeded) |
+| Same output callback | No-op (do not clobber in-flight edits) |
+| Named preset Load | Writes into the active output profile |
+| Cast | Processor still installed on local Exo; remote path unaffected |
 
 ## Success
 
-User can open Equalizer from Now Playing, boost bass on headphones, save a
-preset, and hear the change on local Exo only — without breaking volume slider
-or ReplayGain.
+User edits EQ for the current output, saves named presets, and hears the curve
+switch when plugging in headphones — without Mix×Output matrix complexity.

@@ -216,8 +216,20 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         /** Dislike of the current song skips to the next one. Missing key means on. */
         const val KEY_DISLIKE_SKIP_CURRENT = "dislike_skip_current"
 
-        /** OpenSubsonic ReplayGain loudness leveling. Missing key means off (until library coverage rises). */
+        /**
+         * Loudness mode: off | automatic | track | album.
+         * Legacy values `true`/`false` still accepted via [com.lucasdss.ftpmusic.app.playback.LoudnessMode.fromStorage].
+         */
         const val KEY_LOUDNESS_LEVELING = "playback_loudness_leveling"
+
+        /** When true, apply ReplayGain only for cached/downloaded local audio. Default false. */
+        const val KEY_LOUDNESS_CACHED_ONLY = "playback_loudness_cached_only"
+
+        /** Opt-in offline LUFS estimate for untagged local files. Default false. */
+        const val KEY_LOUDNESS_OFFLINE_LUFS = "playback_loudness_offline_lufs"
+
+        /** Last play context was an album (Automatic loudness). Default false. */
+        const val KEY_LOUDNESS_ALBUM_CONTEXT = "playback_loudness_album_context"
 
         /**
          * Session Autoplay for the current queue (Queue kill switch).

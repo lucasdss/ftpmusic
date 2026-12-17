@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.common.util.UnstableApi
 import com.lucasdss.ftpmusic.app.playback.eq.EqualizerAudioProcessor
 import com.lucasdss.ftpmusic.app.playback.eq.EqualizerController
+import com.lucasdss.ftpmusic.app.playback.eq.EqualizerOutputMonitor
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
@@ -1003,6 +1004,7 @@ class MediaService : MediaLibraryService() {
 
     /** ADR-0119: warm A2DP adds while service alive (complements manifest receiver). */
     private var btWarmAudioDeviceMonitor: BtWarmAudioDeviceMonitor? = null
+    private var eqOutputMonitor: EqualizerOutputMonitor? = null
 
     /** Last real media notification from Media3's provider callback — used to
      *  re-assert foreground in [onStartCommand] without flashing the
@@ -1359,6 +1361,7 @@ class MediaService : MediaLibraryService() {
                     item = mediaItem,
                     levelingOn = PlayerHolder.loudnessLevelingEnabled,
                     casting = PlayerHolder.isCasting,
+                    allowLocalFill = PlayerHolder.loudnessOfflineLufsEnabled,
                 )
 
                 // DownloadManager caches tracks on play-queue enqueue — no proxy involved in local playback
@@ -2594,14 +2597,21 @@ class MediaService : MediaLibraryService() {
             @OptIn(UnstableApi::class)
             val eqProcessor = EqualizerAudioProcessor()
             EqualizerController.attach(eqProcessor, this)
+            if (eqOutputMonitor == null) {
+                eqOutputMonitor = EqualizerOutputMonitor(this, audioManager).also { it.start() }
+            } else {
+                eqOutputMonitor?.refresh()
+            }
             val renderersFactory = object : DefaultRenderersFactory(this) {
                 override fun buildAudioSink(
                     context: Context,
                     enableFloatOutput: Boolean,
                     enableAudioTrackPlaybackParams: Boolean,
                 ): androidx.media3.exoplayer.audio.AudioSink {
+                    // EQ processor is PCM_16BIT-only — never enable float output here
+                    // or onConfigure throws UnhandledAudioFormatException.
                     return DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .setAudioProcessors(arrayOf(eqProcessor))
                         .build()
@@ -3054,6 +3064,8 @@ class MediaService : MediaLibraryService() {
             "service teardown reason=destroy pid=${android.os.Process.myPid()}",
         )
         MediaServiceStartRequest.clearForegroundLive()
+        eqOutputMonitor?.stop()
+        eqOutputMonitor = null
         // Persist state BEFORE any cleanup. State is snapshotted synchronously
         // here; the Room writes drain async on persistenceScope (never parking
         // main — an idle-stop teardown blocking main on Room was the 09-07
@@ -6488,6 +6500,7 @@ class MediaService : MediaLibraryService() {
                         item = player.currentMediaItem,
                         levelingOn = PlayerHolder.loudnessLevelingEnabled,
                         casting = false,
+                        allowLocalFill = PlayerHolder.loudnessOfflineLufsEnabled,
                     )
                 }
                 // C9: mirror host gain into session so SPA Now slider tracks the app.

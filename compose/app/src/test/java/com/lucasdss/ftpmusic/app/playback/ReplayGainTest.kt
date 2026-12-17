@@ -2,6 +2,7 @@ package com.lucasdss.ftpmusic.app.playback
 
 import android.os.Bundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,5 +83,109 @@ class ReplayGainTest {
     @Test
     fun `applyReplayGain with null player does not throw`() {
         ReplayGainUtil.applyReplayGain(null, trackGain = -3f, albumGain = null)
+    }
+
+    @Test
+    fun `automatic mode prefers album in album context`() {
+        assertEquals(
+            -6f,
+            ReplayGainUtil.selectGainForMode(
+                LoudnessMode.AUTOMATIC,
+                trackGain = -3f,
+                albumGain = -6f,
+                albumContext = true,
+            ),
+        )
+        assertEquals(
+            -3f,
+            ReplayGainUtil.selectGainForMode(
+                LoudnessMode.AUTOMATIC,
+                trackGain = -3f,
+                albumGain = -6f,
+                albumContext = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `album mode prefers album gain`() {
+        assertEquals(
+            -6f,
+            ReplayGainUtil.selectGainForMode(
+                LoudnessMode.ALBUM,
+                trackGain = -3f,
+                albumGain = -6f,
+                albumContext = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `legacy true storage maps to automatic`() {
+        assertEquals(LoudnessMode.AUTOMATIC, LoudnessMode.fromStorage("true"))
+        assertEquals(LoudnessMode.OFF, LoudnessMode.fromStorage("false"))
+        assertEquals(LoudnessMode.TRACK, LoudnessMode.fromStorage("track"))
+    }
+
+    @Test
+    fun `cached only gate via hasLocalAudio extras`() {
+        val remote = Bundle()
+        assertTrue(!ReplayGainUtil.hasLocalAudio(remote))
+        val local = Bundle().apply { putBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true) }
+        assertTrue(ReplayGainUtil.hasLocalAudio(local))
+    }
+
+    @Test
+    fun `local fill used when tags missing`() {
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, -3f)
+        }
+        val mult = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+        )
+        assertTrue(mult in 0.69f..0.72f)
+    }
+
+    @Test
+    fun `local fill ignored when tags present`() {
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, 0f)
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, -12f)
+        }
+        val mult = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+        )
+        assertEquals(1.0f, mult, 0.001f)
+    }
+
+    @Test
+    fun `cached only skip helper`() {
+        assertTrue(ReplayGainUtil.shouldSkipCachedOnly(true, Bundle()))
+        assertFalse(
+            ReplayGainUtil.shouldSkipCachedOnly(
+                true,
+                Bundle().apply { putBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true) },
+            ),
+        )
+        assertFalse(ReplayGainUtil.shouldSkipCachedOnly(false, Bundle()))
+    }
+
+    @Test
+    fun `off mode multiplier is identity`() {
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        assertEquals(
+            1f,
+            ReplayGainUtil.multiplierFromExtras(extras, mode = LoudnessMode.OFF),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `refreshLocalGainOnPlayer with null player does not throw`() {
+        ReplayGainUtil.refreshLocalGainOnPlayer(null, "t1", -3f, 0.8f)
     }
 }

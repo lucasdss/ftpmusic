@@ -185,13 +185,72 @@ fun PlaybackSettingsScreen(
                     onToggle = { viewModel.setContinuousPlayEnabled(it) },
                     testTagId = "settings_toggle_continuous_play",
                 )
-                SectionToggleRow(
-                    label = stringResource(R.string.settings_playback_loudness),
-                    subtitle = stringResource(R.string.settings_playback_loudness_sub),
-                    checked = state.loudnessLevelingEnabled,
-                    onToggle = { viewModel.setLoudnessLevelingEnabled(it) },
-                    testTagId = "settings_toggle_loudness_leveling",
+                Text(
+                    stringResource(R.string.settings_playback_loudness_mode),
+                    color = Color(0xFF888888),
+                    fontSize = textLabelS(),
+                    modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
                 )
+                OverwriteBehaviorOption(
+                    label = stringResource(R.string.settings_playback_loudness_mode_off),
+                    subtitle = stringResource(R.string.settings_playback_loudness_sub),
+                    selected = state.loudnessMode ==
+                        com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF,
+                    onClick = {
+                        viewModel.setLoudnessMode(
+                            com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF,
+                        )
+                    },
+                )
+                OverwriteBehaviorOption(
+                    label = stringResource(R.string.settings_playback_loudness_mode_automatic),
+                    subtitle = stringResource(R.string.settings_playback_loudness_mode_automatic_sub),
+                    selected = state.loudnessMode ==
+                        com.lucasdss.ftpmusic.app.playback.LoudnessMode.AUTOMATIC,
+                    onClick = {
+                        viewModel.setLoudnessMode(
+                            com.lucasdss.ftpmusic.app.playback.LoudnessMode.AUTOMATIC,
+                        )
+                    },
+                )
+                OverwriteBehaviorOption(
+                    label = stringResource(R.string.settings_playback_loudness_mode_track),
+                    subtitle = stringResource(R.string.settings_playback_loudness_mode_track_sub),
+                    selected = state.loudnessMode ==
+                        com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+                    onClick = {
+                        viewModel.setLoudnessMode(
+                            com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+                        )
+                    },
+                )
+                OverwriteBehaviorOption(
+                    label = stringResource(R.string.settings_playback_loudness_mode_album),
+                    subtitle = stringResource(R.string.settings_playback_loudness_mode_album_sub),
+                    selected = state.loudnessMode ==
+                        com.lucasdss.ftpmusic.app.playback.LoudnessMode.ALBUM,
+                    onClick = {
+                        viewModel.setLoudnessMode(
+                            com.lucasdss.ftpmusic.app.playback.LoudnessMode.ALBUM,
+                        )
+                    },
+                )
+                if (state.loudnessMode != com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF) {
+                    SectionToggleRow(
+                        label = stringResource(R.string.settings_playback_loudness_cached_only),
+                        subtitle = stringResource(R.string.settings_playback_loudness_cached_only_sub),
+                        checked = state.loudnessCachedOnly,
+                        onToggle = { viewModel.setLoudnessCachedOnly(it) },
+                        testTagId = "settings_toggle_loudness_cached_only",
+                    )
+                    SectionToggleRow(
+                        label = stringResource(R.string.settings_playback_loudness_offline_lufs),
+                        subtitle = stringResource(R.string.settings_playback_loudness_offline_lufs_sub),
+                        checked = state.loudnessOfflineLufs,
+                        onToggle = { viewModel.setLoudnessOfflineLufs(it) },
+                        testTagId = "settings_toggle_loudness_offline_lufs",
+                    )
+                }
                 SectionToggleRow(
                     label = stringResource(R.string.settings_playback_dislike_skip),
                     subtitle = stringResource(R.string.settings_playback_dislike_skip_sub),

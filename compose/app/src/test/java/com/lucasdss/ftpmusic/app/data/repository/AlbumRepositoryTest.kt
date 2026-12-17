@@ -63,4 +63,37 @@ class AlbumRepositoryTest {
         coEvery { api.getAlbum("missing", any()) } returns emptyMap()
         assertNull(repository.getAlbum("missing", "user", "pass"))
     }
+
+    @Test
+    fun `getAlbum parses OpenSubsonic replayGain onto tracks`() = runTest {
+        val mockResponse = mapOf(
+            "subsonic-response" to mapOf(
+                "album" to mapOf(
+                    "id" to "al-rg",
+                    "name" to "RG Album",
+                    "song" to listOf(
+                        mapOf(
+                            "id" to "tr-rg",
+                            "title" to "Loud",
+                            "bitRate" to 320,
+                            "replayGain" to mapOf(
+                                "trackGain" to -2.5,
+                                "albumGain" to -5.0,
+                                "trackPeak" to 0.85,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        coEvery { api.getAlbum("al-rg", any()) } returns mockResponse
+
+        val result = repository.getAlbum("al-rg", "user", "pass")
+        assertNotNull(result)
+        val track = result!!.tracks.single()
+        assertEquals(-2.5f, track.rgTrackGain)
+        assertEquals(-5.0f, track.rgAlbumGain)
+        assertEquals(0.85f, track.rgTrackPeak)
+        assertEquals(320, track.bitrate)
+    }
 }

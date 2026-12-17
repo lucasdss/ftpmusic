@@ -14,6 +14,7 @@ import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.repository.WaveformRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
+import io.mockk.every
 import io.mockk.mockk
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -115,7 +116,12 @@ internal class OfflineCachePlaybackStack(
             dir.mkdirs()
             val evictor = AdjustableCacheEvictor { 100L * 1024 * 1024 }
             val cache = SimpleCache(dir, evictor)
-            val offline = OfflineModeManager(mockk<SecureStorage>(relaxed = true))
+            // SecureStorage.put returns Boolean and OfflineModeManager fails closed —
+            // relaxed MockK defaults Boolean to false, so enable() would no-op.
+            val storage = mockk<SecureStorage>(relaxed = true)
+            every { storage.put(any(), any()) } returns true
+            every { storage.putAll(any()) } returns true
+            val offline = OfflineModeManager(storage)
             val service = CacheService(
                 mockk<TrackDao>(relaxed = true),
                 mockk<WaveformRepository>(relaxed = true),

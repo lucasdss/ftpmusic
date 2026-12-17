@@ -29,8 +29,16 @@ class PreferenceBootstrap @Inject constructor(
     }
 
     fun hydrateLoudnessLeveling() {
-        PlayerHolder.loudnessLevelingEnabled =
-            storage.get(SecureStorage.KEY_LOUDNESS_LEVELING)?.toBooleanStrictOrNull() ?: false
+        PlayerHolder.loudnessMode =
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.fromStorage(
+                storage.get(SecureStorage.KEY_LOUDNESS_LEVELING),
+            )
+        PlayerHolder.loudnessCachedOnly =
+            storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY)?.toBooleanStrictOrNull() ?: false
+        PlayerHolder.loudnessOfflineLufsEnabled =
+            storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS)?.toBooleanStrictOrNull() ?: false
+        PlayerHolder.loudnessAlbumContext =
+            storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT)?.toBooleanStrictOrNull() ?: false
     }
 
     fun hydrateCustomHeaders() {

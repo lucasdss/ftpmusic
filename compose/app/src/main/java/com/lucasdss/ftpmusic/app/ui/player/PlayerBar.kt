@@ -97,7 +97,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import androidx.media3.common.util.UnstableApi
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.playback.eq.EqualizerController
 import com.lucasdss.ftpmusic.app.playback.AutoBrowseIds
 import com.lucasdss.ftpmusic.app.party.PartyListeningMode
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
@@ -963,6 +965,7 @@ private fun PlayerNpOverlayHeader(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun NowPlayingOverflowMenu(
     expanded: Boolean,
@@ -982,6 +985,7 @@ private fun NowPlayingOverflowMenu(
     artistPublicRating: Double?,
 ) {
     val chrome = LocalPlayerChromePrefs.current
+    val eqActive = EqualizerController.isActiveCurve()
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (chrome.showSleepTimer && expanded) {
             OverflowSleepRow(
@@ -993,13 +997,24 @@ private fun NowPlayingOverflowMenu(
             )
         }
         OverflowMenuRow(
-            label = stringResource(R.string.player_equalizer_menu),
+            label = stringResource(
+                if (eqActive) {
+                    R.string.player_equalizer_menu_active
+                } else {
+                    R.string.player_equalizer_menu
+                },
+            ),
             icon = Icons.Default.Equalizer,
             onClick = {
                 onDismiss()
                 onEqualizer()
             },
             modifier = Modifier.testTag("now_playing_overflow_equalizer"),
+            tint = if (eqActive) {
+                LocalFtpColors.current.primary
+            } else {
+                LocalFtpColors.current.foreground.copy(alpha = 0.85f)
+            },
         )
         if (!trackId.isNullOrBlank()) {
             OverflowMenuRow(

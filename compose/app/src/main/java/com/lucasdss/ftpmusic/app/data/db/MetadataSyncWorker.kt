@@ -1265,8 +1265,13 @@ class MetadataSyncWorker(
                     val songs = parseGenreSongs(songList, genre.name)
                     if (songs.isNotEmpty()) {
                         genreMixDao.upsertSongs(songs)
-                        val trackRows = songs.map { it.toTrackEntity() }.distinctBy { it.id }
-                        trackDao.upsertTracksPreserveCache(trackRows)
+                        // Prefer full song maps (includes OpenSubsonic replayGain) over genre stubs.
+                        val trackRows = songList.mapNotNull { s ->
+                            parseSongMapToTrack(s as? Map<*, *> ?: return@mapNotNull null)
+                        }.distinctBy { it.id }
+                        if (trackRows.isNotEmpty()) {
+                            trackDao.upsertTracksPreserveCache(trackRows)
+                        }
                     }
                     if (songList.size < GENRE_SONG_FETCH_COUNT) break
                     offset += songList.size
@@ -1335,25 +1340,10 @@ class MetadataSyncWorker(
             )
         }
 
-    private fun CachedGenreSongEntity.toTrackEntity(): TrackEntity = TrackEntity(
-        id = id,
-        title = title,
-        artist = artist,
-        album = null,
-        albumId = albumId,
-        artistId = artistId,
-        genre = genre,
-        durationSeconds = duration,
-        trackNumber = trackNumber,
-        coverArtUrl = coverArt,
-        suffix = suffix,
-        contentType = contentType,
-    )
-
     private fun parseSongMapToTrack(m: Map<*, *>): TrackEntity? {
         val id = m["id"] as? String ?: return null
         rememberServerPlayStats(id, m)
-        val rg = m["replayGain"] as? Map<*, *>
+        val rg = com.lucasdss.ftpmusic.app.data.model.ReplayGainParse.fromSongMap(m)
         return TrackEntity(
             id = id,
             title = m["title"] as? String ?: "",
@@ -1369,10 +1359,11 @@ class MetadataSyncWorker(
             suffix = m["suffix"] as? String,
             contentType = m["contentType"] as? String,
             bitrate = (m["bitRate"] as? Number)?.toInt(),
-            rgTrackGain = (rg?.get("trackGain") as? Number)?.toFloat(),
-            rgAlbumGain = (rg?.get("albumGain") as? Number)?.toFloat(),
-            rgTrackPeak = (rg?.get("trackPeak") as? Number)?.toFloat()?.takeIf { it > 0f },
-            rgAlbumPeak = (rg?.get("albumPeak") as? Number)?.toFloat()?.takeIf { it > 0f },
+            path = m["path"] as? String,
+            rgTrackGain = rg.trackGain,
+            rgAlbumGain = rg.albumGain,
+            rgTrackPeak = rg.trackPeak,
+            rgAlbumPeak = rg.albumPeak,
         )
     }
 
@@ -1518,6 +1509,7 @@ class MetadataSyncWorker(
                 val id = m["id"] as? String ?: continue
                 rememberServerPlayStats(id, m)
                 starredTrackIds.add(id)
+                val rg = com.lucasdss.ftpmusic.app.data.model.ReplayGainParse.fromSongMap(m)
                 starredEntities.add(
                     TrackEntity(
                         id = id,
@@ -1534,6 +1526,10 @@ class MetadataSyncWorker(
                         suffix = m["suffix"] as? String,
                         contentType = m["contentType"] as? String,
                         path = m["path"] as? String,
+                        rgTrackGain = rg.trackGain,
+                        rgAlbumGain = rg.albumGain,
+                        rgTrackPeak = rg.trackPeak,
+                        rgAlbumPeak = rg.albumPeak,
                     ),
                 )
                 val rating = (m["userRating"] as? Number)?.toInt() ?: 0
@@ -1741,7 +1737,9 @@ class MetadataSyncWorker(
             // Pure network — DB writes are batched per chunk below so a full
             // resync issues a few large transactions instead of thousands of
             // tiny ones (Room readers stay responsive).
-            suspend fun fetchAlbumTracks(album: CachedAlbumEntity): List<CachedAlbumTrackEntity>? {
+            // Also builds TrackEntity rows with OpenSubsonic replayGain so loudness
+            // tags land in `tracks` (CachedAlbumTrackEntity has no rg_* columns).
+            suspend fun fetchAlbumTracks(album: CachedAlbumEntity): Pair<List<CachedAlbumTrackEntity>, List<TrackEntity>>? {
                 try {
                     val response = api.getAlbum(id = album.id, auth = params)
                     if (!authHelper.checkResponseStatus(response)) return null
@@ -1757,29 +1755,35 @@ class MetadataSyncWorker(
                     if (songs.isEmpty()) {
                         val expected = album.songCount
                         if (expected == null || expected > 0) return null
-                        return emptyList()
+                        return emptyList<CachedAlbumTrackEntity>() to emptyList()
                     }
 
-                    return songs.mapNotNull { s ->
-                        val m = s as? Map<*, *> ?: return@mapNotNull null
-                        val tid = m["id"] as? String ?: return@mapNotNull null
-                        CachedAlbumTrackEntity(
-                            id = tid, albumId = album.id,
-                            title = m["title"] as? String ?: "",
-                            artist = m["artist"] as? String,
-                            genre = m["genre"] as? String,
-                            year = (m["year"] as? Number)?.toInt(),
-                            artistId = m["artistId"] as? String,
-                            discNumber = (m["discNumber"] as? Number)?.toInt(),
-                            duration = (m["duration"] as? Number)?.toInt(),
-                            trackNumber = (m["track"] as? Number)?.toInt(),
-                            bitrate = (m["bitRate"] as? Number)?.toInt(),
-                            size = (m["size"] as? Number)?.toLong(),
-                            coverArt = m["coverArt"] as? String,
-                            suffix = m["suffix"] as? String,
-                            contentType = m["contentType"] as? String,
+                    val cached = ArrayList<CachedAlbumTrackEntity>(songs.size)
+                    val trackRows = ArrayList<TrackEntity>(songs.size)
+                    for (s in songs) {
+                        val m = s as? Map<*, *> ?: continue
+                        val tid = m["id"] as? String ?: continue
+                        cached.add(
+                            CachedAlbumTrackEntity(
+                                id = tid, albumId = album.id,
+                                title = m["title"] as? String ?: "",
+                                artist = m["artist"] as? String,
+                                genre = m["genre"] as? String,
+                                year = (m["year"] as? Number)?.toInt(),
+                                artistId = m["artistId"] as? String,
+                                discNumber = (m["discNumber"] as? Number)?.toInt(),
+                                duration = (m["duration"] as? Number)?.toInt(),
+                                trackNumber = (m["track"] as? Number)?.toInt(),
+                                bitrate = (m["bitRate"] as? Number)?.toInt(),
+                                size = (m["size"] as? Number)?.toLong(),
+                                coverArt = m["coverArt"] as? String,
+                                suffix = m["suffix"] as? String,
+                                contentType = m["contentType"] as? String,
+                            ),
                         )
+                        parseSongMapToTrack(m)?.let { trackRows.add(it) }
                     }
+                    return cached to trackRows
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.w(TAG, "Failed to sync tracks for ${album.id}: ${e.message}")
@@ -1805,8 +1809,8 @@ class MetadataSyncWorker(
                     coroutineScope {
                         chunk.map { album ->
                             async {
-                                val tracks = fetchAlbumTracks(album)
-                                if (tracks == null) {
+                                val result = fetchAlbumTracks(album)
+                                if (result == null) {
                                     failedCount.incrementAndGet()
                                     batchFailures.incrementAndGet()
                                     firstFailedAlbumId.compareAndSet(null, album.id)
@@ -1844,7 +1848,7 @@ class MetadataSyncWorker(
                                                 "fetched=${count.get()}",
                                         )
                                     }
-                                    emptyList<CachedAlbumTrackEntity>()
+                                    emptyList<CachedAlbumTrackEntity>() to emptyList<TrackEntity>()
                                 } else {
                                     consecutiveFailures.set(0)
                                     try {
@@ -1852,8 +1856,9 @@ class MetadataSyncWorker(
                                     } catch (e: Exception) {
                                         if (e is CancellationException) throw e
                                     }
+                                    val (cachedTracks, _) = result
                                     // Legit empty album: clear any stale cached tracks.
-                                    if (tracks.isEmpty()) {
+                                    if (cachedTracks.isEmpty()) {
                                         try {
                                             metadataDao.replaceAlbumTracks(album.id, emptyList())
                                             metadataDao.setAlbumSongCount(album.id, 0)
@@ -1861,7 +1866,7 @@ class MetadataSyncWorker(
                                             if (e is CancellationException) throw e
                                         }
                                     }
-                                    tracks
+                                    result
                                 }
                             }
                         }.awaitAll()
@@ -1874,11 +1879,12 @@ class MetadataSyncWorker(
                 } else {
                     trackLimiter.onBatchSuccess()
                 }
-                val allTracks = fetched.flatten()
-                if (allTracks.isNotEmpty()) {
-                    metadataDao.replaceAlbumTracksBatch(allTracks)
+                val allCached = fetched.flatMap { it.first }
+                val allLoudnessRows = fetched.flatMap { it.second }
+                if (allCached.isNotEmpty()) {
+                    metadataDao.replaceAlbumTracksBatch(allCached)
                     // Honest song_count from fetched list (ADR-0085).
-                    for ((albumId, tracks) in allTracks.groupBy { it.albumId }) {
+                    for ((albumId, tracks) in allCached.groupBy { it.albumId }) {
                         try {
                             metadataDao.setAlbumSongCount(albumId, tracks.size)
                         } catch (e: Exception) {
@@ -1886,9 +1892,17 @@ class MetadataSyncWorker(
                         }
                     }
                 }
-                val ok = fetched.count { it.isNotEmpty() }
+                if (allLoudnessRows.isNotEmpty()) {
+                    try {
+                        trackDao.upsertTracksPreserveCache(allLoudnessRows)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Log.w(TAG, "RG track upsert failed: ${e.message}")
+                    }
+                }
+                val ok = fetched.count { it.first.isNotEmpty() }
                 count.addAndGet(ok)
-                totalTracks.addAndGet(allTracks.size)
+                totalTracks.addAndGet(allCached.size)
                 val corpusCount = try {
                     trackDao.trackCountAll()
                 } catch (e: Exception) {

@@ -38,6 +38,14 @@ data class Track(
     val rgAlbumGain: Float? = null,
     val rgTrackPeak: Float? = null,
     val rgAlbumPeak: Float? = null,
+    /**
+     * True when a downloaded or auto-cached file is available on device
+     * (drives loudness "cached only" gate).
+     */
+    val hasLocalAudio: Boolean = false,
+    /** Client-measured LUFS fill when tags missing (Room); null = none. */
+    val rgLocalGain: Float? = null,
+    val rgLocalPeak: Float? = null,
 ) {
     val formattedDuration: String
         get() {

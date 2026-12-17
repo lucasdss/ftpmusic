@@ -8,3 +8,7 @@ output.zip
 
 # Generated Kotlin caches
 .kotlin/
+
+# NDK / CMake local build trees
+.cxx/
+app/.cxx/

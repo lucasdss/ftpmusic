@@ -1,134 +1,71 @@
 # Spec: ReplayGain loudness (Navidrome → local Exo)
 
 Research: [docs/REPLAYGAIN_LOUDNESS_RESEARCH.md](../docs/REPLAYGAIN_LOUDNESS_RESEARCH.md).
-Plan reference: Loudness (Navidrome) + local EQ (Symfonium-class).
 
 ## Problem
 
 Mixed playlists jump in loudness. Navidrome can expose OpenSubsonic
 `Child.replayGain` when files are tagged, but coverage varies by library.
-FTP Music historically never parsed or stored those fields; `ReplayGainUtil`
-was a dead path until this work.
 
 ## Goals
 
 1. Parse OpenSubsonic `replayGain` on song sync into Room and domain `Track`.
 2. Put gains/peaks on `MediaItem` extras when building the Dual/Exo queue.
 3. On local media-item transition, apply gain as
-   `effectiveVolume = userVolume × rgMultiplier` (never overwrite user volume alone).
-4. Settings → Playback toggle **Loudness leveling** (default **off** until the
-   operator’s library tag coverage is healthy; ops `rsgain` recommended).
-5. Prefer track gain; fall back to album gain; treat explicit `0` dB as valid.
-6. Reset multiplier to `1.0` when the current item has no usable gain.
-7. Peak-clamp boosts when peak is present; if peak missing, clamp gain boost to
-   +6 dB max (peaks are often sparsely tagged).
+   `effectiveVolume = userVolume × rgMultiplier`.
+4. Settings → Playback **loudness mode**: Off / Automatic / Track / Album
+   (default **Off**). Legacy boolean `true` migrates to Automatic.
+5. Optional **Cached and downloads only** gate.
+6. Optional **offline LUFS fill** (libebur128, MIT) for local files missing tags;
+   stores `rg_local_gain` / `rg_local_peak` in Room; never overwrites tags;
+   never measures remote streams; never writes MUSIC_DIR.
+7. Automatic: album journal context → album gain; else track gain.
+8. Peak-clamp boosts; missing peak → max +6 dB boost.
 
 ## Non-goals
 
-- Client LUFS analysis of streams.
-- Cast / party web listen-along leveling (document follow-ups only).
-- Writing tags into MUSIC_DIR from the app (ops: rsgain + ND scan).
-- Spotify-style Loud/Quiet LUFS presets.
-- Automatic track/album mode from play context (v1.1).
+- Client LUFS of remote streams.
+- Cast / party web leveling.
+- Writing tags into the music library from the app.
+- Spotify Loud/Quiet LUFS presets.
+- Mix/Genre EQ binding (EQ is separate; Symfonium per-output).
 
-## Data
+## Apply
 
-### OpenSubsonic shape
+`ReplayGainUtil.applyPlaybackVolume` considers mode, album context, cached-only,
+and optional local fill. Tags win over local fill.
 
-```json
-"replayGain": {
-  "trackGain": -9.3,
-  "albumGain": -9.26,
-  "trackPeak": 0.79,
-  "albumPeak": 1.0
-}
-```
+## Persistence
 
-Navidrome omits `baseGain` / `fallbackGain`. Empty object or missing fields =
-untagged.
-
-### Room (`TrackEntity`, migration AppDatabase 74 → 75)
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `rg_track_gain` | REAL nullable | dB |
-| `rg_album_gain` | REAL nullable | dB |
-| `rg_track_peak` | REAL nullable | linear peak > 0 |
-| `rg_album_peak` | REAL nullable | linear peak > 0 |
-
-### Extras keys (MediaItem)
-
-Keep existing reader keys in `MediaService`:
-
-- `replaygain_track_gain` (Float)
-- `replaygain_album_gain` (Float)
-- Add `replaygain_track_peak` / `replaygain_album_peak` when present.
-
-Writers: `QueueManager.buildMediaItem`, `PlaybackResumptionMapper` (and any
-other MediaItem builders that copy track metadata).
-
-### Parse
-
-In `MetadataSyncWorker.parseSongMapToTrack` (and equivalent song mappers):
-read nested `replayGain` map; coerce numbers; leave nulls when absent.
-
-## Apply (`ReplayGainUtil`)
-
-1. If Settings loudness off → do not change RG path (leave `rgMultiplier = 1`).
-2. If casting → no-op (Exo may be muted; receiver plays raw).
-3. Select gain: track if present (including 0), else album if present.
-4. Clamp raw dB to [−20, +20], then peak-limit positive gain:
-   - With peak `p`: max boost so `p × 10^(g/20) ≤ 1.0` (or ≤ 0.99).
-   - Without peak: max boost +6 dB.
-5. `rgMultiplier = 10^(g/20)`; store on `PlayerHolder` / small holder field.
-6. `exo.volume = (userVolume.coerceIn(0f, 1f) * rgMultiplier).coerceIn(0f, 1f)`.
-7. Missing gain → `rgMultiplier = 1f` and re-apply user volume.
-
-User / party `SET_VOLUME` must multiply by current `rgMultiplier`, not replace it.
-
-## Settings
-
-- Key: e.g. `playback_loudness_leveling` (SharedPreferences / existing settings store).
-- UI: `PlaybackSettingsScreen` SectionToggleRow; default `false` (uno-reverse 2026-12-16).
-- Changing toggle reapplies for current item immediately.
-
-## Uno-reverse (2026-12-16)
-
-Accepted cuts / fences:
-
-- Single `applyPlaybackVolume(user, item, levelingOn, casting)` for transition,
-  SET_VOLUME, settings toggle, cast-disconnect unmute.
-- Shared extras helper for `QueueManager` + `PlaybackResumptionMapper`.
-- Queue restore **rehydrates** RG from `TrackEntity` by id (no `queue_items` columns).
-- Treat `0` dB as valid; always reset on untagged transitions.
-- Defer Automatic track/album mode, Cast RG, client LUFS.
+- `playback_loudness_leveling` → mode key (`off|automatic|track|album`)
+- `playback_loudness_cached_only`
+- `playback_loudness_offline_lufs`
+- Room v76: `rg_local_gain`, `rg_local_peak`
 
 ## Edge cases
 
 | Case | Behavior |
 | --- | --- |
-| Untagged after tagged | Reset RG to 1.0 |
-| Cast connect | Skip RG; restore Exo volume rules unchanged (mute during cast) |
-| Cast disconnect | Re-apply RG for current item after unmute |
-| Party `setPartyVolume` | Treat as userVolume; keep × rgMultiplier |
-| Process death | Gains restored via Room → resumption extras |
-| Continuous Play rebuild | `buildMediaItem` must carry extras |
-
-## Ops prerequisite
-
-Recommend `rsgain easy` on the music volume + full ND scan when OpenSubsonic
-sampling shows low ReplayGain coverage. Client still ships for already-tagged
-tracks. Do not document hostnames, paths, or inventory counts in shared specs
-(see research note for generic measurement steps).
-
-## Tests
-
-- Parse map → Track fields (null / 0 / negative / peak).
-- `ReplayGainUtil` selection, clamp, peak limit, user×RG product, reset.
-- Extras round-trip from Track → MediaItem → apply.
-- Settings off leaves volume = userVolume.
+| playNext / addToQueue | MediaItem extras include RG + local fill + hasLocalAudio |
+| Process death | Album-context flag restored from SecureStorage |
+| Cached-only + remote stream | RG multiplier forced to 1 |
+| Offline LUFS decode failure | Write 0 dB local gain so the row leaves the workset |
+| Offline LUFS WorkManager | Re-enqueue only when `ok > 0` and batch was full |
+| Tags present | Local fill ignored |
+| pushContext / playStream | Album-context flag updates (radio clears) |
+| Genre populate INSERT OR REPLACE | Preserves rg_* (tags + local fill) |
+| Densify upsertTracksPreserveCache | Merges server RG tags; clears local when tags arrive |
+| Offline LUFS while queued | Exo MediaItem extras patched + volume re-applied |
+| getAlbum / search / starred / album-track sync | Parse `replayGain` into Track / Room (not only densify) |
+| Album detail cache path | Enrich Track from Room rg_* + hasLocalAudio before play |
+| Offline LUFS toggle off | Cancel unique WorkManager job |
+| Offline LUFS multi-batch | Continuation enqueue uses REPLACE (KEEP while RUNNING is no-op) |
+| Offline LUFS while casting | Patch `PlayerHolder.exoPlayer`, not CastPlayer |
+| EQ + float PCM | Local Exo sink forces float output off (EQ is PCM16) |
+| Playlist / album UI lists | Map Room rg_* (toPlaybackTrack / LoudnessTrackEnricher) |
 
 ## Success
 
-Local Exo plays tagged tracks at leveled loudness without fighting the volume
-slider; untagged tracks do not inherit sticky gain; Cast unchanged.
+User can choose Off/Automatic/Track/Album, optionally restrict to local audio,
+and optionally estimate loudness for untagged downloads — without leaking lab
+hosts/paths in docs.

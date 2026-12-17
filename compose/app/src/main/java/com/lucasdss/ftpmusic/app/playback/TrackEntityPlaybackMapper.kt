@@ -27,4 +27,7 @@ fun TrackEntity.toPlaybackTrack(): Track = Track(
     rgAlbumGain = rgAlbumGain,
     rgTrackPeak = rgTrackPeak,
     rgAlbumPeak = rgAlbumPeak,
+    hasLocalAudio = isDownloaded || !cachedFilePath.isNullOrBlank(),
+    rgLocalGain = rgLocalGain,
+    rgLocalPeak = rgLocalPeak,
 )

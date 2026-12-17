@@ -52,6 +52,9 @@ class QueueManager @Inject constructor(private val authHelper: SubsonicAuthHelpe
         rgAlbumGain: Float? = null,
         rgTrackPeak: Float? = null,
         rgAlbumPeak: Float? = null,
+        rgLocalGain: Float? = null,
+        rgLocalPeak: Float? = null,
+        hasLocalAudio: Boolean = false,
     ): MediaItem {
         // v46 guard: never build a cover URL from the literal "getCoverArt"
         // (stale persisted rows from the artwork bug).
@@ -77,7 +80,15 @@ class QueueManager @Inject constructor(private val authHelper: SubsonicAuthHelpe
                 // (artworkUri.lastPathSegment returns "getCoverArt" for full URLs).
                 if (safeCoverArt != null) putString("coverArtId", safeCoverArt)
                 with(ReplayGainUtil) {
-                    putReplayGainExtras(rgTrackGain, rgAlbumGain, rgTrackPeak, rgAlbumPeak)
+                    putReplayGainExtras(
+                        trackGain = rgTrackGain,
+                        albumGain = rgAlbumGain,
+                        trackPeak = rgTrackPeak,
+                        albumPeak = rgAlbumPeak,
+                        localGain = rgLocalGain,
+                        localPeak = rgLocalPeak,
+                        hasLocalAudio = hasLocalAudio,
+                    )
                 }
             },
         )

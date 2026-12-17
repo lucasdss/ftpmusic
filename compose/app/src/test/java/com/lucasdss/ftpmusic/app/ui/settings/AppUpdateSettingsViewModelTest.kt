@@ -84,6 +84,8 @@ class AppUpdateSettingsViewModelTest {
         every { prefsEditor.putInt(any(), any()) } returns prefsEditor
         every { prefsEditor.apply() } just Runs
         every { prefs.getLong(any(), any()) } returns 0
+        every { storage.put(any(), any()) } returns true
+        every { storage.putAll(any()) } returns true
         every { metadataSyncWorker.status } returns
             kotlinx.coroutines.flow.MutableStateFlow(SyncStatus())
         every { networkPolicyHolder.cellularMediaPolicy } returns
@@ -126,7 +128,10 @@ class AppUpdateSettingsViewModelTest {
         appUpdateAvailabilityHolder,
         mockk(relaxed = true), // coverStylePackPreference
         mockk(relaxed = true), // coverCatalog
-        mockk(relaxed = true), // partyHealthProbe
+        mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
+            every { probe.last } returns MutableStateFlow(null)
+            coEvery { probe.probe() } returns null
+        },
         mockk(relaxed = true), // partySessionController
     )
 

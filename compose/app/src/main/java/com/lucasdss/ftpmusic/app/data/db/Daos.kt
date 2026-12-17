@@ -35,6 +35,28 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     suspend fun getTrack(trackId: String): TrackEntity?
 
+    /**
+     * Local files missing OpenSubsonic ReplayGain and not yet filled by offline LUFS.
+     * Prefers user downloads, then any row with a cached file path.
+     */
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE rg_track_gain IS NULL AND rg_album_gain IS NULL AND rg_local_gain IS NULL
+          AND cached_file_path IS NOT NULL AND cached_file_path != ''
+          AND (is_downloaded = 1 OR is_auto_cached = 1)
+        ORDER BY is_downloaded DESC, last_played_at DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getTracksNeedingLocalLufs(limit: Int = 25): List<TrackEntity>
+
+    @Query(
+        "UPDATE tracks SET rg_local_gain = :gain, rg_local_peak = :peak WHERE id = :trackId " +
+            "AND rg_track_gain IS NULL AND rg_album_gain IS NULL",
+    )
+    suspend fun setLocalReplayGain(trackId: String, gain: Float, peak: Float?)
+
     /** Genre-only projection — waveform scrubber avoids SELECT * on track change. */
     @Query("SELECT genre FROM tracks WHERE id = :trackId")
     suspend fun getGenre(trackId: String): String?
@@ -88,23 +110,25 @@ interface TrackDao {
      *  Preserves all cache columns (cached_file_path, is_downloaded, is_auto_cached,
      *  cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type,
      *  path, size_bytes, created_at) via LEFT JOIN on the existing tracks row.
+     *  Also preserves ReplayGain + offline LUFS columns (rg_*).
      *  Also carries album_id, artist_id, duration, track_number, cover_art from the
      *  genre song source so genre-only tracks remain attributable to artist/album.
      *  COALESCE on album_id/artist_id/artist: the genre-song API may return null
      *  for these; preserve the existing tracks-table values instead of overwriting
      *  valid album/artist associations established by the album-track sync. */
     @Query(
-        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes) SELECT cgs.id, '' as server_id, cgs.title, COALESCE(cgs.artist, t.artist), t.album, COALESCE(cgs.album_id, t.album_id), COALESCE(cgs.artist_id, t.artist_id), cgs.genre, cgs.duration, COALESCE(cgs.track_number, t.track_number), COALESCE(t.disc_number, 1), cgs.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes FROM cached_genre_songs cgs LEFT JOIN tracks t ON cgs.id = t.id",
+        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak) SELECT cgs.id, '' as server_id, cgs.title, COALESCE(cgs.artist, t.artist), t.album, COALESCE(cgs.album_id, t.album_id), COALESCE(cgs.artist_id, t.artist_id), cgs.genre, cgs.duration, COALESCE(cgs.track_number, t.track_number), COALESCE(t.disc_number, 1), cgs.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak FROM cached_genre_songs cgs LEFT JOIN tracks t ON cgs.id = t.id",
     )
     suspend fun populateGenresFromCachedGenreSongs()
 
     /** Populate ALL track genres from cached_albums genre + cached_album_tracks.
      *  Preserves all cache columns via LEFT JOIN on the existing tracks row.
+     *  Also preserves ReplayGain + offline LUFS columns (rg_*).
      *  COALESCE on artist/artist_id: prefer album-track data but preserve existing
      *  tracks-table values when the album source lacks them (defensive; keeps the
      *  two populate* queries idempotent regardless of execution order). */
     @Query(
-        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes) SELECT cat.id, '' as server_id, cat.title, COALESCE(cat.artist, t.artist), COALESCE(ca.name, t.album), cat.album_id, COALESCE(cat.artist_id, t.artist_id), COALESCE(ca.genre, ''), cat.duration, cat.track_number, COALESCE(cat.disc_number, t.disc_number, 1), cat.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes FROM cached_album_tracks cat JOIN cached_albums ca ON cat.album_id = ca.id LEFT JOIN tracks t ON cat.id = t.id",
+        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak) SELECT cat.id, '' as server_id, cat.title, COALESCE(cat.artist, t.artist), COALESCE(ca.name, t.album), cat.album_id, COALESCE(cat.artist_id, t.artist_id), COALESCE(ca.genre, ''), cat.duration, cat.track_number, COALESCE(cat.disc_number, t.disc_number, 1), cat.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak FROM cached_album_tracks cat JOIN cached_albums ca ON cat.album_id = ca.id LEFT JOIN tracks t ON cat.id = t.id",
     )
     suspend fun populateAllTrackGenres()
 
@@ -342,6 +366,8 @@ interface TrackDao {
                     if (old == null) {
                         row
                     } else {
+                        val tagsArrived =
+                            row.rgTrackGain != null || row.rgAlbumGain != null
                         old.copy(
                             title = row.title.ifBlank { old.title },
                             artist = row.artist ?: old.artist,
@@ -358,6 +384,14 @@ interface TrackDao {
                             bitrate = row.bitrate ?: old.bitrate,
                             path = row.path ?: old.path,
                             musicbrainzId = row.musicbrainzId ?: old.musicbrainzId,
+                            // Prefer newly synced OpenSubsonic tags; keep existing when densify omits RG.
+                            rgTrackGain = row.rgTrackGain ?: old.rgTrackGain,
+                            rgAlbumGain = row.rgAlbumGain ?: old.rgAlbumGain,
+                            rgTrackPeak = row.rgTrackPeak ?: old.rgTrackPeak,
+                            rgAlbumPeak = row.rgAlbumPeak ?: old.rgAlbumPeak,
+                            // Tags supersede offline LUFS fill (apply path already prefers tags).
+                            rgLocalGain = if (tagsArrived) null else old.rgLocalGain,
+                            rgLocalPeak = if (tagsArrived) null else old.rgLocalPeak,
                         )
                     },
                 )

@@ -219,6 +219,9 @@ class QueuePersistenceManager @Inject constructor(
                 rgAlbumGain = e.rgAlbumGain,
                 rgTrackPeak = e.rgTrackPeak,
                 rgAlbumPeak = e.rgAlbumPeak,
+                hasLocalAudio = e.isDownloaded || !e.cachedFilePath.isNullOrBlank(),
+                rgLocalGain = e.rgLocalGain,
+                rgLocalPeak = e.rgLocalPeak,
             )
         }
         val urls = entities.map { it.url }

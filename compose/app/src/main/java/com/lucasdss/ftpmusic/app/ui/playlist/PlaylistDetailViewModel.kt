@@ -17,12 +17,15 @@ import com.lucasdss.ftpmusic.app.data.db.PlaylistEntryEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistPendingEntryEntity
 import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.model.ReplayGainParse
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.PlaylistRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
+import com.lucasdss.ftpmusic.app.playback.LoudnessTrackEnricher
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
@@ -177,17 +180,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     val trackEntities = trackDao.getTracksByIds(trackIds)
                     val trackMap = trackEntities.associateBy { it.id }
                     val tracks = entries.asSequence().mapNotNull { entry ->
-                        trackMap[entry.trackId]?.let { entity ->
-                            Track(
-                                id = entity.id, title = entity.title,
-                                artist = entity.artist, album = entity.album,
-                                albumId = entity.albumId, artistId = entity.artistId,
-                                duration = entity.durationSeconds, trackNumber = entity.trackNumber,
-                                coverArt = entity.coverArtUrl, suffix = entity.suffix,
-                                contentType = entity.contentType,
-                                userRating = entity.userRating,
-                            )
-                        }
+                        trackMap[entry.trackId]?.toPlaybackTrack()
                     }.distinctBy { it.id }.toList()
                     _state.value = _state.value.copy(
                         tracks = tracks,
@@ -223,7 +216,7 @@ class PlaylistDetailViewModel @Inject constructor(
             val tracks = entries?.mapNotNull { e ->
                 val m = e as? Map<*, *> ?: return@mapNotNull null
                 val trackId = m["id"] as? String ?: return@mapNotNull null
-                Track(
+                val base = Track(
                     id = trackId, title = m["title"] as? String ?: "Unknown",
                     artist = m["artist"] as? String, album = m["album"] as? String,
                     albumId = m["albumId"] as? String, duration = (m["duration"] as? Number)?.toInt(),
@@ -231,6 +224,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     suffix = m["suffix"] as? String, contentType = m["contentType"] as? String,
                     userRating = (m["userRating"] as? Number)?.toInt(),
                 )
+                with(ReplayGainParse) { base.withReplayGain(fromSongMap(m)) }
             } ?: emptyList()
 
             // Re-check after network: local reorder in flight OR outbound pending
@@ -282,14 +276,18 @@ class PlaylistDetailViewModel @Inject constructor(
                         PlaylistEntryEntity(playlistId = playlistId, trackId = t.id, position = idx)
                     },
                 )
-                // Batch save track entities
+                // Batch save track entities (includes OpenSubsonic replayGain when present)
                 val trackEntities = tracks.map { t ->
                     com.lucasdss.ftpmusic.app.data.db.TrackEntity(
                         id = t.id, title = t.title, artist = t.artist,
-                        albumId = t.albumId,
+                        album = t.album, albumId = t.albumId, artistId = t.artistId,
                         durationSeconds = t.duration, trackNumber = t.trackNumber,
                         coverArtUrl = t.coverArt, suffix = t.suffix,
                         contentType = t.contentType,
+                        rgTrackGain = t.rgTrackGain,
+                        rgAlbumGain = t.rgAlbumGain,
+                        rgTrackPeak = t.rgTrackPeak,
+                        rgAlbumPeak = t.rgAlbumPeak,
                     )
                 }
                 if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
@@ -297,6 +295,11 @@ class PlaylistDetailViewModel @Inject constructor(
 
             // Update UI with fresh server data, clearing any conflict state
             val gate = visibilityGate(playlistMeta)
+            val uiTracks = if (skipEntryWipe) {
+                null
+            } else {
+                LoudnessTrackEnricher.enrich(trackDao, tracks.distinctBy { it.id })
+            }
             _state.value = if (skipEntryWipe) {
                 _state.value.copy(
                     playlist = playlistMeta,
@@ -309,7 +312,7 @@ class PlaylistDetailViewModel @Inject constructor(
             } else {
                 _state.value.copy(
                     playlist = playlistMeta,
-                    tracks = tracks.distinctBy { it.id },
+                    tracks = uiTracks ?: tracks.distinctBy { it.id },
                     isLoading = false,
                     error = null,
                     isConflicted = false,
@@ -350,11 +353,13 @@ class PlaylistDetailViewModel @Inject constructor(
                 entries?.forEachIndexed { index, e ->
                     val m = e as? Map<*, *> ?: return@forEachIndexed
                     val trackId = m["id"] as? String ?: return@forEachIndexed
+                    val rg = ReplayGainParse.fromSongMap(m)
                     trackEntities.add(
                         com.lucasdss.ftpmusic.app.data.db.TrackEntity(
                             id = trackId,
                             title = m["title"] as? String ?: "Unknown",
                             artist = m["artist"] as? String,
+                            album = m["album"] as? String,
                             albumId = m["albumId"] as? String,
                             artistId = m["artistId"] as? String,
                             coverArtUrl = m["coverArt"] as? String,
@@ -364,26 +369,29 @@ class PlaylistDetailViewModel @Inject constructor(
                             suffix = m["suffix"] as? String,
                             contentType = m["contentType"] as? String,
                             path = m["path"] as? String,
+                            rgTrackGain = rg.trackGain,
+                            rgAlbumGain = rg.albumGain,
+                            rgTrackPeak = rg.trackPeak,
+                            rgAlbumPeak = rg.albumPeak,
                         ),
                     )
-                    tracks.add(
-                        Track(
-                            id = trackId,
-                            title = m["title"] as? String ?: "Unknown",
-                            artist = m["artist"] as? String,
-                            artistId = m["artistId"] as? String,
-                            album = m["album"] as? String,
-                            albumId = m["albumId"] as? String,
-                            duration = (m["duration"] as? Number)?.toInt(),
-                            trackNumber = (m["track"] as? Number)?.toInt(),
-                            bitrate = (m["bitRate"] as? Number)?.toInt(),
-                            suffix = m["suffix"] as? String,
-                            contentType = m["contentType"] as? String,
-                            path = m["path"] as? String,
-                            coverArt = m["coverArt"] as? String,
-                            userRating = (m["userRating"] as? Number)?.toInt(),
-                        ),
+                    val base = Track(
+                        id = trackId,
+                        title = m["title"] as? String ?: "Unknown",
+                        artist = m["artist"] as? String,
+                        artistId = m["artistId"] as? String,
+                        album = m["album"] as? String,
+                        albumId = m["albumId"] as? String,
+                        duration = (m["duration"] as? Number)?.toInt(),
+                        trackNumber = (m["track"] as? Number)?.toInt(),
+                        bitrate = (m["bitRate"] as? Number)?.toInt(),
+                        suffix = m["suffix"] as? String,
+                        contentType = m["contentType"] as? String,
+                        path = m["path"] as? String,
+                        coverArt = m["coverArt"] as? String,
+                        userRating = (m["userRating"] as? Number)?.toInt(),
                     )
+                    tracks.add(with(ReplayGainParse) { base.withReplayGain(rg) })
                     if (autoDownload) {
                         val streamUrl = buildStreamUrl(trackId)
                         downloadManager.enqueue(trackId, streamUrl, priority = 1)
@@ -640,17 +648,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 )
                 // Persist + map track entities so the rows render offline.
                 val entityById = trackDao.getTracksByIds(newIds).associateBy { it.id }
-                val newTracks = newIds.mapNotNull { entityById[it] }.map { entity ->
-                    Track(
-                        id = entity.id, title = entity.title,
-                        artist = entity.artist, album = entity.album,
-                        albumId = entity.albumId, artistId = entity.artistId,
-                        duration = entity.durationSeconds, trackNumber = entity.trackNumber,
-                        coverArt = entity.coverArtUrl, suffix = entity.suffix,
-                        contentType = entity.contentType,
-                        userRating = entity.userRating,
-                    )
-                }
+                val newTracks = newIds.mapNotNull { entityById[it]?.toPlaybackTrack() }
                 val updatedTracks = (_state.value.tracks + newTracks).distinctBy { it.id }
                 val updatedMeta = playlist.copy(
                     trackCount = updatedTracks.size,

@@ -3,7 +3,9 @@ package com.lucasdss.ftpmusic.app.data.preferences
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
+import com.lucasdss.ftpmusic.app.playback.LoudnessMode
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -11,6 +13,7 @@ import io.mockk.runs
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -32,6 +35,10 @@ class PreferenceBootstrapTest {
     @After
     fun tearDown() {
         CustomHeadersInterceptor.clearHeaders()
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
+        PlayerHolder.loudnessCachedOnly = false
+        PlayerHolder.loudnessOfflineLufsEnabled = false
+        PlayerHolder.loudnessAlbumContext = false
     }
 
     private fun bootstrap() = PreferenceBootstrap(storage, playbackManager, coverArtFallback)
@@ -74,6 +81,30 @@ class PreferenceBootstrapTest {
         every { coverArtFallback.maxCacheBytes = any() } just runs
         bootstrap().hydrateCoverArtQuota()
         verify { coverArtFallback.maxCacheBytes = 150L * 1024 * 1024 }
+    }
+
+    @Test
+    fun `hydrateLoudnessLeveling restores mode gates and album context`() {
+        every { storage.get(SecureStorage.KEY_LOUDNESS_LEVELING) } returns "automatic"
+        every { storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY) } returns "true"
+        every { storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS) } returns "true"
+        every { storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT) } returns "true"
+        PlayerHolder.loudnessAlbumContext = false
+        bootstrap().hydrateLoudnessLeveling()
+        assertEquals(LoudnessMode.AUTOMATIC, PlayerHolder.loudnessMode)
+        assertTrue(PlayerHolder.loudnessCachedOnly)
+        assertTrue(PlayerHolder.loudnessOfflineLufsEnabled)
+        assertTrue(PlayerHolder.loudnessAlbumContext)
+
+        every { storage.get(SecureStorage.KEY_LOUDNESS_LEVELING) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT) } returns "false"
+        bootstrap().hydrateLoudnessLeveling()
+        assertEquals(LoudnessMode.OFF, PlayerHolder.loudnessMode)
+        assertFalse(PlayerHolder.loudnessCachedOnly)
+        assertFalse(PlayerHolder.loudnessOfflineLufsEnabled)
+        assertFalse(PlayerHolder.loudnessAlbumContext)
     }
 
     @Test

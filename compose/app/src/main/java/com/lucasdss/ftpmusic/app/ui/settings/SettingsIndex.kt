@@ -112,7 +112,20 @@ object SettingsIndex {
             groupRes = R.string.settings_group_playback,
             route = SettingsRoutes.PLAYBACK,
             icon = Icons.Default.QueueMusic,
-            keywords = listOf("queue", "autoplay", "continuous", "overwrite", "play all", "journal", "dislike", "skip"),
+            keywords = listOf(
+                "queue",
+                "autoplay",
+                "continuous",
+                "overwrite",
+                "play all",
+                "journal",
+                "dislike",
+                "skip",
+                "loudness",
+                "replaygain",
+                "replay gain",
+                "lufs",
+            ),
             testTag = "settings_nav_playback",
             defaultAnchor = SettingsAnchors.CONTINUOUS_PLAY,
             keywordAnchors = mapOf(
@@ -120,6 +133,9 @@ object SettingsIndex {
                 "overwrite" to SettingsAnchors.CONTINUOUS_PLAY,
                 "dislike" to SettingsAnchors.CONTINUOUS_PLAY,
                 "skip" to SettingsAnchors.CONTINUOUS_PLAY,
+                "loudness" to SettingsAnchors.CONTINUOUS_PLAY,
+                "replaygain" to SettingsAnchors.CONTINUOUS_PLAY,
+                "lufs" to SettingsAnchors.CONTINUOUS_PLAY,
             ),
             summaryProvider = { state, ctx ->
                 val overwrite = when (state.overwriteBehavior) {

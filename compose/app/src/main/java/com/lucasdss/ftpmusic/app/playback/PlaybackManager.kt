@@ -487,6 +487,7 @@ class PlaybackManager @Inject constructor(
         existingMerged.forEach { dualQueue.addToQueue(it) }
         val merged = dualQueue.getMerged()
         playMergedQueue(merged, if (si < dualQueue.contextSize) si else 0)
+        updateLoudnessAlbumContext(sourceType)
         if (sourceType != null && sourceId != null) {
             journalQueue(sourceType, sourceId, sourceName, alignedTracks.map { it.id }, si)
         }
@@ -705,6 +706,7 @@ class PlaybackManager @Inject constructor(
         if (!skipPersistence) persistenceSave(alignedTracks, alignedUrls, si, src = "playAlbum")
 
         val resolved = resolveJournalSource(sourceType, sourceId, sourceName, journalSource)
+        updateLoudnessAlbumContext(resolved?.type ?: sourceType)
         resolved?.let { js ->
             journalQueue(js.type, js.id, js.name, alignedTracks.map { it.id }, si)
         }
@@ -855,6 +857,7 @@ class PlaybackManager @Inject constructor(
         persistenceSave(alignedTracks, alignedUrls, 0, src = "shuffleAlbum")
 
         val resolved = resolveJournalSource(sourceType, sourceId, sourceName, journalSource)
+        updateLoudnessAlbumContext(resolved?.type ?: sourceType)
         resolved?.let { js ->
             journalQueue(js.type, js.id, js.name, alignedTracks.map { it.id }, 0)
         }
@@ -891,6 +894,8 @@ class PlaybackManager @Inject constructor(
             mimeType = mimeType,
             rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
             rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
+            rgLocalGain = track.rgLocalGain, rgLocalPeak = track.rgLocalPeak,
+            hasLocalAudio = track.hasLocalAudio,
         )
         optimist.snapshot()
         dualQueue.setSingleContextWithSource(item, sourceName ?: track.title)
@@ -898,11 +903,23 @@ class PlaybackManager @Inject constructor(
         playMergedQueue(merged, 0)
         persistenceSave(listOf(track), listOf(streamUrl), 0)
 
-        resolveJournalSource(sourceType, sourceId, sourceName, journalSource)?.let { js ->
+        val resolved = resolveJournalSource(sourceType, sourceId, sourceName, journalSource)
+        updateLoudnessAlbumContext(resolved?.type ?: sourceType)
+        resolved?.let { js ->
             journalQueue(js.type, js.id, js.name, listOf(track.id), 0)
         }
 
         emitClearAndPlayOrCommit(listOf(item), 0)
+    }
+
+    private fun updateLoudnessAlbumContext(sourceType: String?) {
+        val album = LoudnessMode.isAlbumContext(sourceType)
+        PlayerHolder.loudnessAlbumContext = album
+        // Survive process death so Automatic mode keeps album vs track after restore.
+        storage?.put(
+            com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT,
+            album.toString(),
+        )
     }
 
     /**
@@ -927,6 +944,8 @@ class PlaybackManager @Inject constructor(
         dualQueue.setSingleContextWithSource(item, title)
         val merged = dualQueue.getMerged()
         playMergedQueue(merged, 0)
+        // Radio is never an album journal context — clear Automatic album-gain sticky.
+        updateLoudnessAlbumContext(null)
         val (tracks, urls) = buildQueueStateFromDual()
         if (tracks.isEmpty()) {
             scope.launch { persistenceManager.clear() }
@@ -950,6 +969,8 @@ class PlaybackManager @Inject constructor(
             mimeType = mimeType,
             rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
             rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
+            rgLocalGain = track.rgLocalGain, rgLocalPeak = track.rgLocalPeak,
+            hasLocalAudio = track.hasLocalAudio,
         ).ensureEntryId()
         // Align PRIORITY splice to live playhead before insert (not on every AUTO —
         // that would skip unplayed PRIORITY). Then insert at Dual index.
@@ -1162,6 +1183,8 @@ class PlaybackManager @Inject constructor(
             mimeType = mimeType,
             rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
             rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
+            rgLocalGain = track.rgLocalGain, rgLocalPeak = track.rgLocalPeak,
+            hasLocalAudio = track.hasLocalAudio,
         ).ensureEntryId()
         alignAnchorToPlayhead()
         val sessionEnd = addToQueuePlacement() == AddToQueuePlacement.SESSION_END
@@ -1251,6 +1274,8 @@ class PlaybackManager @Inject constructor(
             clearPartyPlayback()
             return false
         }
+        // Party queue is never an album journal context — drop Automatic album sticky.
+        updateLoudnessAlbumContext(null)
         // Invalidate in-flight Continuous Play commits against the party queue (C2).
         continuousPlayEpoch++
         val items = buildMediaItems(alignedTracks, alignedUrls).map { it.ensureEntryId() }
@@ -2207,6 +2232,9 @@ class PlaybackManager @Inject constructor(
                 rgAlbumGain = track.rgAlbumGain,
                 rgTrackPeak = track.rgTrackPeak,
                 rgAlbumPeak = track.rgAlbumPeak,
+                rgLocalGain = track.rgLocalGain,
+                rgLocalPeak = track.rgLocalPeak,
+                hasLocalAudio = track.hasLocalAudio,
             )
         }
 

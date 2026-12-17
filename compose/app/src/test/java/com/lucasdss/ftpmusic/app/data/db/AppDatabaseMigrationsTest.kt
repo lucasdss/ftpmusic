@@ -730,6 +730,19 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
+    fun `migration 74 to 75 adds replaygain columns`() {
+        run(AppDatabase.MIGRATION_74_75)
+        verify(exactly = 4) { db.execSQL(match { it.startsWith("ALTER TABLE tracks ADD COLUMN rg_") }) }
+    }
+
+    @Test
+    fun `migration 75 to 76 adds local lufs columns`() {
+        run(AppDatabase.MIGRATION_75_76)
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_local_gain REAL") }
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_local_peak REAL") }
+    }
+
+    @Test
     fun `FTS5 callback creates table on create and open`() {
         AppDatabase.FTS5_CALLBACK.onCreate(db)
         AppDatabase.FTS5_CALLBACK.onOpen(db)
@@ -761,6 +774,7 @@ class AppDatabaseMigrationsTest {
         assertEquals(73, AppDatabase.ALL_MIGRATIONS_73.last().endVersion)
         assertEquals(74, AppDatabase.ALL_MIGRATIONS_74.last().endVersion)
         assertEquals(75, AppDatabase.ALL_MIGRATIONS_75.last().endVersion)
+        assertEquals(76, AppDatabase.ALL_MIGRATIONS_76.last().endVersion)
         // Referencing every array ensures the construction lines are covered
         val all = listOf(
             AppDatabase.ALL_MIGRATIONS_10, AppDatabase.ALL_MIGRATIONS_11,
@@ -796,8 +810,9 @@ class AppDatabaseMigrationsTest {
             AppDatabase.ALL_MIGRATIONS_70, AppDatabase.ALL_MIGRATIONS_71,
             AppDatabase.ALL_MIGRATIONS_72, AppDatabase.ALL_MIGRATIONS_73,
             AppDatabase.ALL_MIGRATIONS_74, AppDatabase.ALL_MIGRATIONS_75,
+            AppDatabase.ALL_MIGRATIONS_76,
         )
-        assertEquals(66, all.size)
+        assertEquals(67, all.size)
         for (m in all) {
             assertEquals(m.first().startVersion + m.size, m.last().endVersion)
         }

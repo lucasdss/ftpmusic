@@ -139,6 +139,10 @@ data class TrackEntity(
     @ColumnInfo(name = "rg_album_gain") val rgAlbumGain: Float? = null,
     @ColumnInfo(name = "rg_track_peak") val rgTrackPeak: Float? = null,
     @ColumnInfo(name = "rg_album_peak") val rgAlbumPeak: Float? = null,
+
+    // v76: Optional on-device LUFS fill for untagged local files (never overwrites tags)
+    @ColumnInfo(name = "rg_local_gain") val rgLocalGain: Float? = null,
+    @ColumnInfo(name = "rg_local_peak") val rgLocalPeak: Float? = null,
 )
 
 // --- v3: Playlists ---

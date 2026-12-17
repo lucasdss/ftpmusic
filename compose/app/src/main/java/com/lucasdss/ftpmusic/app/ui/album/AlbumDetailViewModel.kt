@@ -17,6 +17,7 @@ import com.lucasdss.ftpmusic.app.data.db.PlaylistSyncWorker
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.favorites.FavoritePendingKind
 import com.lucasdss.ftpmusic.app.data.favorites.FavoritePendingStore
+import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.MusicBrainzService
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
@@ -27,6 +28,7 @@ import com.lucasdss.ftpmusic.app.data.repository.PlaylistRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSort
 import com.lucasdss.ftpmusic.app.data.sort.AlbumTrackSorter
+import com.lucasdss.ftpmusic.app.playback.LoudnessTrackEnricher
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.ui.library.PlaylistView
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -223,17 +225,18 @@ class AlbumDetailViewModel @Inject constructor(
                 // Load cached metadata + tracks first for instant display
                 val cachedTracks = metadataDao.getAlbumTracks(albumId)
                 if (cachedTracks.isNotEmpty()) {
+                    val mapped = cachedTracks.map { t ->
+                        Track(
+                            id = t.id, title = t.title, artist = t.artist, albumId = t.albumId,
+                            artistId = t.artistId, duration = t.duration,
+                            trackNumber = t.trackNumber, discNumber = t.discNumber,
+                            coverArt = t.coverArt,
+                            suffix = t.suffix, contentType = t.contentType,
+                        )
+                    }
                     _state.value = _state.value.copy(
                         tracks = prepareAlbumTracks(
-                            cachedTracks.map { t ->
-                                Track(
-                                    id = t.id, title = t.title, artist = t.artist, albumId = t.albumId,
-                                    artistId = t.artistId, duration = t.duration,
-                                    trackNumber = t.trackNumber, discNumber = t.discNumber,
-                                    coverArt = t.coverArt,
-                                    suffix = t.suffix, contentType = t.contentType,
-                                )
-                            },
+                            LoudnessTrackEnricher.enrich(trackDao, mapped),
                             trackSort,
                         ),
                         isLoading = false,
@@ -253,7 +256,11 @@ class AlbumDetailViewModel @Inject constructor(
                 }
                 // Fetch from API for fresh data
                 val result = repository.getAlbum(albumId, username, password)
-                val tracks = prepareAlbumTracks(result?.tracks ?: emptyList(), trackSort)
+                val apiTracks = result?.tracks ?: emptyList()
+                val tracks = prepareAlbumTracks(
+                    LoudnessTrackEnricher.enrich(trackDao, apiTracks),
+                    trackSort,
+                )
                 val album = result?.album
                 val desiredMeta = resolveDesiredFlag(albumId, album)
                 _state.value = _state.value.copy(
@@ -286,6 +293,8 @@ class AlbumDetailViewModel @Inject constructor(
                             )
                         },
                     )
+                    // Persist OpenSubsonic replayGain into tracks (album cache has no rg_*).
+                    persistLoudnessRows(apiTracks)
                 }
                 refreshCacheStatus(tracks.map { it.id })
                 startCacheWarming(tracks)
@@ -834,6 +843,39 @@ class AlbumDetailViewModel @Inject constructor(
                     },
                 )
             }
+        }
+    }
+
+    private suspend fun persistLoudnessRows(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        try {
+            val rows = tracks.map { t ->
+                TrackEntity(
+                    id = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    albumId = t.albumId,
+                    artistId = t.artistId,
+                    durationSeconds = t.duration,
+                    trackNumber = t.trackNumber,
+                    discNumber = t.discNumber,
+                    coverArtUrl = t.coverArt,
+                    suffix = t.suffix,
+                    contentType = t.contentType,
+                    bitrate = t.bitrate,
+                    path = t.path,
+                    rgTrackGain = t.rgTrackGain,
+                    rgAlbumGain = t.rgAlbumGain,
+                    rgTrackPeak = t.rgTrackPeak,
+                    rgAlbumPeak = t.rgAlbumPeak,
+                )
+            }
+            trackDao.upsertTracksPreserveCache(rows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ftpmusic-album", "persistLoudnessRows: ${e.message}")
         }
     }
 }

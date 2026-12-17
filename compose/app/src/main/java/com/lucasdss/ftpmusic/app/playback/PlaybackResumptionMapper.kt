@@ -95,10 +95,13 @@ object PlaybackResumptionMapper {
                             putString("albumId", track.albumId)
                             with(ReplayGainUtil) {
                                 putReplayGainExtras(
-                                    track.rgTrackGain,
-                                    track.rgAlbumGain,
-                                    track.rgTrackPeak,
-                                    track.rgAlbumPeak,
+                                    trackGain = track.rgTrackGain,
+                                    albumGain = track.rgAlbumGain,
+                                    trackPeak = track.rgTrackPeak,
+                                    albumPeak = track.rgAlbumPeak,
+                                    localGain = track.rgLocalGain,
+                                    localPeak = track.rgLocalPeak,
+                                    hasLocalAudio = track.hasLocalAudio,
                                 )
                             }
                         },

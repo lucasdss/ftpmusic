@@ -29,6 +29,7 @@ class PlaybackManagerTest {
         mockkStatic(Uri::class)
         every { Uri.parse(any()) } returns Uri.EMPTY
         PlayerHolder.player = mockPlayer
+        PlayerHolder.loudnessAlbumContext = false
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
@@ -39,6 +40,7 @@ class PlaybackManagerTest {
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
         PlayerHolder.lastTransportAction = null
+        PlayerHolder.loudnessAlbumContext = false
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
@@ -792,6 +794,44 @@ class PlaybackManagerTest {
         assertFalse("Stored push must behave as ASK when priority non-empty", started)
         assertEquals(1, dual.prioritySize)
         assertNotNull(mgr.pendingPlayback)
+    }
+
+    @Test
+    fun `pushContext sets loudness album context for Automatic mode`() {
+        val (mgr, _, storage) = managerWithBehavior(com.lucasdss.ftpmusic.app.playback.OverwriteBehavior.ASK)
+        PlayerHolder.loudnessAlbumContext = false
+        val (tracks, urls) = owTracks(2)
+        mgr.pushContext(tracks, urls, sourceType = "album", sourceId = "al-1", sourceName = "Album")
+        assertTrue(PlayerHolder.loudnessAlbumContext)
+        verify {
+            storage.put(
+                com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT,
+                "true",
+            )
+        }
+    }
+
+    @Test
+    fun `pushContext playlist source clears loudness album context`() {
+        val (mgr, _, _) = managerWithBehavior(com.lucasdss.ftpmusic.app.playback.OverwriteBehavior.ASK)
+        PlayerHolder.loudnessAlbumContext = true
+        val (tracks, urls) = owTracks(1)
+        mgr.pushContext(tracks, urls, sourceType = "playlist", sourceId = "pl-1")
+        assertFalse(PlayerHolder.loudnessAlbumContext)
+    }
+
+    @Test
+    fun `playStream clears loudness album context`() {
+        val (mgr, _, storage) = managerWithBehavior(com.lucasdss.ftpmusic.app.playback.OverwriteBehavior.ASK)
+        PlayerHolder.loudnessAlbumContext = true
+        mgr.playStream("http://radio.example.com/stream", "Radio")
+        assertFalse(PlayerHolder.loudnessAlbumContext)
+        verify {
+            storage.put(
+                com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT,
+                "false",
+            )
+        }
     }
 
     @Test

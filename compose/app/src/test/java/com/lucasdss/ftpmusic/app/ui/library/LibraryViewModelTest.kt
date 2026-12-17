@@ -2681,8 +2681,12 @@ class LibraryViewModelTest {
     // ── Surprise Me offline fallback ───────────────────────────────────
 
     private fun offlineVm(): Pair<LibraryViewModel, OfflineModeManager> {
-        val offlineManager =
-            OfflineModeManager(mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true))
+        // put() is Boolean fail-closed; relaxed MockK returns false and enable() no-ops.
+        val offlineStorage =
+            mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true)
+        every { offlineStorage.put(any(), any()) } returns true
+        every { offlineStorage.putAll(any()) } returns true
+        val offlineManager = OfflineModeManager(offlineStorage)
         val vm = LibraryViewModel(
             api, trackDao, genreDao, genreMixDao, playlistDao,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), metadataDao,

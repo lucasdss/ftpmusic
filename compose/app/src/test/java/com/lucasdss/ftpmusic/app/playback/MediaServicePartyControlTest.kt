@@ -39,8 +39,13 @@ class MediaServicePartyControlTest {
         every { party.sessionIsPlaying() } returns false
         service = spyk(MediaService())
         injectField(service, "partyHostCommander", party)
+        // SET_VOLUME applies via ReplayGainUtil on MediaService.exoPlayer.
+        injectField(service, "exoPlayer", player)
         PlayerHolder.player = player
+        PlayerHolder.exoPlayer = player
         PlayerHolder.isCasting = false
+        PlayerHolder.loudnessLevelingEnabled = false
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
     }
 
     @After
@@ -48,6 +53,8 @@ class MediaServicePartyControlTest {
         PlayerHolder.player = null
         PlayerHolder.isCasting = false
         PlayerHolder.exoPlayer = null
+        PlayerHolder.loudnessLevelingEnabled = false
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
     }
 
     @Test

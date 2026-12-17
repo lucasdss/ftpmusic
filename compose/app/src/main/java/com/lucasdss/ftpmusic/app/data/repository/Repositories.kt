@@ -4,6 +4,7 @@ import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.data.model.AlbumWithTracks
 import com.lucasdss.ftpmusic.app.data.model.Artist
 import com.lucasdss.ftpmusic.app.data.model.Playlist
+import com.lucasdss.ftpmusic.app.data.model.ReplayGainParse
 import com.lucasdss.ftpmusic.app.data.model.SearchResults
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
@@ -100,7 +101,7 @@ class AlbumRepository @Inject constructor(private val api: SubsonicApi) {
         val songs = albumData["song"] as? List<*> ?: return AlbumWithTracks(album, emptyList())
         val tracks = songs.mapNotNull { song ->
             val s = song as? Map<*, *> ?: return@mapNotNull null
-            Track(
+            val base = Track(
                 id = s["id"] as? String ?: return@mapNotNull null,
                 title = s["title"] as? String ?: return@mapNotNull null,
                 artist = s["artist"] as? String,
@@ -110,13 +111,15 @@ class AlbumRepository @Inject constructor(private val api: SubsonicApi) {
                 duration = (s["duration"] as? Number)?.toInt(),
                 trackNumber = (s["track"] as? Number)?.toInt(),
                 discNumber = (s["discNumber"] as? Number)?.toInt(),
-                bitrate = (s["bitrate"] as? Number)?.toInt(),
+                bitrate = (s["bitrate"] as? Number)?.toInt()
+                    ?: (s["bitRate"] as? Number)?.toInt(),
                 suffix = s["suffix"] as? String,
                 contentType = s["contentType"] as? String,
                 path = s["path"] as? String,
                 coverArt = s["coverArt"] as? String,
                 sizeBytes = (s["size"] as? Number)?.toInt(),
             )
+            with(ReplayGainParse) { base.withReplayGain(fromSongMap(s)) }
         }
 
         return AlbumWithTracks(album, tracks)
@@ -180,7 +183,7 @@ class SearchRepository @Inject constructor(private val api: SubsonicApi) {
 
         val tracks = (searchResult["song"] as? List<*>)?.mapNotNull { t ->
             val m = t as? Map<*, *> ?: return@mapNotNull null
-            Track(
+            val base = Track(
                 id = m["id"] as? String ?: return@mapNotNull null,
                 title = m["title"] as? String ?: return@mapNotNull null,
                 artist = m["artist"] as? String,
@@ -190,6 +193,7 @@ class SearchRepository @Inject constructor(private val api: SubsonicApi) {
                 duration = (m["duration"] as? Number)?.toInt(),
                 coverArt = m["coverArt"] as? String,
             )
+            with(ReplayGainParse) { base.withReplayGain(fromSongMap(m)) }
         } ?: emptyList()
 
         val playlists = (searchResult["playlist"] as? List<*>)?.mapNotNull { p ->

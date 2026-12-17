@@ -968,6 +968,56 @@ class DaosRoomTest {
     }
 
     @Test
+    fun `upsertTracksPreserveCache merges server RG tags and clears local fill`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-rg",
+                title = "Loud",
+                rgLocalGain = -4f,
+                rgLocalPeak = 0.9f,
+            ),
+        )
+        tracks.upsertTracksPreserveCache(
+            listOf(
+                TrackEntity(
+                    id = "t-rg",
+                    title = "Loud",
+                    rgTrackGain = -3f,
+                    rgAlbumGain = -6f,
+                    rgTrackPeak = 0.8f,
+                ),
+            ),
+        )
+        val row = tracks.getTrack("t-rg")!!
+        assertEquals(-3f, row.rgTrackGain)
+        assertEquals(-6f, row.rgAlbumGain)
+        assertEquals(0.8f, row.rgTrackPeak)
+        assertNull(row.rgLocalGain)
+        assertNull(row.rgLocalPeak)
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache keeps local fill when densify omits RG`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-local",
+                title = "Local",
+                rgLocalGain = -5f,
+                rgLocalPeak = 0.7f,
+            ),
+        )
+        tracks.upsertTracksPreserveCache(
+            listOf(TrackEntity(id = "t-local", title = "Local Updated")),
+        )
+        val row = tracks.getTrack("t-local")!!
+        assertEquals("Local Updated", row.title)
+        assertEquals(-5f, row.rgLocalGain)
+        assertEquals(0.7f, row.rgLocalPeak)
+    }
+
+    @Test
     fun `upsertTracksPreserveCache fills path and mbid from densify onto stub`() = runBlocking {
         val tracks = db.trackDao()
         tracks.upsert(
@@ -1203,6 +1253,77 @@ class DaosRoomTest {
         assertEquals("mbid-1", row.musicbrainzId)
         assertEquals(4.5, row.publicRating ?: 0.0, 0.0)
         assertEquals(10, row.publicRatingVotes ?: 0)
+    }
+
+    @Test
+    fun `populateAllTrackGenres preserves ReplayGain and local LUFS`() = runBlocking {
+        val tracks = db.trackDao()
+        val meta = db.cachedMetadataDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-rg-keep",
+                title = "Keep RG",
+                albumId = "al-rg",
+                rgTrackGain = -2.5f,
+                rgAlbumGain = -4f,
+                rgTrackPeak = 0.85f,
+                rgLocalGain = -3f,
+                rgLocalPeak = 0.9f,
+            ),
+        )
+        meta.upsertAlbums(
+            listOf(CachedAlbumEntity(id = "al-rg", name = "Album", genre = "Rock")),
+        )
+        meta.upsertAlbumTracks(
+            listOf(
+                CachedAlbumTrackEntity(
+                    id = "t-rg-keep",
+                    albumId = "al-rg",
+                    title = "Keep RG Updated",
+                    artist = "A",
+                ),
+            ),
+        )
+
+        tracks.populateAllTrackGenres()
+
+        val row = tracks.getTrack("t-rg-keep")!!
+        assertEquals("Keep RG Updated", row.title)
+        assertEquals(-2.5f, row.rgTrackGain)
+        assertEquals(-4f, row.rgAlbumGain)
+        assertEquals(0.85f, row.rgTrackPeak)
+        assertEquals(-3f, row.rgLocalGain)
+        assertEquals(0.9f, row.rgLocalPeak)
+    }
+
+    @Test
+    fun `populateGenresFromCachedGenreSongs preserves local LUFS fill`() = runBlocking {
+        val tracks = db.trackDao()
+        val genres = db.genreMixDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-lufs-keep",
+                title = "Local Fill",
+                rgLocalGain = -7f,
+                rgLocalPeak = 0.6f,
+            ),
+        )
+        genres.upsertSongs(
+            listOf(
+                CachedGenreSongEntity(
+                    id = "t-lufs-keep",
+                    genre = "Jazz",
+                    title = "Local Fill Genre",
+                ),
+            ),
+        )
+
+        tracks.populateGenresFromCachedGenreSongs()
+
+        val row = tracks.getTrack("t-lufs-keep")!!
+        assertEquals("Local Fill Genre", row.title)
+        assertEquals(-7f, row.rgLocalGain)
+        assertEquals(0.6f, row.rgLocalPeak)
     }
 
     @Test

@@ -29,9 +29,39 @@ object PlayerHolder {
     @Volatile
     var rgMultiplier: Float = 1f
 
-    /** Loudness leveling preference mirror (Settings). Default off until library coverage rises. */
+    /**
+     * Loudness leveling preference mirror (Settings). Default [LoudnessMode.OFF]
+     * until library tag coverage rises. Legacy boolean callers use
+     * [loudnessLevelingEnabled].
+     */
     @Volatile
-    var loudnessLevelingEnabled: Boolean = false
+    var loudnessMode: LoudnessMode = LoudnessMode.OFF
+
+    /** True when mode is not [LoudnessMode.OFF]. */
+    var loudnessLevelingEnabled: Boolean
+        get() = loudnessMode != LoudnessMode.OFF
+        set(value) {
+            if (value) {
+                if (loudnessMode == LoudnessMode.OFF) loudnessMode = LoudnessMode.AUTOMATIC
+            } else {
+                loudnessMode = LoudnessMode.OFF
+            }
+        }
+
+    /** When true, apply RG only if the current item has local/cached audio. */
+    @Volatile
+    var loudnessCachedOnly: Boolean = false
+
+    /** Opt-in: use Room local LUFS fill when OpenSubsonic tags are missing. */
+    @Volatile
+    var loudnessOfflineLufsEnabled: Boolean = false
+
+    /**
+     * True while the active queue context is an album (journal type `album`).
+     * Drives [LoudnessMode.AUTOMATIC] track vs album selection.
+     */
+    @Volatile
+    var loudnessAlbumContext: Boolean = false
 
     @Volatile
     var castDeviceName: String? = null
