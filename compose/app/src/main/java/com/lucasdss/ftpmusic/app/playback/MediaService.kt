@@ -1257,11 +1257,13 @@ class MediaService : MediaLibraryService() {
                 }
                 burstPaused = false
             }
-            // ADR-0095: keep sticky banner across error auto-skip transition
+            // ADR-0095: keep sticky banner across error auto-skip transition.
+            // Do NOT clear playbackErrorAutoSkipInFlight here — Media3 fires
+            // onMediaItemTransition before onPositionDiscontinuity(SEEK /
+            // SEEK_ADJUSTMENT). Clearing early let the discontinuity guard see
+            // flag=false and reset the circuit as a false "user-seek".
             if (!PlayerHolder.playbackErrorAutoSkipInFlight) {
                 PlayerHolder.clearPlaybackErrorIfSettled()
-            } else {
-                PlayerHolder.playbackErrorAutoSkipInFlight = false
             }
             if (previousTrackId != null &&
                 hasMetScrobbleThreshold &&
@@ -1480,11 +1482,15 @@ class MediaService : MediaLibraryService() {
                 // N1: the reset was meant for *user* seeks, but every programmatic
                 // seek (including our own error auto-skip) shares the reason. The
                 // error path sets [PlayerHolder.playbackErrorAutoSkipInFlight]
-                // before it seeks, so a guarded reset no longer neutralises the
-                // circuit. In-app seeks reset explicitly in
-                // [handlePlaybackControl] SEEK_TO; external controller seeks via
-                // MediaSessionCallback -> [onUserSeekIntent].
-                if (!PlayerHolder.playbackErrorAutoSkipInFlight) {
+                // before it seeks. Flag must survive transition (cleared here, not
+                // in onMediaItemTransition) and SEEK_ADJUSTMENT must not reset the
+                // circuit after SEEK already cleared the flag — Media3 often emits
+                // SEEK then SEEK_ADJUSTMENT for seekToNextMediaItem. In-app seeks
+                // reset explicitly in [handlePlaybackControl] SEEK_TO; external
+                // controller seeks via MediaSessionCallback -> [onUserSeekIntent].
+                if (PlayerHolder.playbackErrorAutoSkipInFlight) {
+                    PlayerHolder.playbackErrorAutoSkipInFlight = false
+                } else if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     resetPlaybackErrorTrackers(src = "user-seek")
                 }
             }

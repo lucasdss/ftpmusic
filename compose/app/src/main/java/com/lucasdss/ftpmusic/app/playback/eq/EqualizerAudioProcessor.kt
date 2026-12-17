@@ -53,15 +53,25 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    /**
+     * When EQ is off the sink must bypass this processor. Leaving it active and
+     * copying through [queueInput] self-puts Media3's [AudioProcessor.EMPTY_BUFFER]
+     * after [reset]/prepare (IllegalArgumentException: The source buffer is this buffer).
+     */
+    override fun isActive(): Boolean = enabled && super.isActive()
+
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (!enabled || !isActive) {
+        // Media3 polls the chain with EMPTY_BUFFER; never put that into itself.
+        if (!inputBuffer.hasRemaining()) return
+        if (!enabled) {
             val out = replaceOutputBuffer(inputBuffer.remaining())
-            out.put(inputBuffer)
+            if (out !== inputBuffer) {
+                out.put(inputBuffer)
+            }
             out.flip()
             return
         }
         val remaining = inputBuffer.remaining()
-        if (remaining == 0) return
         val out = replaceOutputBuffer(remaining)
         val localFilters = synchronized(this) { filters.copyOf() }
         val pre = synchronized(this) { preampLinear }
