@@ -23,6 +23,8 @@ import com.lucasdss.ftpmusic.app.data.db.SyncScheduleWorker
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.cover.CoverStylePackPreference
 import com.lucasdss.ftpmusic.app.data.cover.DefaultCollectionCoverCatalog
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtCache
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtPreference
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.data.update.AppUpdateAvailabilityHolder
 import com.lucasdss.ftpmusic.app.data.update.AppUpdateChecker
@@ -63,6 +65,8 @@ data class SettingsUiState(
     /** ADR 0151 / ADR-0194: active coupled theme + cover style pack. */
     val coverStylePackId: String = "classic",
     val coverStylePacks: List<Pair<String, String>> = emptyList(),
+    /** Apply theme filter recipes to in-app album/artist art. */
+    val themedCoverArt: Boolean = false,
     val castFromPhone: Boolean = false,
     val useHttpForCast: Boolean = true,
     val cellularMediaPolicy: CellularMediaPolicy = CellularMediaPolicy.AUTO_CACHE,
@@ -215,6 +219,8 @@ class SettingsViewModel @Inject constructor(
     private val appUpdateAvailabilityHolder: AppUpdateAvailabilityHolder,
     private val coverStylePackPreference: CoverStylePackPreference,
     private val coverCatalog: DefaultCollectionCoverCatalog,
+    private val themedCoverArtPreference: ThemedCoverArtPreference,
+    private val themedCoverArtCache: ThemedCoverArtCache,
     private val partyHealthProbe: PartyHealthProbe,
     private val partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController,
 ) : ViewModel() {
@@ -310,6 +316,7 @@ class SettingsViewModel @Inject constructor(
             coverArtQuotaMb = savedCoverArtQuota,
             coverStylePackId = savedCoverStylePack,
             coverStylePacks = coverPackRows,
+            themedCoverArt = themedCoverArtPreference.current(),
             castFromPhone = castPreferences.castFromPhone,
             useHttpForCast = castPreferences.useHttpForCast,
             customHeaders = headers,
@@ -1032,9 +1039,18 @@ class SettingsViewModel @Inject constructor(
         _state.value = _state.value.copy(coverStylePackId = coverStylePackPreference.current())
     }
 
+    fun setThemedCoverArt(enabled: Boolean) {
+        if (!themedCoverArtPreference.set(enabled)) {
+            _persistToast.value = context.getString(R.string.settings_persist_failed)
+            return
+        }
+        _state.value = _state.value.copy(themedCoverArt = themedCoverArtPreference.current())
+    }
+
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearCoverArtCache() {
         coverArtFallback.clearCache()
+        themedCoverArtCache.clearCache()
         // Also wipe Coil memory + disk so sticky placeholders cannot linger
         // after covers/ is cleared (ADR-0090).
         try {

@@ -240,6 +240,9 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
 
         /** ADR 0151: active bundled collection cover style pack id (anime, futuristic, …). */
         const val KEY_COVER_STYLE_PACK = "cover_style_pack"
+
+        /** Apply active theme filter recipes to in-app album/artist art (default off). */
+        const val KEY_THEMED_COVER_ART = "themed_cover_art"
         const val KEY_AUDIO_CACHE_MAX_BYTES = "audio_cache_max_bytes"
         const val KEY_SYNC_INTERVAL_HOURS = "sync_interval_hours"
 

@@ -72,6 +72,8 @@ fun FtpmusicTheme(
     typographyPrefs: TypographyPrefs = TypographyPrefs.DEFAULT,
     listChromePrefs: ListChromePrefs = ListChromePrefs.DEFAULT,
     playerChromePrefs: PlayerChromePrefs = PlayerChromePrefs.DEFAULT,
+    /** Hoisted Appearance → Style album/artist art toggle (default off). */
+    themedCoverArt: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val resolvedThemeId = remember(themeId) { ThemeCatalog.normalizeId(themeId) }
@@ -91,6 +93,7 @@ fun FtpmusicTheme(
     CompositionLocalProvider(
         LocalFtpColors provides colors,
         LocalThemeId provides resolvedThemeId,
+        LocalThemedCoverArtEnabled provides themedCoverArt,
         LocalTypographyPrefs provides typographyPrefs,
         LocalListChromePrefs provides listChromePrefs,
         LocalPlayerChromePrefs provides playerChromePrefs,

@@ -103,6 +103,9 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val themedCoverArtCache =
+        mockk<com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtCache>(relaxed = true)
+
     private fun createViewModel(
         coverStylePackPreference: CoverStylePackPreference = mockk(relaxed = true),
     ) = SettingsViewModel(
@@ -130,6 +133,8 @@ class SettingsViewModelTest {
         },
         coverStylePackPreference,
         mockk(relaxed = true), // coverCatalog
+        mockk(relaxed = true), // themedCoverArtPreference
+        themedCoverArtCache,
         mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
             every { probe.last } returns kotlinx.coroutines.flow.MutableStateFlow(null)
             coEvery { probe.probe() } returns null
@@ -391,11 +396,13 @@ class SettingsViewModelTest {
     @Test
     fun `clearCoverArtCache delegates to service and refreshes`() = runTest(testDispatcher) {
         every { coverArtFallback.clearCache() } just Runs
+        every { themedCoverArtCache.clearCache() } just Runs
 
         viewModel.clearCoverArtCache()
         advanceUntilIdle()
 
         verify { coverArtFallback.clearCache() }
+        verify { themedCoverArtCache.clearCache() }
         verify { coverArtFallback.getCacheSizeBytes() }
     }
 
@@ -1065,6 +1072,7 @@ class SettingsViewModelTest {
         viewModel.clearCoverArtCache()
         advanceUntilIdle()
         verify { coverArtFallback.clearCache() }
+        verify { themedCoverArtCache.clearCache() }
     }
 
     @Test
@@ -1228,6 +1236,8 @@ class SettingsViewModelTest {
             },
             pref,
             catalog,
+            mockk(relaxed = true), // themedCoverArtPreference
+            mockk(relaxed = true), // themedCoverArtCache
             mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
                 every { probe.last } returns kotlinx.coroutines.flow.MutableStateFlow(null)
                 coEvery { probe.probe() } returns null

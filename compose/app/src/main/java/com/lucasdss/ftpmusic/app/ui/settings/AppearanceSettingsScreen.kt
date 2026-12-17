@@ -179,6 +179,14 @@ fun AppearanceSettingsScreen(
                             onClick = { viewModel.setCoverStylePack(id) },
                         )
                     }
+                    SectionDivider()
+                    SectionToggleRow(
+                        label = stringResource(R.string.settings_themed_cover_art),
+                        subtitle = stringResource(R.string.settings_themed_cover_art_sub),
+                        checked = state.themedCoverArt,
+                        onToggle = { viewModel.setThemedCoverArt(it) },
+                        testTagId = "settings_themed_cover_art",
+                    )
                 }
             }
 

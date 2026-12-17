@@ -128,6 +128,8 @@ class AppUpdateSettingsViewModelTest {
         appUpdateAvailabilityHolder,
         mockk(relaxed = true), // coverStylePackPreference
         mockk(relaxed = true), // coverCatalog
+        mockk(relaxed = true), // themedCoverArtPreference
+        mockk(relaxed = true), // themedCoverArtCache
         mockk<com.lucasdss.ftpmusic.app.party.PartyHealthProbe>(relaxed = true).also { probe ->
             every { probe.last } returns MutableStateFlow(null)
             coEvery { probe.probe() } returns null
