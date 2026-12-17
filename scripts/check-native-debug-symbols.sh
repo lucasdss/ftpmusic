@@ -55,7 +55,62 @@ fi
 echo "   packaged .so ($SO_COUNT):"
 printf '%s\n' "$SO_LIST" | sed 's/^/     /'
 
-# 3) Embedded metadata or AGP zip
+# 3) Play 16 KB page-size gate (arm64-v8a / x86_64 ELF LOAD align >= 16384)
+# https://developer.android.com/guide/practices/page-sizes
+ALIGN_TMP="$(mktemp -d)"
+trap 'rm -rf "$ALIGN_TMP"' EXIT
+unzip -qo "$AAB" 'base/lib/arm64-v8a/*.so' 'base/lib/x86_64/*.so' -d "$ALIGN_TMP" 2>/dev/null || true
+UNALIGNED=()
+while IFS= read -r -d '' so; do
+  # PT_LOAD p_align (program header); fail if any LOAD is below 16 KB.
+  min_align="$(
+    python3 - "$so" <<'PY'
+import struct, sys
+path = sys.argv[1]
+with open(path, "rb") as fh:
+    hdr = fh.read(64)
+if hdr[:4] != b"\x7fELF":
+    print(0); raise SystemExit
+ei_class, ei_data = hdr[4], hdr[5]
+endian = "<" if ei_data == 1 else ">"
+if ei_class == 2:
+    e_phoff = struct.unpack_from(endian + "Q", hdr, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from(endian + "HH", hdr, 54)
+    fmt = endian + "IIQQQQQQ"
+    need = 56
+else:
+    e_phoff = struct.unpack_from(endian + "I", hdr, 28)[0]
+    e_phentsize, e_phnum = struct.unpack_from(endian + "HH", hdr, 42)
+    fmt = endian + "IIIIIIII"
+    need = 32
+mins = None
+with open(path, "rb") as fh:
+    fh.seek(e_phoff)
+    for _ in range(e_phnum):
+        ph = fh.read(e_phentsize)
+        vals = struct.unpack(fmt, ph[:need])
+        p_type = vals[0]
+        p_align = vals[7] if ei_class == 2 else vals[7]
+        if p_type == 1:  # PT_LOAD
+            mins = p_align if mins is None else min(mins, p_align)
+print(mins or 0)
+PY
+  )"
+  if [[ "${min_align:-0}" -lt 16384 ]]; then
+    UNALIGNED+=("$so (align=${min_align})")
+  fi
+done < <(find "$ALIGN_TMP/base/lib" -type f -name '*.so' -print0 2>/dev/null || true)
+
+if [[ "${#UNALIGNED[@]}" -gt 0 ]]; then
+  echo "   64-bit .so with ELF LOAD align < 16 KB:" >&2
+  for s in "${UNALIGNED[@]}"; do
+    echo "     $s" >&2
+  done
+  fail "Play requires 16 KB page-size support — rebuild natives with -Wl,-z,max-page-size=16384"
+fi
+pass "64-bit ELF LOAD segments are 16 KB aligned"
+
+# 4) Embedded metadata or AGP zip
 # Count hits instead of grep -q: with pipefail, early -q exit SIGPIPEs unzip
 # (status 141) and the if wrongly treats symbols as missing.
 HAS_META=0
@@ -77,7 +132,7 @@ if [[ "$HAS_META" -eq 1 || "$HAS_ZIP" -eq 1 ]]; then
   exit 0
 fi
 
-# 4) No metadata: fail only if merged libs contain unstripped .so
+# 5) No metadata: fail only if merged libs contain unstripped .so
 UNSTRIPPED=()
 STRIPPED=0
 FOUND_MERGED=0

@@ -23,3 +23,10 @@ target_link_libraries(ftpmusic_lufs
 target_include_directories(ftpmusic_lufs PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/libebur128
 )
+# Google Play (targetSdk 35+): 64-bit ELF LOAD segments must be 16 KB aligned.
+# NDK r28+ defaults to this; r27 (current) needs explicit linker flags.
+# https://developer.android.com/guide/practices/page-sizes
+target_link_options(ftpmusic_lufs PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+)
