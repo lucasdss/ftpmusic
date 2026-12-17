@@ -16,8 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -100,10 +102,23 @@ class EqualizerSheetComposeTest {
     }
 
     @Test
-    fun `sheet shows output icon bands before save and delete uses Delete glyph`() {
+    fun `preset icons cover every builtin and custom`() {
+        EqualizerController.Preset.entries.forEach { preset ->
+            assertEquals(
+                "icon for ${preset.name}",
+                24f,
+                EqualizerPresetIcons.forPreset(preset).defaultWidth.value,
+                0.01f,
+            )
+        }
+        assertEquals(24f, EqualizerPresetIcons.Custom.defaultWidth.value, 0.01f)
+    }
+
+    @Test
+    fun `sheet shows preset dropdown and hides bands until advanced expands`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.setEnabled(ctx, true)
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         EqualizerController.saveNamedPreset(ctx, "Car")
         EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
 
@@ -111,10 +126,18 @@ class EqualizerSheetComposeTest {
 
         composeRule.onNodeWithTag("equalizer_sheet").assertExists()
         composeRule.onNodeWithTag("equalizer_output_icon").assertExists()
+        composeRule.onNodeWithTag("equalizer_preset_menu").assertExists()
+        composeRule.onNodeWithTag("equalizer_preset_field").assertExists()
+        composeRule.onNodeWithTag("equalizer_preset_icon", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("equalizer_preset_blurb").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("equalizer_bands").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("equalizer_save_section").assertCountEquals(0)
+
+        composeRule.onNodeWithTag("equalizer_advanced").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("equalizer_bands").assertExists()
         composeRule.onNodeWithTag("equalizer_save_section").assertExists()
 
-        // Composition/layout order: bands Column precedes save section in the sheet tree.
         fun collectTags(node: androidx.compose.ui.semantics.SemanticsNode): List<String> {
             val self = node.config.getOrNull(SemanticsProperties.TestTag)
             val kids = node.children.flatMap { collectTags(it) }
@@ -138,25 +161,42 @@ class EqualizerSheetComposeTest {
     }
 
     @Test
-    fun `builtin preset chip applies bass curve`() {
+    fun `preset menu applies bass boost curve`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.setEnabled(ctx, true)
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
 
         setContentBody()
-        composeRule.onNodeWithTag("equalizer_preset_bass").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("equalizer_preset_field").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        assertTrue(EqualizerController.matchesPreset(EqualizerController.Preset.BASS))
+        composeRule.onNodeWithTag("equalizer_preset_bass_boost").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(EqualizerController.matchesPreset(EqualizerController.Preset.BASS_BOOST))
         assertTrue(EqualizerController.bandsSnapshot()[0] > 0f)
+        composeRule.onNodeWithTag("equalizer_preset_blurb").assertIsDisplayed()
+    }
+
+    @Test
+    fun `preset blurb absent when curve does not match builtin`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.setEnabled(ctx, true)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.VOCAL)
+        EqualizerController.setBand(ctx, 0, 0f)
+        assertFalse(EqualizerController.matchesPreset(EqualizerController.Preset.VOCAL))
+
+        setContentBody()
+        composeRule.onAllNodesWithTag("equalizer_preset_blurb").assertCountEquals(0)
     }
 
     @Test
     fun `save named preset then delete removes it`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.setEnabled(ctx, true)
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE_BOOST)
 
         setContentBody(scrollable = true)
+        composeRule.onNodeWithTag("equalizer_advanced").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("equalizer_preset_name")
             .performScrollTo()
             .performTextInput("Desk")

@@ -32,7 +32,7 @@ class EqualizerControllerTest {
     @Test
     fun `bass preset raises low bands`() {
         val ctx = RuntimeEnvironment.getApplication()
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         val bands = EqualizerController.bandsSnapshot()
         assertTrue(bands[0] > 0f)
         assertEquals(0f, bands[5], 0.01f)
@@ -40,9 +40,27 @@ class EqualizerControllerTest {
     }
 
     @Test
+    fun `every builtin preset applies and matches`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        assertEquals(12, EqualizerController.Preset.entries.size)
+        EqualizerController.Preset.entries.forEach { preset ->
+            EqualizerController.applyPreset(ctx, preset)
+            assertTrue(
+                "expected match for ${preset.name}",
+                EqualizerController.matchesPreset(preset),
+            )
+            assertTrue(EqualizerController.enabled)
+            assertEquals(
+                EqualizerAudioProcessor.BAND_COUNT,
+                EqualizerController.bandsSnapshot().size,
+            )
+        }
+    }
+
+    @Test
     fun `named preset save load delete`() {
         val ctx = RuntimeEnvironment.getApplication()
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         EqualizerController.saveNamedPreset(ctx, "Car")
         assertTrue(EqualizerController.namedPresetNames().contains("Car"))
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
@@ -56,9 +74,9 @@ class EqualizerControllerTest {
     fun `output switch loads saved profile or global`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         EqualizerController.onOutputChanged(ctx, "bt:test")
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE_BOOST)
         EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
         assertTrue(EqualizerController.bandsSnapshot()[0] > 0f)
         EqualizerController.onOutputChanged(ctx, "bt:test")
@@ -72,7 +90,7 @@ class EqualizerControllerTest {
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
         // Force global flat as baseline.
         EqualizerController.onOutputChanged(ctx, "bt:car")
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         // New output with no saved profile → global (flat), not sticky bass from car.
         EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
@@ -94,7 +112,7 @@ class EqualizerControllerTest {
     fun `same output id is noop`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.onOutputChanged(ctx, "bt:one")
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         val before = EqualizerController.bandsSnapshot().copyOf()
         EqualizerController.onOutputChanged(ctx, "bt:one")
         assertTrue(before.contentEquals(EqualizerController.bandsSnapshot()))
@@ -103,17 +121,17 @@ class EqualizerControllerTest {
     @Test
     fun `matchesPreset tracks live curve`() {
         val ctx = RuntimeEnvironment.getApplication()
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
-        assertTrue(EqualizerController.matchesPreset(EqualizerController.Preset.BASS))
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        assertTrue(EqualizerController.matchesPreset(EqualizerController.Preset.BASS_BOOST))
         assertFalse(EqualizerController.matchesPreset(EqualizerController.Preset.FLAT))
         EqualizerController.setBand(ctx, 0, 0f)
-        assertFalse(EqualizerController.matchesPreset(EqualizerController.Preset.BASS))
+        assertFalse(EqualizerController.matchesPreset(EqualizerController.Preset.BASS_BOOST))
     }
 
     @Test
     fun `matchesNamedPreset after save`() {
         val ctx = RuntimeEnvironment.getApplication()
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.TREBLE_BOOST)
         EqualizerController.saveNamedPreset(ctx, "Desk")
         assertTrue(EqualizerController.matchesNamedPreset("Desk"))
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
@@ -170,7 +188,7 @@ class EqualizerControllerTest {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
         assertFalse(EqualizerController.isActiveCurve())
-        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
         assertTrue(EqualizerController.isActiveCurve())
         EqualizerController.setEnabled(ctx, false)
         assertFalse(EqualizerController.isActiveCurve())

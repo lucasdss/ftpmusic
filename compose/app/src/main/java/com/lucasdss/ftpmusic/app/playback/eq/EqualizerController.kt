@@ -307,17 +307,66 @@ object EqualizerController {
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * Built-in curves (Apple/Evermusic 10-band reference). See
+     * docs/EQ_MARKET_RESEARCH.md and specs/local-equalizer-spec.md.
+     */
     enum class Preset(val label: String, val preampDb: Float, val bands: FloatArray) {
         FLAT("Flat", 0f, FloatArray(EqualizerAudioProcessor.BAND_COUNT)),
-        BASS(
-            "Bass",
+        BASS_BOOST(
+            "Bass Boost",
             -1f,
-            floatArrayOf(6f, 5f, 3f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
+            floatArrayOf(5.5f, 4.3f, 3.5f, 2.5f, 1.3f, 0f, 0f, 0f, 0f, 0f),
         ),
-        TREBLE(
-            "Treble",
+        TREBLE_BOOST(
+            "Treble Boost",
             -1f,
-            floatArrayOf(0f, 0f, 0f, 0f, 0f, 1f, 3f, 5f, 6f, 6f),
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 1.3f, 2.5f, 3.5f, 4.3f, 5.5f),
+        ),
+        VOCAL(
+            "Vocal",
+            -1f,
+            floatArrayOf(-1.5f, -3f, -3f, 1.5f, 3.8f, 3.8f, 3f, 1.5f, 0f, -1.5f),
+        ),
+        POP(
+            "Pop",
+            -1f,
+            floatArrayOf(-1.5f, -1f, 0f, 2f, 4f, 4f, 2f, 0f, -1f, -1.5f),
+        ),
+        ROCK(
+            "Rock",
+            -1f,
+            floatArrayOf(5f, 4f, 3f, 1.5f, -0.5f, -1f, 0.5f, 2.5f, 3.5f, 4.5f),
+        ),
+        JAZZ(
+            "Jazz",
+            -1f,
+            floatArrayOf(4f, 3f, 1.5f, 2.3f, -1.5f, -1.5f, 0f, 1.5f, 3f, 3.8f),
+        ),
+        CLASSICAL(
+            "Classical",
+            -1f,
+            floatArrayOf(4.8f, 3.8f, 3f, 2.5f, -1.5f, -1.5f, 0f, 2.3f, 3.3f, 3.8f),
+        ),
+        DANCE(
+            "Dance",
+            -2f,
+            floatArrayOf(3.6f, 6.6f, 5f, 0f, 1.9f, 3.7f, 5.2f, 4.5f, 3.6f, 0f),
+        ),
+        HIP_HOP(
+            "Hip-Hop",
+            -1f,
+            floatArrayOf(5f, 4.3f, 1.5f, 3f, -1f, -1f, 1.5f, -0.5f, 2f, 3f),
+        ),
+        ELECTRONIC(
+            "Electronic",
+            -1f,
+            floatArrayOf(4.3f, 3.8f, 1.2f, 0f, -2.2f, 2.3f, 0.9f, 1.3f, 4f, 4.8f),
+        ),
+        ACOUSTIC(
+            "Acoustic",
+            -2f,
+            floatArrayOf(5f, 4.9f, 4f, 1.1f, 2.2f, 1.8f, 3.5f, 4.1f, 3.6f, 2.2f),
         ),
     }
 
