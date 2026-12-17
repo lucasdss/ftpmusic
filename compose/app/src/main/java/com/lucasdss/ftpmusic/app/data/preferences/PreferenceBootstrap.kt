@@ -5,6 +5,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,7 +24,13 @@ class PreferenceBootstrap @Inject constructor(
     fun hydrate() {
         hydrateCustomHeaders()
         hydrateJournalAndContinuousPlay()
+        hydrateLoudnessLeveling()
         hydrateCoverArtQuota()
+    }
+
+    fun hydrateLoudnessLeveling() {
+        PlayerHolder.loudnessLevelingEnabled =
+            storage.get(SecureStorage.KEY_LOUDNESS_LEVELING)?.toBooleanStrictOrNull() ?: false
     }
 
     fun hydrateCustomHeaders() {

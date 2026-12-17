@@ -1146,6 +1146,7 @@ fun FtpmusicNavHost() {
                         val appContext = LocalContext.current.applicationContext
                         var waveformBars by remember { mutableStateOf<List<Float>>(emptyList()) }
                         var showSleepTimerDialog by remember { mutableStateOf(false) }
+                        var showEqualizerSheet by remember { mutableStateOf(false) }
 
                         LaunchedEffect(playbackState.currentTrackId) {
                             val tid = playbackState.currentTrackId
@@ -1315,6 +1316,7 @@ fun FtpmusicNavHost() {
                         val onCommitQueueReorder =
                             remember(playbackViewModel) { { playbackViewModel.commitQueueReorder() } }
                         val onSleepTimerClick = remember { { showSleepTimerDialog = true } }
+                        val onEqualizerClick = remember { { showEqualizerSheet = true } }
                         val onCast = remember { { CastButtonState.showDialog.value = true } }
                         val onShareQueue =
                             remember(playbackViewModel, appContext) { { playbackViewModel.shareQueue(appContext) } }
@@ -1481,6 +1483,7 @@ fun FtpmusicNavHost() {
                             onRemoveFromQueue = onRemoveFromQueue,
                             onPlayQueueItem = onPlayQueueItem,
                             onSleepTimer = onSleepTimerClick,
+                            onEqualizer = onEqualizerClick,
                             onCast = onCast,
                             onMoveQueueItem = onMoveQueueItem,
                             onBeginQueueReorder = onBeginQueueReorder,
@@ -1640,6 +1643,12 @@ fun FtpmusicNavHost() {
                                     showSaveTrackPlaylist = false
                                 },
                                 title = "Save to Playlist",
+                            )
+                        }
+
+                        if (showEqualizerSheet) {
+                            com.lucasdss.ftpmusic.app.ui.player.EqualizerSheet(
+                                onDismiss = { showEqualizerSheet = false },
                             )
                         }
 

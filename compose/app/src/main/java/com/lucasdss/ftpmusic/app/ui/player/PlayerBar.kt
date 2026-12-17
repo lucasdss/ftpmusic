@@ -168,6 +168,7 @@ fun PlayerBar(
     onRemoveFromQueue: (Int) -> Unit = {},
     onPlayQueueItem: (Int) -> Unit = {},
     onSleepTimer: () -> Unit = {},
+    onEqualizer: () -> Unit = {},
     onCast: () -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onBeginQueueReorder: (entryId: Int, fromIndex: Int) -> Unit = { _, _ -> },
@@ -401,6 +402,7 @@ fun PlayerBar(
                             onArtistClick = onArtistClick,
                             onAlbumClick = onAlbumClick,
                             onSleepTimer = onSleepTimer,
+                            onEqualizer = onEqualizer,
                             partyAvailable = partyAvailable,
                             partyActive = partyActive,
                             partyStarting = partyStarting,
@@ -881,6 +883,7 @@ private fun PlayerNpOverlayHeader(
     onOverflowOpenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onSleepTimer: () -> Unit,
+    onEqualizer: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShare: () -> Unit,
     onArtist: () -> Unit,
@@ -943,6 +946,7 @@ private fun PlayerNpOverlayHeader(
                 expanded = overflowOpen,
                 onDismiss = { onOverflowOpenChange(false) },
                 onSleepTimer = onSleepTimer,
+                onEqualizer = onEqualizer,
                 onAddToPlaylist = onAddToPlaylist,
                 onShare = onShare,
                 onArtist = onArtist,
@@ -964,6 +968,7 @@ private fun NowPlayingOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onSleepTimer: () -> Unit,
+    onEqualizer: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShare: () -> Unit,
     onArtist: () -> Unit,
@@ -987,6 +992,15 @@ private fun NowPlayingOverflowMenu(
                 },
             )
         }
+        OverflowMenuRow(
+            label = stringResource(R.string.player_equalizer_menu),
+            icon = Icons.Default.Equalizer,
+            onClick = {
+                onDismiss()
+                onEqualizer()
+            },
+            modifier = Modifier.testTag("now_playing_overflow_equalizer"),
+        )
         if (!trackId.isNullOrBlank()) {
             OverflowMenuRow(
                 label = stringResource(R.string.player_add_to_playlist),
@@ -1136,6 +1150,7 @@ private fun ColumnScope.PlayerMainBody(
     onArtistClick: () -> Unit = {},
     onAlbumClick: () -> Unit = {},
     onSleepTimer: () -> Unit = {},
+    onEqualizer: () -> Unit = {},
     partyAvailable: Boolean = false,
     partyActive: Boolean = false,
     partyStarting: Boolean = false,
@@ -1214,6 +1229,7 @@ private fun ColumnScope.PlayerMainBody(
                         onOverflowOpenChange = onOverflowOpenChange,
                         onBack = onBack,
                         onSleepTimer = onSleepTimer,
+                        onEqualizer = onEqualizer,
                         onAddToPlaylist = onSaveTrackToPlaylist,
                         onShare = onShareTrack,
                         onArtist = onArtistClick,

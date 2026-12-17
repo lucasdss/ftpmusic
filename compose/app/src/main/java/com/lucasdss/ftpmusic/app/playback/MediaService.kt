@@ -26,8 +26,13 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.common.util.UnstableApi
+import com.lucasdss.ftpmusic.app.playback.eq.EqualizerAudioProcessor
+import com.lucasdss.ftpmusic.app.playback.eq.EqualizerController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
@@ -1347,13 +1352,14 @@ class MediaService : MediaLibraryService() {
                 } else {
                     hasLoadedContinuation = false
                 }
-                // Apply replay gain if available (prefer track, fall back to album)
-                val extras = mediaItem.mediaMetadata.extras
-                val trackGain = extras?.getFloat("replaygain_track_gain", 0f)?.takeIf { it != 0f }
-                val albumGain = extras?.getFloat("replaygain_album_gain", 0f)?.takeIf { it != 0f }
-                if (trackGain != null || albumGain != null) {
-                    ReplayGainUtil.applyReplayGain(PlayerHolder.player, trackGain, albumGain)
-                }
+                // Loudness leveling: always re-apply (resets untagged sticky gain)
+                ReplayGainUtil.applyPlaybackVolume(
+                    exo = exoPlayer,
+                    userVolume = PlayerHolder.userVolume,
+                    item = mediaItem,
+                    levelingOn = PlayerHolder.loudnessLevelingEnabled,
+                    casting = PlayerHolder.isCasting,
+                )
 
                 // DownloadManager caches tracks on play-queue enqueue — no proxy involved in local playback
                 android.util.Log.d(
@@ -2585,7 +2591,24 @@ class MediaService : MediaLibraryService() {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 .setCacheKeyFactory { dataSpec -> streamCacheKey(dataSpec.uri.toString()) }
 
+            @OptIn(UnstableApi::class)
+            val eqProcessor = EqualizerAudioProcessor()
+            EqualizerController.attach(eqProcessor, this)
+            val renderersFactory = object : DefaultRenderersFactory(this) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): androidx.media3.exoplayer.audio.AudioSink {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(arrayOf(eqProcessor))
+                        .build()
+                }
+            }
             exoPlayer = ExoPlayer.Builder(this)
+                .setRenderersFactory(renderersFactory)
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(cacheDataSourceFactory),
                 )
@@ -6458,7 +6481,14 @@ class MediaService : MediaLibraryService() {
                         } catch (_: Exception) {}
                     }
                 } else {
-                    player.volume = control.volume
+                    PlayerHolder.userVolume = control.volume
+                    ReplayGainUtil.applyPlaybackVolume(
+                        exo = exoPlayer,
+                        userVolume = control.volume,
+                        item = player.currentMediaItem,
+                        levelingOn = PlayerHolder.loudnessLevelingEnabled,
+                        casting = false,
+                    )
                 }
                 // C9: mirror host gain into session so SPA Now slider tracks the app.
                 if (partyHostCommander.isPartyActive()) {

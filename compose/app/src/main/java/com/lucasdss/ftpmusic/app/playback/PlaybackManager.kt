@@ -889,6 +889,8 @@ class PlaybackManager @Inject constructor(
             durationMs = (track.duration ?: 0) * 1000L, coverArt = track.coverArt,
             artistId = track.artistId, albumId = track.albumId,
             mimeType = mimeType,
+            rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
+            rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
         )
         optimist.snapshot()
         dualQueue.setSingleContextWithSource(item, sourceName ?: track.title)
@@ -946,6 +948,8 @@ class PlaybackManager @Inject constructor(
             durationMs = (track.duration ?: 0) * 1000L, coverArt = track.coverArt,
             artistId = track.artistId, albumId = track.albumId,
             mimeType = mimeType,
+            rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
+            rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
         ).ensureEntryId()
         // Align PRIORITY splice to live playhead before insert (not on every AUTO —
         // that would skip unplayed PRIORITY). Then insert at Dual index.
@@ -1156,6 +1160,8 @@ class PlaybackManager @Inject constructor(
             durationMs = (track.duration ?: 0) * 1000L, coverArt = track.coverArt,
             artistId = track.artistId, albumId = track.albumId,
             mimeType = mimeType,
+            rgTrackGain = track.rgTrackGain, rgAlbumGain = track.rgAlbumGain,
+            rgTrackPeak = track.rgTrackPeak, rgAlbumPeak = track.rgAlbumPeak,
         ).ensureEntryId()
         alignAnchorToPlayhead()
         val sessionEnd = addToQueuePlacement() == AddToQueuePlacement.SESSION_END
@@ -2197,6 +2203,10 @@ class PlaybackManager @Inject constructor(
                 artistId = track.artistId, albumId = track.albumId,
                 durationMs = (track.duration ?: 0) * 1000L,
                 coverArt = track.coverArt, mimeType = mimeType,
+                rgTrackGain = track.rgTrackGain,
+                rgAlbumGain = track.rgAlbumGain,
+                rgTrackPeak = track.rgTrackPeak,
+                rgAlbumPeak = track.rgAlbumPeak,
             )
         }
 

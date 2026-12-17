@@ -78,6 +78,7 @@ data class SettingsUiState(
     val isTesting: Boolean = false,
     val journalCap: Int = 100,
     val continuousPlayEnabled: Boolean = true,
+    val loudnessLevelingEnabled: Boolean = false,
     /** Dislike of the current song skips. Missing pref means on. */
     val dislikeSkipCurrent: Boolean = true,
     /** ADR-0135: Add to Queue placement (Apple/Spotify vs YTM). */
@@ -259,6 +260,9 @@ class SettingsViewModel @Inject constructor(
         val savedContinuousPlay = storage.get(SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED)?.toBooleanStrictOrNull()
         val resolvedContinuousPlay = savedContinuousPlay ?: true
         playbackManager.setContinuousPlayEnabled(resolvedContinuousPlay)
+        val resolvedLoudness =
+            storage.get(SecureStorage.KEY_LOUDNESS_LEVELING)?.toBooleanStrictOrNull() ?: false
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessLevelingEnabled = resolvedLoudness
         val savedSyncInterval = storage.get(SecureStorage.KEY_SYNC_INTERVAL_HOURS)?.toIntOrNull()
         val syncHours = savedSyncInterval ?: 12
         val savedHomeRecentTtl = com.lucasdss.ftpmusic.app.data.db.HomeRecentCache.clampTtlMinutes(
@@ -305,6 +309,7 @@ class SettingsViewModel @Inject constructor(
             password = storage.get(SecureStorage.KEY_PASSWORD) ?: "",
             journalCap = resolvedJournalCap,
             continuousPlayEnabled = resolvedContinuousPlay,
+            loudnessLevelingEnabled = resolvedLoudness,
             dislikeSkipCurrent = storage.get(SecureStorage.KEY_DISLIKE_SKIP_CURRENT)
                 ?.toBooleanStrictOrNull() ?: true,
             addToQueuePlacement = com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement.fromKey(
@@ -907,6 +912,20 @@ class SettingsViewModel @Inject constructor(
         if (!persist(SecureStorage.KEY_CONTINUOUS_PLAY_ENABLED, enabled.toString())) return
         playbackManager.setContinuousPlayEnabled(enabled)
         _state.value = _state.value.copy(continuousPlayEnabled = enabled)
+    }
+
+    /** OpenSubsonic ReplayGain loudness leveling (local Exo). Default off. */
+    fun setLoudnessLevelingEnabled(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_LOUDNESS_LEVELING, enabled.toString())) return
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessLevelingEnabled = enabled
+        com.lucasdss.ftpmusic.app.playback.ReplayGainUtil.applyPlaybackVolume(
+            exo = com.lucasdss.ftpmusic.app.playback.PlayerHolder.exoPlayer,
+            userVolume = com.lucasdss.ftpmusic.app.playback.PlayerHolder.userVolume,
+            item = com.lucasdss.ftpmusic.app.playback.PlayerHolder.player?.currentMediaItem,
+            levelingOn = enabled,
+            casting = com.lucasdss.ftpmusic.app.playback.PlayerHolder.isCasting,
+        )
+        _state.value = _state.value.copy(loudnessLevelingEnabled = enabled)
     }
 
     /** Skip the song that is playing when it is disliked. Default on. */

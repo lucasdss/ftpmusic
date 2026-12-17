@@ -1353,6 +1353,7 @@ class MetadataSyncWorker(
     private fun parseSongMapToTrack(m: Map<*, *>): TrackEntity? {
         val id = m["id"] as? String ?: return null
         rememberServerPlayStats(id, m)
+        val rg = m["replayGain"] as? Map<*, *>
         return TrackEntity(
             id = id,
             title = m["title"] as? String ?: "",
@@ -1368,6 +1369,10 @@ class MetadataSyncWorker(
             suffix = m["suffix"] as? String,
             contentType = m["contentType"] as? String,
             bitrate = (m["bitRate"] as? Number)?.toInt(),
+            rgTrackGain = (rg?.get("trackGain") as? Number)?.toFloat(),
+            rgAlbumGain = (rg?.get("albumGain") as? Number)?.toFloat(),
+            rgTrackPeak = (rg?.get("trackPeak") as? Number)?.toFloat()?.takeIf { it > 0f },
+            rgAlbumPeak = (rg?.get("albumPeak") as? Number)?.toFloat()?.takeIf { it > 0f },
         )
     }
 

@@ -760,6 +760,7 @@ class AppDatabaseMigrationsTest {
         assertEquals(72, AppDatabase.ALL_MIGRATIONS_72.last().endVersion)
         assertEquals(73, AppDatabase.ALL_MIGRATIONS_73.last().endVersion)
         assertEquals(74, AppDatabase.ALL_MIGRATIONS_74.last().endVersion)
+        assertEquals(75, AppDatabase.ALL_MIGRATIONS_75.last().endVersion)
         // Referencing every array ensures the construction lines are covered
         val all = listOf(
             AppDatabase.ALL_MIGRATIONS_10, AppDatabase.ALL_MIGRATIONS_11,
@@ -794,9 +795,9 @@ class AppDatabaseMigrationsTest {
             AppDatabase.ALL_MIGRATIONS_68, AppDatabase.ALL_MIGRATIONS_69,
             AppDatabase.ALL_MIGRATIONS_70, AppDatabase.ALL_MIGRATIONS_71,
             AppDatabase.ALL_MIGRATIONS_72, AppDatabase.ALL_MIGRATIONS_73,
-            AppDatabase.ALL_MIGRATIONS_74,
+            AppDatabase.ALL_MIGRATIONS_74, AppDatabase.ALL_MIGRATIONS_75,
         )
-        assertEquals(65, all.size)
+        assertEquals(66, all.size)
         for (m in all) {
             assertEquals(m.first().startVersion + m.size, m.last().endVersion)
         }

@@ -7,7 +7,6 @@ import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.model.Track
 import io.mockk.*
-import kotlin.math.pow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -20,43 +19,28 @@ class FinalFixesTest {
 
     @Test
     fun `ReplayGain uses track gain over album gain`() {
-        val trackGain = -6.0f
-        val albumGain = -3.0f
-        // For unit testing, we verify the selection logic inline
-        val selected = trackGain.takeIf { it != 0f } ?: albumGain.takeIf { it != 0f }
-        assertEquals(-6.0f, selected)
+        assertEquals(-6.0f, ReplayGainUtil.selectGain(-6.0f, -3.0f))
     }
 
     @Test
-    fun `ReplayGain falls back to album gain when track gain is zero`() {
-        val trackGain = 0f
-        val albumGain = -3.0f
-        val selected = trackGain.takeIf { it != 0f } ?: albumGain.takeIf { it != 0f }
-        assertEquals(-3.0f, selected)
+    fun `ReplayGain keeps zero track gain as valid`() {
+        assertEquals(0f, ReplayGainUtil.selectGain(0f, -3.0f))
     }
 
     @Test
-    fun `ReplayGain returns null when both gains are zero`() {
-        val gain = 0f.takeIf { it != 0f } ?: 0f.takeIf { it != 0f }
-        assertNull(gain)
+    fun `ReplayGain returns null when both gains are null`() {
+        assertNull(ReplayGainUtil.selectGain(null, null))
     }
 
     @Test
     fun `ReplayGain clamps gain to valid range`() {
-        val gain = 25f
-        val clamped = gain.coerceIn(-20f, 20f)
-        assertEquals(20f, clamped)
-
-        val gainNeg = -25f
-        val clampedNeg = gainNeg.coerceIn(-20f, 20f)
-        assertEquals(-20f, clampedNeg)
+        assertEquals(6f, ReplayGainUtil.clampReplayGainDb(25f, null))
+        assertEquals(-20f, ReplayGainUtil.clampReplayGainDb(-25f, null))
     }
 
     @Test
     fun `ReplayGain dB to multiplier is accurate`() {
-        val gain = 6.0f
-        val multiplier = 10.0.pow(gain.toDouble() / 20.0).toFloat()
-        assertTrue(multiplier in 1.9f..2.1f)
+        assertTrue(ReplayGainUtil.dbToLinear(6.0f) in 1.9f..2.1f)
     }
 
     // --- Notification test (Fix 1) ---

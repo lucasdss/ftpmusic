@@ -186,6 +186,13 @@ fun PlaybackSettingsScreen(
                     testTagId = "settings_toggle_continuous_play",
                 )
                 SectionToggleRow(
+                    label = stringResource(R.string.settings_playback_loudness),
+                    subtitle = stringResource(R.string.settings_playback_loudness_sub),
+                    checked = state.loudnessLevelingEnabled,
+                    onToggle = { viewModel.setLoudnessLevelingEnabled(it) },
+                    testTagId = "settings_toggle_loudness_leveling",
+                )
+                SectionToggleRow(
                     label = stringResource(R.string.settings_playback_dislike_skip),
                     subtitle = stringResource(R.string.settings_playback_dislike_skip_sub),
                     checked = state.dislikeSkipCurrent,

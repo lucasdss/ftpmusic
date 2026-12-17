@@ -33,6 +33,11 @@ data class Track(
     /** Local play signals for search ranking (Phase-6). */
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
+    /** OpenSubsonic ReplayGain (dB); null = untagged. */
+    val rgTrackGain: Float? = null,
+    val rgAlbumGain: Float? = null,
+    val rgTrackPeak: Float? = null,
+    val rgAlbumPeak: Float? = null,
 ) {
     val formattedDuration: String
         get() {

@@ -48,6 +48,10 @@ class QueueManager @Inject constructor(private val authHelper: SubsonicAuthHelpe
         mimeType: String? = null,
         artistId: String? = null,
         albumId: String? = null,
+        rgTrackGain: Float? = null,
+        rgAlbumGain: Float? = null,
+        rgTrackPeak: Float? = null,
+        rgAlbumPeak: Float? = null,
     ): MediaItem {
         // v46 guard: never build a cover URL from the literal "getCoverArt"
         // (stale persisted rows from the artwork bug).
@@ -72,6 +76,9 @@ class QueueManager @Inject constructor(private val authHelper: SubsonicAuthHelpe
                 // Source of truth for cover art id — avoids URI parsing at read time
                 // (artworkUri.lastPathSegment returns "getCoverArt" for full URLs).
                 if (safeCoverArt != null) putString("coverArtId", safeCoverArt)
+                with(ReplayGainUtil) {
+                    putReplayGainExtras(rgTrackGain, rgAlbumGain, rgTrackPeak, rgAlbumPeak)
+                }
             },
         )
         return MediaItem.Builder()

@@ -42,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtPaletteCacheEntity::class,
         // search_fts is FTS5 managed outside Room entities (ADR 0084) — see FTS5_CALLBACK
     ],
-    version = 74,
+    version = 75,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -72,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Keep in sync with `@Database(version = …)`. Used by config backup/restore. */
-        const val VERSION = 74
+        const val VERSION = 75
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -1450,6 +1450,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
         val ALL_MIGRATIONS_74 = ALL_MIGRATIONS_73 + MIGRATION_73_74
+
+        /** OpenSubsonic ReplayGain columns on tracks. */
+        val MIGRATION_74_75 = object : Migration(74, 75) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE tracks ADD COLUMN rg_track_gain REAL")
+                database.execSQL("ALTER TABLE tracks ADD COLUMN rg_album_gain REAL")
+                database.execSQL("ALTER TABLE tracks ADD COLUMN rg_track_peak REAL")
+                database.execSQL("ALTER TABLE tracks ADD COLUMN rg_album_peak REAL")
+            }
+        }
+        val ALL_MIGRATIONS_75 = ALL_MIGRATIONS_74 + MIGRATION_74_75
 
         /**
          * Fresh installs + repair: create FTS5 (not a Room entity).

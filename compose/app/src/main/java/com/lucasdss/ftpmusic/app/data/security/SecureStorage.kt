@@ -216,6 +216,9 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         /** Dislike of the current song skips to the next one. Missing key means on. */
         const val KEY_DISLIKE_SKIP_CURRENT = "dislike_skip_current"
 
+        /** OpenSubsonic ReplayGain loudness leveling. Missing key means off (until library coverage rises). */
+        const val KEY_LOUDNESS_LEVELING = "playback_loudness_leveling"
+
         /**
          * Session Autoplay for the current queue (Queue kill switch).
          * Re-inits from [KEY_CONTINUOUS_PLAY_ENABLED] on each new context start.

@@ -252,6 +252,8 @@
     <string name="settings_playback_queue_journal">Queue Journal</string>
     <string name="settings_playback_continuous">Continuous Play</string>
     <string name="settings_playback_continuous_sub">Play similar songs when an album or playlist ends (default on). Turn off in Queue · Autoplay for the current album or playlist only.</string>
+    <string name="settings_playback_loudness">Loudness leveling</string>
+    <string name="settings_playback_loudness_sub">Even out volume between tracks using ReplayGain from the library (OpenSubsonic). Off by default until more of the library is tagged.</string>
     <string name="settings_playback_dislike_skip">Skip on dislike</string>
     <string name="settings_playback_dislike_skip_sub">Disliking the song that is playing skips to the next one.</string>
     <string name="settings_playback_overwrite">Queue Overwrite</string>

@@ -133,6 +133,12 @@ data class TrackEntity(
     // offline. The star mirror skips re-starring these rows and pushes the
     // unstar to the server; cleared once the server confirms (or on re-like).
     @ColumnInfo(name = "pending_unstar_at") val pendingUnstarAt: Long? = null,
+
+    // v75: OpenSubsonic ReplayGain (dB / linear peak); null = untagged
+    @ColumnInfo(name = "rg_track_gain") val rgTrackGain: Float? = null,
+    @ColumnInfo(name = "rg_album_gain") val rgAlbumGain: Float? = null,
+    @ColumnInfo(name = "rg_track_peak") val rgTrackPeak: Float? = null,
+    @ColumnInfo(name = "rg_album_peak") val rgAlbumPeak: Float? = null,
 )
 
 // --- v3: Playlists ---

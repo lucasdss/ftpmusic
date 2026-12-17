@@ -93,6 +93,14 @@ object PlaybackResumptionMapper {
                             putString("type", if (isRadio) "radio" else "music")
                             putString("artistId", track.artistId)
                             putString("albumId", track.albumId)
+                            with(ReplayGainUtil) {
+                                putReplayGainExtras(
+                                    track.rgTrackGain,
+                                    track.rgAlbumGain,
+                                    track.rgTrackPeak,
+                                    track.rgAlbumPeak,
+                                )
+                            }
                         },
                     )
                 }

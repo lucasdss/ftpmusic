@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.playback
 import com.lucasdss.ftpmusic.app.data.db.QueueDao
 import com.lucasdss.ftpmusic.app.data.db.QueueItemEntity
 import com.lucasdss.ftpmusic.app.data.db.QueueStateEntity
+import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog
 import com.lucasdss.ftpmusic.app.data.model.Track
 import java.util.Objects
@@ -38,7 +39,10 @@ data class SavedQueueState(
 )
 
 @Singleton
-class QueuePersistenceManager @Inject constructor(private val dao: QueueDao) {
+class QueuePersistenceManager @Inject constructor(
+    private val dao: QueueDao,
+    private val trackDao: TrackDao,
+) {
     /**
      * F3 / D7: MediaService.saveQueueState (2 call sites) and
      * PlaybackManager.persistenceSave (~18 call sites) all funnel here from
@@ -194,7 +198,7 @@ class QueuePersistenceManager @Inject constructor(private val dao: QueueDao) {
     suspend fun restore(): SavedQueueState? {
         val entities = dao.getAllOnce()
         if (entities.isEmpty()) return null
-        val tracks = entities.map {
+        val lean = entities.map {
             Track(
                 id = it.trackId,
                 title = it.title,
@@ -204,6 +208,17 @@ class QueuePersistenceManager @Inject constructor(private val dao: QueueDao) {
                 albumId = it.albumId,
                 coverArt = it.coverArtId?.takeUnless { id -> id == "getCoverArt" },
                 duration = it.durationSeconds,
+            )
+        }
+        val rgById = trackDao.getTracksByIds(lean.map { it.id }.distinct())
+            .associateBy { it.id }
+        val tracks = lean.map { t ->
+            val e = rgById[t.id] ?: return@map t
+            t.copy(
+                rgTrackGain = e.rgTrackGain,
+                rgAlbumGain = e.rgAlbumGain,
+                rgTrackPeak = e.rgTrackPeak,
+                rgAlbumPeak = e.rgAlbumPeak,
             )
         }
         val urls = entities.map { it.url }

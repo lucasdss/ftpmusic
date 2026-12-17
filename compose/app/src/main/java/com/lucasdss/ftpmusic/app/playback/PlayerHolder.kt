@@ -21,6 +21,18 @@ object PlayerHolder {
     @Volatile
     var isCasting: Boolean = false
 
+    /** User / party volume 0..1 (slider). Combined with [rgMultiplier] for local Exo. */
+    @Volatile
+    var userVolume: Float = 1f
+
+    /** Last ReplayGain linear multiplier (1f when off / untagged / casting). */
+    @Volatile
+    var rgMultiplier: Float = 1f
+
+    /** Loudness leveling preference mirror (Settings). Default off until library coverage rises. */
+    @Volatile
+    var loudnessLevelingEnabled: Boolean = false
+
     @Volatile
     var castDeviceName: String? = null
 

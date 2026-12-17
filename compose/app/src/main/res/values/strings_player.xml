@@ -77,6 +77,10 @@
     <string name="player_casting_to">Casting to %1$s</string>
     <string name="player_casting">Casting…</string>
     <string name="player_cast_flatten_notice">Cast plays one timeline — Next in Queue and Next from merge in phone order.</string>
+    <string name="player_equalizer_title">Equalizer</string>
+    <string name="player_equalizer_enabled">Equalizer on</string>
+    <string name="player_equalizer_preamp">Preamp %1$s dB</string>
+    <string name="player_equalizer_menu">Equalizer</string>
     <string name="player_sleep_timer">Sleep timer</string>
     <string name="player_sleep_timer_remaining">Sleep timer — %1$s</string>
     <string name="player_sleep_timer_minutes">%1$d minutes</string>

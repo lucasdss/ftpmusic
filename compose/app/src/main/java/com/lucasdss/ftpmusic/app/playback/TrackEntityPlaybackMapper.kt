@@ -23,4 +23,8 @@ fun TrackEntity.toPlaybackTrack(): Track = Track(
     userRating = userRating,
     playCount = playCount,
     lastPlayedAt = lastPlayedAt,
+    rgTrackGain = rgTrackGain,
+    rgAlbumGain = rgAlbumGain,
+    rgTrackPeak = rgTrackPeak,
+    rgAlbumPeak = rgAlbumPeak,
 )

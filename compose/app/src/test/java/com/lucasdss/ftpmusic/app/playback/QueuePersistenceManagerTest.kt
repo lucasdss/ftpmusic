@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.playback
 import com.lucasdss.ftpmusic.app.data.db.QueueDao
 import com.lucasdss.ftpmusic.app.data.db.QueueItemEntity
 import com.lucasdss.ftpmusic.app.data.db.QueueStateEntity
+import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.model.Track
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ class QueuePersistenceManagerTest {
 
     @Before fun setup() {
         Dispatchers.setMain(StandardTestDispatcher())
+        coEvery { trackDao.getTracksByIds(any()) } returns emptyList()
     }
 
     @After fun teardown() {
@@ -26,8 +28,9 @@ class QueuePersistenceManagerTest {
     }
 
     private val dao: QueueDao = mockk(relaxed = true)
+    private val trackDao: TrackDao = mockk(relaxed = true)
     private val mockContext: android.content.Context = mockk(relaxed = true)
-    private val manager = QueuePersistenceManager(dao)
+    private val manager = QueuePersistenceManager(dao, trackDao)
 
     @Test
     fun `save inserts queue items via atomicReplace`() = runTest {
