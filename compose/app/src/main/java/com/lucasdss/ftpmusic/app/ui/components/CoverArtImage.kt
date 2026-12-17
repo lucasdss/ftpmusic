@@ -20,6 +20,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFiles
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys
+import com.lucasdss.ftpmusic.app.ui.LocalThemeId
+import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import com.lucasdss.ftpmusic.app.ui.art.rememberThemedCoverModel
 
 /**
@@ -46,6 +49,11 @@ fun CoverArtImage(
     decodeSize: Dp = 300.dp,
     /** When false, skip network fallback fetch (e.g. mid-fling) — Pass 7. */
     allowFallbackFetch: Boolean = true,
+    /**
+     * Stable themed-cache identity (coverArt id or artist|album). When null,
+     * derived from [fallbackArtist]/[fallbackAlbum]/[url].
+     */
+    artKey: String? = null,
 ) {
     var primaryFailed by remember(url) { mutableStateOf(false) }
     var fallbackUrl by remember(url) { mutableStateOf<String?>(null) }
@@ -74,19 +82,32 @@ fun CoverArtImage(
     }
 
     val modelUrl = if (!primaryFailed) url else fallbackUrl
+    val resolvedArtKey = remember(artKey, fallbackArtist, fallbackAlbum, modelUrl) {
+        artKey?.takeIf { it.isNotBlank() }
+            ?: ThemedCoverArtKeys.fromResolved(modelUrl, fallbackArtist, fallbackAlbum)
+    }
+    val themeId = ThemeCatalog.normalizeId(LocalThemeId.current)
     val displayUrl = rememberThemedCoverModel(
         sourceUrl = modelUrl,
         sizePx = sizePx,
-        sourceKey = modelUrl,
+        artKey = resolvedArtKey,
     )
     if (displayUrl != null) {
-        val request = remember(displayUrl, sizePx) {
+        val usingThemed = displayUrl != modelUrl
+        val request = remember(displayUrl, sizePx, resolvedArtKey, themeId, usingThemed) {
+            // Stable art identity — not the resolved URL — so scroll reuse hits
+            // Coil RAM after https↔file:// churn and after themed files land.
+            val coilKey = if (usingThemed) {
+                "themed:$themeId:$resolvedArtKey@$sizePx"
+            } else {
+                "src:$resolvedArtKey@$sizePx"
+            }
             ImageRequest.Builder(context)
                 .data(displayUrl)
                 .size(sizePx)
-                .memoryCacheKey("$displayUrl@$sizePx")
+                .memoryCacheKey(coilKey)
+                .diskCacheKey(coilKey)
                 .crossfade(false)
-                // List covers have no alpha — half decode RAM vs ARGB_8888 (Pass 7).
                 .bitmapConfig(Bitmap.Config.RGB_565)
                 .build()
         }
@@ -97,13 +118,10 @@ fun CoverArtImage(
             contentScale = contentScale,
             onError = {
                 if (displayUrl != modelUrl) {
-                    // Corrupt themed file: drop it and keep showing original next frame.
                     deleteLocalImagePath(displayUrl)
                     return@AsyncImage
                 }
                 if (!primaryFailed) {
-                    // Corrupt/truncated file:// cache: evict so next resolve can
-                    // re-fetch remote (ADR-0096 / ADR-0100; ArtistAvatar parity).
                     CoverArtFiles.deleteIfNotImageUrl(modelUrl)
                     primaryFailed = true
                 }

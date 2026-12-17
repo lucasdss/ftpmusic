@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * On-device themed cover variants. Never writes into authentic `covers/`.
- * Keys: themeId + algorithm version + size bucket + source identity.
+ * Keys: themeId + algorithm version + size bucket + **stable art identity**
+ * (not the resolved Coil URL).
  */
 @Singleton
 class ThemedCoverArtCache @Inject constructor(
@@ -63,8 +64,10 @@ class ThemedCoverArtCache @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
-    private val writeMutex = Mutex()
+    private val keyMutexes = ConcurrentHashMap<String, Mutex>()
     private val keyVersions = ConcurrentHashMap<String, MutableIntState>()
+    /** Hot path: avoid repeated exists() and survive URL churn for the same art. */
+    private val pathIndex = ConcurrentHashMap<String, String>()
 
     val rootDir: File
         get() = File(context.cacheDir, DIR_NAME).also { if (!it.isDirectory) it.mkdirs() }
@@ -87,15 +90,30 @@ class ThemedCoverArtCache @Inject constructor(
         return File(dir, "$hash.jpg")
     }
 
-    /** Existing themed path, or null. Composition-safe (exists/length only). */
+    /**
+     * Existing themed path, or null. Memory index first, then composition-cheap
+     * exists/length (ADR 0096).
+     */
     fun existingPath(themeId: String, sourceKey: String, sizeBucket: Int): String? {
+        val key = cacheKey(themeId, sourceKey, sizeBucket)
+        pathIndex[key]?.let { cached ->
+            val f = File(cached)
+            if (f.exists() && f.length() > 0L) return cached
+            pathIndex.remove(key, cached)
+        }
         val file = themedFile(themeId, sourceKey, sizeBucket)
-        return if (file.exists() && file.length() > 0L) file.absolutePath else null
+        return if (file.exists() && file.length() > 0L) {
+            val path = file.absolutePath
+            pathIndex[key] = path
+            path
+        } else {
+            null
+        }
     }
 
     /**
      * Ensure a themed variant exists. Returns the path when ready, or null on
-     * skip/failure. Safe to call repeatedly; coalesces in-flight work per key.
+     * skip/failure. Coalesces in-flight work per cache key (not globally).
      */
     suspend fun ensureThemed(
         themeId: String,
@@ -108,26 +126,24 @@ class ThemedCoverArtCache @Inject constructor(
         existingPath(themeId, sourceKey, bucket)?.let { return@withContext it }
 
         val key = cacheKey(themeId, sourceKey, bucket)
-        writeMutex.withLock {
+        val mutex = keyMutexes.getOrPut(key) { Mutex() }
+        mutex.withLock {
             existingPath(themeId, sourceKey, bucket)?.let { return@withContext it }
             val decoded = decodeSource(sourceData, bucket) ?: return@withContext null
             try {
                 val filtered = ThemeArtFilterRecipe.apply(decoded, recipe)
-                if (decoded !== filtered && !decoded.isRecycled) {
-                    // decoded may be reused by Coil — only recycle if we own a copy.
-                }
                 val out = themedFile(themeId, sourceKey, bucket)
                 atomicWriteJpeg(filtered, out)
                 if (!filtered.isRecycled) filtered.recycle()
+                val path = out.absolutePath
+                pathIndex[key] = path
                 withContext(Dispatchers.Main.immediate) {
                     bumpVersion(key)
                 }
                 evictIfNeeded()
-                out.absolutePath
+                path
             } catch (_: Exception) {
                 null
-            } finally {
-                // Do not recycle Coil-owned bitmaps from SuccessResult.
             }
         }
     }
@@ -158,6 +174,7 @@ class ThemedCoverArtCache @Inject constructor(
     fun clearCache() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        pathIndex.clear()
         try {
             rootDir.deleteRecursively()
         } catch (_: Exception) {
@@ -192,7 +209,8 @@ class ThemedCoverArtCache @Inject constructor(
                 }
             }
             is String -> {
-                val asFile = File(sourceData)
+                val stripped = sourceData.removePrefix("file://")
+                val asFile = File(stripped)
                 if (asFile.exists()) return decodeSource(asFile, sizeBucket)
                 val request = ImageRequest.Builder(context)
                     .data(sourceData)
@@ -267,7 +285,10 @@ class ThemedCoverArtCache @Inject constructor(
         for (f in files) {
             if (total <= (maxThemed * 80L) / 100L) break
             val len = f.length()
-            if (f.delete()) total -= len
+            if (f.delete()) {
+                total -= len
+                pathIndex.entries.removeIf { it.value == f.absolutePath }
+            }
         }
     }
 }

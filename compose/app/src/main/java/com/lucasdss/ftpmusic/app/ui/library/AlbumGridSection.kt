@@ -43,6 +43,13 @@ fun AlbumGridSection(albums: List<Album>, onAlbumClick: (String) -> Unit) {
                                 contentDescription = album.name,
                                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                                 decodeSize = 160.dp,
+                                fallbackArtist = album.artist,
+                                fallbackAlbum = album.name,
+                                artKey = com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys.album(
+                                    album.coverArt,
+                                    album.artist,
+                                    album.name,
+                                ),
                             )
                         } else {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {

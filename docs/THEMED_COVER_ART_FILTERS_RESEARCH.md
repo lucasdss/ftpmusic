@@ -73,6 +73,20 @@ Overlays are procedural (no bundled texture assets in v1).
 - Release builds cannot `run-as` to list `covers_themed/`; validate via UI
   and unit tests instead.
 
+## Scroll flash (assessed 2026-12-17)
+
+**Symptom:** Library album tiles flip original → themed on every scroll pass.
+
+**Root cause:** Themed disk keys used the **resolved Coil URL**.
+`rememberPreferredCoverArt` alternates `https://…getCoverArt` ↔
+`file://…/covers/` as the authentic cache fills, so each pass looked like a
+miss → showed original → re-ran the filter.
+
+**Fix:** Stable `ThemedCoverArtKeys` (`nav|<id>` / `album|artist|album`),
+in-memory path index, sticky themed path, Coil memory/disk keys on art
+identity + theme (not URL). Per-key mutex (not global). Cold miss still shows
+original once until the themed JPEG exists.
+
 ## Risks / follow-ups
 
 - Some Now Playing / mini `AsyncImage` call sites still bypass
@@ -80,6 +94,7 @@ Overlays are procedural (no bundled texture assets in v1).
 - Filter cost on first view of each cover; LRU caps themed bytes at ~25% of
   cover-art quota.
 - Recipe knobs may need tuning after visual review (esp. anime / watercolor).
+- Old themed files keyed by URL hash are orphans until Clear cover art / LRU.
 
 ## Uno-reverse (light)
 

@@ -373,6 +373,11 @@ fun LibraryContent(
                                                         fallbackService = coverArtFallback,
                                                         decodeSize = 160.dp,
                                                         allowFallbackFetch = !scrollInProgress,
+                                                        artKey = com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys.album(
+                                                            album.coverArt,
+                                                            album.artist,
+                                                            album.name,
+                                                        ),
                                                     )
                                                 } else {
                                                     Box(

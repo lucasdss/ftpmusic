@@ -95,7 +95,10 @@ fun ArtistAvatar(artistName: String, coverArtId: String?, size: Dp, modifier: Mo
     val displayUrl = rememberThemedCoverModel(
         sourceUrl = effectiveUrl,
         sizePx = sizePx,
-        sourceKey = artistCacheKey,
+        artKey = com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys.artist(
+            artistName,
+            coverArtId,
+        ),
     )
 
     Box(

@@ -211,6 +211,11 @@ fun AlbumDetailScreen(
                             fallbackArtist = state.album?.artist,
                             fallbackAlbum = state.album?.name,
                             decodeSize = 600.dp,
+                            artKey = com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys.album(
+                                state.album?.coverArt,
+                                state.album?.artist,
+                                state.album?.name,
+                            ),
                         )
                     } else {
                         Box(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
