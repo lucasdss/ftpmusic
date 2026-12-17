@@ -120,17 +120,24 @@ data class FtpColors(
 
 val LocalFtpColors = staticCompositionLocalOf { FtpColors.Classic }
 
+/** Active theme pack id (ADR-0194); drives chrome assets via [com.lucasdss.ftpmusic.app.data.cover.ThemeChromeCatalog]. */
+val LocalThemeId = staticCompositionLocalOf { ThemeCatalog.DEFAULT_ID }
+
 /** Resolves coupled theme colors for a pack/theme id (ADR-0194). */
 object ThemeCatalog {
     const val DEFAULT_ID = "classic"
 
-    fun colors(themeId: String): FtpColors = when (themeId.trim().lowercase()) {
+    fun normalizeId(themeId: String): String {
+        val id = themeId.trim().lowercase()
+        return if (id in knownIds()) id else DEFAULT_ID
+    }
+
+    fun colors(themeId: String): FtpColors = when (normalizeId(themeId)) {
         "anime" -> FtpColors.Anime
         "futuristic" -> FtpColors.Futuristic
         "vintage" -> FtpColors.Vintage
         "watercolor" -> FtpColors.Watercolor
         "noir" -> FtpColors.Noir
-        "classic" -> FtpColors.Classic
         else -> FtpColors.Classic
     }
 

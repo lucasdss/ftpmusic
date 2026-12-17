@@ -74,7 +74,8 @@ fun FtpmusicTheme(
     playerChromePrefs: PlayerChromePrefs = PlayerChromePrefs.DEFAULT,
     content: @Composable () -> Unit,
 ) {
-    val colors = remember(themeId) { ThemeCatalog.colors(themeId) }
+    val resolvedThemeId = remember(themeId) { ThemeCatalog.normalizeId(themeId) }
+    val colors = remember(resolvedThemeId) { ThemeCatalog.colors(resolvedThemeId) }
     val colorScheme = remember(colors) {
         darkColorScheme(
             primary = colors.primary,
@@ -89,6 +90,7 @@ fun FtpmusicTheme(
     }
     CompositionLocalProvider(
         LocalFtpColors provides colors,
+        LocalThemeId provides resolvedThemeId,
         LocalTypographyPrefs provides typographyPrefs,
         LocalListChromePrefs provides listChromePrefs,
         LocalPlayerChromePrefs provides playerChromePrefs,

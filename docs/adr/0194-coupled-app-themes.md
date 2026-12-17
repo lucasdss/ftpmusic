@@ -37,8 +37,12 @@ Classic-specific cover art generation; per-screen overrides.
   primary/secondary/surface.
 - Nav, settings accents, and player non-art chrome read
   `MaterialTheme.colorScheme` / `LocalFtpColors` so theme switches live.
-- In-app `FtpMusicLogo` mark is theme-tinted (header, About, splash).
-  Play Store / launcher `play_store_icon_512` stays a single Classic asset.
+- In-app `FtpMusicLogo` and Home Surprise Me art load per-theme WebPs from
+  `assets/theme_chrome/<packId>/` (Classic keeps the original wordmark /
+  shuffle baselines; other packs are restyles of those baselines). Chrome
+  paths are **not** remapped through classic→anime cover alias.
+  Play Store / launcher `play_store_icon_512` and OS `splash_logo` stay a
+  single Classic asset.
 - NP / mini **art wash** stays art-driven (`CoverScheme`). Chrome accents
   prefer art seed; `PlayerCoverScheme.accentOrFallback` uses **theme
   primary** when the seed is missing or fails WCAG AA.
@@ -110,6 +114,8 @@ Classic-specific cover art generation; per-screen overrides.
   Noir `onPrimary` dark.
 - `FtpMusicLogoComposeTest` — announced under themes; header decorative;
   splash-style CD.
+- `ThemeChromeCatalogTest` — classic ≠ anime paths; unknown → classic;
+  every `ThemeCatalog.knownIds()` has logo + surprise_me WebPs; no cover alias.
 - `PlayerCoverSchemeTest` / `CoverSchemeTest` — theme `accentFallback`;
   lettermark accent; Noir NP fallback AA.
 - `SettingsIndexTest` — theme/colors/classic keywords; hub summary.

@@ -2,7 +2,6 @@ package com.lucasdss.ftpmusic.app.ui.library
 
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +33,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -46,12 +44,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import coil.compose.AsyncImage
 import com.lucasdss.ftpmusic.app.R
+import com.lucasdss.ftpmusic.app.data.cover.ThemeChromeCatalog
 import com.lucasdss.ftpmusic.app.data.db.AlbumEntity
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.LocalThemeId
 import com.lucasdss.ftpmusic.app.ui.components.AlbumDownloadBadge
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
 import com.lucasdss.ftpmusic.app.ui.components.CollectionCoverArt
@@ -287,16 +288,23 @@ fun HomeScreen(
 
                     // ── Surprise Me hero card ──
                     item(contentType = "hero") {
+                        val ftpColors = LocalFtpColors.current
+                        val surpriseUri = ThemeChromeCatalog.surpriseMeUri(LocalThemeId.current)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = spacingL(), vertical = spacingM())
                                 .height(100.dp)
                                 .clip(RoundedCornerShape(cornerM()))
-                                .background(Color(0xFF1E1E2E))
+                                .background(ftpColors.surface2)
                                 .border(
                                     2.dp,
-                                    Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)),
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.secondary,
+                                        ),
+                                    ),
                                     RoundedCornerShape(cornerM()),
                                 )
                                 .clickable { viewModel.playSurpriseMe() },
@@ -306,8 +314,8 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 // Inset image — rounded square (button affordance)
-                                Image(
-                                    painter = painterResource(R.drawable.random),
+                                AsyncImage(
+                                    model = surpriseUri,
                                     contentDescription = null,
                                     modifier = Modifier
                                         .fillMaxHeight()
@@ -316,10 +324,10 @@ fun HomeScreen(
                                     contentScale = ContentScale.Crop,
                                 )
                                 Spacer(Modifier.width(spacingL()))
-                                Column(Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         "Surprise Me",
-                                        color = Color.White,
+                                        color = ftpColors.foreground,
                                         fontSize = textHeadingL(),
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -328,7 +336,7 @@ fun HomeScreen(
                                     Spacer(Modifier.height(spacingXS()))
                                     Text(
                                         "Random music from your library",
-                                        color = Color.White.copy(alpha = 0.8f),
+                                        color = ftpColors.muted,
                                         fontSize = textLabelL(),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
