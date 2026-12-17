@@ -475,13 +475,14 @@ class MediaServiceCastVolumeTest {
         PlayerHolder.pendingCastVolume = 0.8f
         PlayerHolder.castVolume = 0.3f
         PlayerHolder.castDeviceVolume = 0.5f
+        PlayerHolder.userVolume = 0.4f
         val mockPlayer = mockk<Player>(relaxed = true)
-        every { mockPlayer.volume } returns 0.4f
+        every { mockPlayer.volume } returns 0.2f // RG-effective — must not drive UI
 
         val state = PlaybackState.fromPlayer(mockPlayer)
 
         assertEquals(
-            "local player volume must be used, not stale pendingCastVolume",
+            "local userVolume must be used, not stale pendingCastVolume or Exo gain",
             0.4f,
             state.volume,
             0.001f,

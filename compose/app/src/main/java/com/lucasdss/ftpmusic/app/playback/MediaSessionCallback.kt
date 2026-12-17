@@ -747,6 +747,7 @@ class MediaSessionCallback(
             // so Auto search can still show / play streamable hits (ADR-0131).
             maps.mapNotNull { m ->
                 val id = songIdOf(m["id"]) ?: return@mapNotNull null
+                val rg = ReplayGainParse.fromSongMap(m)
                 com.lucasdss.ftpmusic.app.data.db.TrackEntity(
                     id = id,
                     title = m["title"] as? String ?: id,
@@ -760,6 +761,10 @@ class MediaSessionCallback(
                         is String -> d.toIntOrNull()
                         else -> null
                     },
+                    rgTrackGain = rg.trackGain,
+                    rgAlbumGain = rg.albumGain,
+                    rgTrackPeak = rg.trackPeak,
+                    rgAlbumPeak = rg.albumPeak,
                 )
             }
         } catch (e: Exception) {

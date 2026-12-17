@@ -18,6 +18,7 @@ import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import com.lucasdss.ftpmusic.app.playback.QueueManager
 import com.lucasdss.ftpmusic.app.playback.QueuePersistenceManager
+import com.lucasdss.ftpmusic.app.playback.LoudnessMode
 import com.lucasdss.ftpmusic.app.playback.queueEntryId
 import com.lucasdss.ftpmusic.app.playback.withQueueEntryId
 import io.mockk.clearMocks
@@ -95,6 +96,9 @@ class PartyPlaybackApplyTest {
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
         PlayerHolder.loudnessAlbumContext = false
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
+        PlayerHolder.userVolume = 1f
+        PlayerHolder.rgMultiplier = 1f
         MediaServiceStartRequest.clearForegroundLive()
         MediaServiceStartRequest.foregroundRequested = false
         MediaServiceStartRequest.lastForegroundAssertAtMs = 0L
@@ -1461,13 +1465,20 @@ class PartyPlaybackApplyTest {
         every { mockAppContext.getSystemService(Context.AUDIO_SERVICE) } returns audio
         every { mockAppContext.getSystemService(AudioManager::class.java) } returns audio
         every { mockPlayer.volume } returns 1f
+        every { mockPlayer.currentMediaItem } returns null
+        PlayerHolder.player = mockPlayer
+        PlayerHolder.exoPlayer = mockPlayer
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
+        PlayerHolder.userVolume = 1f
         val m = mgr()
 
         m.setPartyVolume(0.4f)
 
+        assertEquals(0.4f, PlayerHolder.userVolume, 0.001f)
         verify { mockPlayer.volume = 0.4f }
         verify(exactly = 0) { audio.setStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
         verify(exactly = 0) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
         verify(exactly = 0) { audio.setStreamVolume(any(), any(), any()) }
     }
+
 }

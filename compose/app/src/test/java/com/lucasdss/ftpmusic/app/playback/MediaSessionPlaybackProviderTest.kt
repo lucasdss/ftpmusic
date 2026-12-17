@@ -41,6 +41,8 @@ class MediaSessionPlaybackProviderTest {
         PlayerHolder.pendingCastVolume = null
         PlayerHolder.pendingCastVolumeTimestamp = 0L
         PlayerHolder.castDeviceMuted = false
+        PlayerHolder.userVolume = 1f
+        PlayerHolder.rgMultiplier = 1f
         provider.castStateSource = null
         provider.disconnect()
         Dispatchers.resetMain()
@@ -69,8 +71,9 @@ class MediaSessionPlaybackProviderTest {
         every { mockPlayer.duration } returns 300000L
         every { mockPlayer.repeatMode } returns Player.REPEAT_MODE_ALL
         every { mockPlayer.shuffleModeEnabled } returns true
-        every { mockPlayer.volume } returns 0.8f
+        every { mockPlayer.volume } returns 0.4f // effective RG gain — UI must ignore
         every { mockPlayer.playbackParameters } returns PlaybackParameters(1.25f)
+        PlayerHolder.userVolume = 0.8f
 
         val state = PlaybackState.fromPlayer(mockPlayer)
         assertEquals("Test", state.title)

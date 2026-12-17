@@ -155,7 +155,9 @@ data class PlaybackState(
                 shuffleModeEnabled = player.shuffleModeEnabled,
                 playbackSpeed = player.playbackParameters.speed,
                 prevState = prevState,
-                localVolumeFallback = player.volume,
+                // User slider SoT — never Exo effective gain (RG would shrink the UI
+                // and SET_VOLUME would compound attenuation).
+                localVolumeFallback = PlayerHolder.userVolume,
                 trackIndex = player.currentMediaItemIndex,
                 queueSize = player.mediaItemCount,
             )

@@ -1230,6 +1230,7 @@ class MediaSessionCallbackTest {
         assertEquals(1, page.value?.size)
         assertEquals("remote-1", page.value?.get(0)?.mediaId)
         assertEquals("Remote Hit", page.value?.get(0)?.mediaMetadata?.title.toString())
+        // RG extras round-trip covered by PartyVolumeReplayGainTest (Robolectric).
     }
 
     @Test

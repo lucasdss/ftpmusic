@@ -1528,15 +1528,36 @@ class PlaybackManager @Inject constructor(
         if (oldId > 0) item.withQueueEntryId(oldId) else item
     }
 
-    /** Party SSE volume projection — local Exo / CastPlayer gain (0..1). */
+    /**
+     * Party SSE volume projection — session volume is user level (0..1).
+     * Local Exo: update [PlayerHolder.userVolume] then apply ReplayGain (same as SET_VOLUME).
+     * Cast: absolute CastPlayer gain (no RG on Cast).
+     */
     fun setPartyVolume(volume: Float) {
         val v = volume.coerceIn(0f, 1f)
-        val player = PlayerHolder.player ?: return
-        if (kotlin.math.abs(player.volume - v) < 0.01f) return
-        player.volume = v
+        if (PlayerHolder.isCasting) {
+            val player = PlayerHolder.player ?: return
+            if (kotlin.math.abs(player.volume - v) < 0.01f) return
+            player.volume = v
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-playback",
+                "queueEdit action=setPartyVolume volume=$v casting=true",
+            )
+            return
+        }
+        PlayerHolder.userVolume = v
+        val exo = PlayerHolder.exoPlayer ?: PlayerHolder.player ?: return
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = exo,
+            userVolume = v,
+            item = exo.currentMediaItem,
+            levelingOn = PlayerHolder.loudnessLevelingEnabled,
+            casting = false,
+            allowLocalFill = PlayerHolder.loudnessOfflineLufsEnabled,
+        )
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playback",
-            "queueEdit action=setPartyVolume volume=$v casting=${PlayerHolder.isCasting}",
+            "queueEdit action=setPartyVolume volume=$v casting=false rg=${PlayerHolder.rgMultiplier}",
         )
     }
 

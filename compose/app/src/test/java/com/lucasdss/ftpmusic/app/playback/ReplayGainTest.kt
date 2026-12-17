@@ -371,6 +371,18 @@ class ReplayGainTest {
     }
 
     @Test
+    fun `fromPlayer local volume uses userVolume not Exo effective gain`() {
+        val player = mockk<Player>(relaxed = true)
+        every { player.volume } returns 0.5f
+        every { player.playbackParameters } returns androidx.media3.common.PlaybackParameters.DEFAULT
+        every { player.currentMediaItem } returns null
+        PlayerHolder.isCasting = false
+        PlayerHolder.userVolume = 1f
+        val state = PlaybackState.fromPlayer(player)
+        assertEquals(1f, state.volume, 0.001f)
+    }
+
+    @Test
     fun `applyPlaybackVolume applies track gain within 0 to 1`() {
         val player = mockk<Player>(relaxed = true)
         val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
