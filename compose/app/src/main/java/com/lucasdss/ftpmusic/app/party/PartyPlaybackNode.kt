@@ -2,10 +2,12 @@ package com.lucasdss.ftpmusic.app.party
 
 import android.os.SystemClock
 import android.util.Log
+import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
+import com.lucasdss.ftpmusic.app.playback.LoudnessTrackEnricher
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import java.io.BufferedReader
@@ -13,6 +15,7 @@ import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +44,7 @@ class PartyPlaybackNode @Inject constructor(
     private val auth: SubsonicAuthHelper,
     private val mirror: PartySessionMirror,
     private val commander: PartyHostCommander,
+    private val trackDao: TrackDao,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val applyMutex = Mutex()
@@ -93,6 +97,9 @@ class PartyPlaybackNode @Inject constructor(
         val queueChanged = PartyQueueApplier.queueChanged(prev, session)
         val transportChanged = PartyQueueApplier.transportChanged(prev, session)
         val intent = PartyQueueApplier.toIntent(session)
+        // Party wire has no ReplayGain. Room lookup only when the queue may rebuild
+        // (transport-only SSE must not hit Room on the apply mutex).
+        val playbackTracks = if (queueChanged) sessionPlaybackTracks(session) else emptyList()
         // Apply Dual queue before publishing lastSession so SSE echo does not
         // see queueChanged=false while Exo still has the old order (Mode B resolve).
         withContext(Dispatchers.Main) {
@@ -118,10 +125,10 @@ class PartyPlaybackNode @Inject constructor(
                     sessionEntryIds = session.queue.map { it.entryId },
                 )
                 if (queueChanged && !skipQueueRebuild) {
-                    applyQueue(seated, session, prev)
+                    applyQueue(seated, session, prev, playbackTracks)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
-                ensureDualMatchesSession(session, seated, prev)
+                ensureDualMatchesSession(session, seated, prev, playbackTracks)
                 val player = PlayerHolder.player
                 val sameEntry = prev?.transport?.entryId == session.transport.entryId
                 val needTransport = PartyApplyPolicy.shouldApplyTransport(
@@ -323,6 +330,8 @@ class PartyPlaybackNode @Inject constructor(
             return
         }
 
+        // Party wire has no ReplayGain. Room lookup only when the queue may rebuild.
+        val playbackTracks = if (queueChanged) sessionPlaybackTracks(session) else emptyList()
         // Apply Dual/player before publishing lastSession so heartbeat/echo
         // paths do not see session state ahead of Exo (match host-CAS order).
         withContext(Dispatchers.Main) {
@@ -355,10 +364,10 @@ class PartyPlaybackNode @Inject constructor(
                     sessionEntryIds = session.queue.map { it.entryId },
                 )
                 if (queueChanged && !skipQueueRebuild) {
-                    applyQueue(seated, session, prev)
+                    applyQueue(seated, session, prev, playbackTracks)
                     playbackManager.noteLocalQueueMutation(3_000L)
                 }
-                ensureDualMatchesSession(session, seated, prev)
+                ensureDualMatchesSession(session, seated, prev, playbackTracks)
                 val player = PlayerHolder.player
                 val sameEntry = prev?.transport?.entryId == session.transport.entryId
                 val needTransport = PartyApplyPolicy.shouldApplyTransport(
@@ -400,15 +409,9 @@ class PartyPlaybackNode @Inject constructor(
         }
     }
 
-    private fun applyQueue(intent: PartyPlaybackIntent, session: PartySessionDocument, prev: PartySessionDocument?) {
-        if (intent.trackIds.isEmpty()) {
-            playbackManager.clearPartyPlayback()
-            return
-        }
-        val base = DynamicBaseUrl.url.trimEnd('/')
-        val user = storage.get(SecureStorage.KEY_USERNAME).orEmpty()
-        val pass = storage.get(SecureStorage.KEY_PASSWORD).orEmpty()
-        val tracks = session.queue.map { e ->
+    /** Session display fields only. Party wire has no ReplayGain. */
+    private fun sessionQueueTracks(session: PartySessionDocument): List<Track> =
+        session.queue.map { e ->
             Track(
                 id = e.trackId,
                 title = e.title.ifBlank { e.trackId },
@@ -417,11 +420,45 @@ class PartyPlaybackNode @Inject constructor(
                 coverArt = e.coverId.ifBlank { null },
             )
         }
-        val urls = tracks.map { t ->
+
+    /**
+     * Session queue display fields, with Room ReplayGain / local LUFS overlaid.
+     * The party wire does not carry gain; a miss leaves the track untagged.
+     */
+    private suspend fun sessionPlaybackTracks(session: PartySessionDocument): List<Track> {
+        if (session.queue.isEmpty()) return emptyList()
+        val base = sessionQueueTracks(session)
+        return try {
+            withContext(Dispatchers.IO) {
+                LoudnessTrackEnricher.enrich(trackDao, base)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            base
+        }
+    }
+
+    private fun applyQueue(
+        intent: PartyPlaybackIntent,
+        session: PartySessionDocument,
+        prev: PartySessionDocument?,
+        tracks: List<Track>,
+    ) {
+        if (intent.trackIds.isEmpty()) {
+            playbackManager.clearPartyPlayback()
+            return
+        }
+        val base = DynamicBaseUrl.url.trimEnd('/')
+        val user = storage.get(SecureStorage.KEY_USERNAME).orEmpty()
+        val pass = storage.get(SecureStorage.KEY_PASSWORD).orEmpty()
+        // Desync rebuild without a prior lookup: session display fields, no gain.
+        val playable = if (tracks.size == session.queue.size) tracks else sessionQueueTracks(session)
+        val urls = playable.map { t ->
             auth.buildStreamUrlStable(base, t.id, user, pass)
         }
         playbackManager.applyPartyQueue(
-            tracks = tracks,
+            tracks = playable,
             streamUrls = urls,
             startIndex = intent.startIndex,
             positionMs = intent.positionMs,
@@ -441,6 +478,7 @@ class PartyPlaybackNode @Inject constructor(
         session: PartySessionDocument,
         intent: PartyPlaybackIntent,
         prev: PartySessionDocument?,
+        tracks: List<Track>,
     ) {
         val sessionIds = session.queue.map { it.trackId }
         val dualIds = playbackManager.currentQueueMediaIdList()
@@ -449,7 +487,7 @@ class PartyPlaybackNode @Inject constructor(
             TAG,
             "queueDesync dual=${dualIds.size} session=${sessionIds.size} rev=${session.revision} → full rebuild",
         )
-        applyQueue(intent, session, prev)
+        applyQueue(intent, session, prev, tracks)
         playbackManager.noteLocalQueueMutation(3_000L)
     }
 

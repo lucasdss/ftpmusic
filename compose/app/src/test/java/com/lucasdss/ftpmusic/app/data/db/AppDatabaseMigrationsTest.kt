@@ -730,9 +730,23 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
+    fun `migration 73 to 74 adds custom_mixes sort_order`() {
+        run(AppDatabase.MIGRATION_73_74)
+        verify {
+            db.execSQL(
+                "ALTER TABLE custom_mixes ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+            )
+        }
+        verify { db.execSQL("UPDATE custom_mixes SET sort_order = id") }
+    }
+
+    @Test
     fun `migration 74 to 75 adds replaygain columns`() {
         run(AppDatabase.MIGRATION_74_75)
-        verify(exactly = 4) { db.execSQL(match { it.startsWith("ALTER TABLE tracks ADD COLUMN rg_") }) }
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_track_gain REAL") }
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_album_gain REAL") }
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_track_peak REAL") }
+        verify { db.execSQL("ALTER TABLE tracks ADD COLUMN rg_album_peak REAL") }
     }
 
     @Test

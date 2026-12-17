@@ -61,6 +61,7 @@ import com.lucasdss.ftpmusic.app.party.PartyHostViewModel
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlaybackViewModel
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.album.AlbumDetailScreen
 import com.lucasdss.ftpmusic.app.ui.artist.ArtistDetailScreen
@@ -1104,16 +1105,7 @@ fun FtpmusicNavHost() {
                         com.lucasdss.ftpmusic.app.ui.settings.ProfileScreen(
                             onBack = { navController.popBackStack() },
                             onTrackClick = { track ->
-                                val trackModel = com.lucasdss.ftpmusic.app.data.model.Track(
-                                    id = track.id,
-                                    title = track.title,
-                                    artist = track.artist,
-                                    album = null,
-                                    duration = track.durationSeconds,
-                                    coverArt = track.coverArtUrl,
-                                    suffix = track.suffix,
-                                    contentType = track.contentType,
-                                )
+                                val trackModel = track.toPlaybackTrack()
                                 val streamUrl = playbackViewModel.buildStreamUrl(track.id)
                                 playbackViewModel.playSingleTrack(
                                     trackModel,

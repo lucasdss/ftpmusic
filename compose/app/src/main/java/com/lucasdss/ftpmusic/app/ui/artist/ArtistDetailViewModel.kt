@@ -24,6 +24,7 @@ import com.lucasdss.ftpmusic.app.data.sort.ArtistSongsSorter
 import com.lucasdss.ftpmusic.app.playback.ArtistPlayOrder
 import com.lucasdss.ftpmusic.app.playback.ArtistPlayOrderer
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import com.lucasdss.ftpmusic.app.ui.library.PlaylistView
 import com.lucasdss.ftpmusic.app.util.TextHtml
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -611,20 +612,7 @@ class ArtistDetailViewModel @Inject constructor(
         duration = duration,
     )
 
-    private fun TrackEntity.toTrack(): Track = Track(
-        id = id,
-        title = title,
-        artist = artist,
-        album = album,
-        albumId = albumId,
-        artistId = artistId,
-        duration = durationSeconds,
-        trackNumber = trackNumber,
-        discNumber = discNumber,
-        coverArt = coverArtUrl,
-        playCount = playCount,
-        lastPlayedAt = lastPlayedAt,
-    )
+    private fun TrackEntity.toTrack(): Track = toPlaybackTrack()
 
     fun buildStreamUrl(trackId: String): String {
         val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')

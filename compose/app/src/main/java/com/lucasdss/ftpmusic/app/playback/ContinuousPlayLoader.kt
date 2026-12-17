@@ -96,18 +96,7 @@ object ContinuousPlayLoader {
             if (localOnly && !isPlayableOffline(entity)) continue
             out.add(
                 Candidate(
-                    track = Track(
-                        id = entity.id,
-                        title = entity.title,
-                        artist = entity.artist,
-                        album = null,
-                        artistId = entity.artistId,
-                        albumId = entity.albumId,
-                        duration = entity.durationSeconds,
-                        coverArt = entity.coverArtUrl,
-                        contentType = entity.contentType,
-                        suffix = entity.suffix,
-                    ),
+                    track = entity.toPlaybackTrack(),
                     streamUrl = buildStreamUrl(entity.id),
                 ),
             )

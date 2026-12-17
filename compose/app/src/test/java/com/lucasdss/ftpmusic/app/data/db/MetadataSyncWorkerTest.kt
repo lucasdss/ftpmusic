@@ -302,7 +302,7 @@ class MetadataSyncWorkerTest {
         )
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
         every { context.getSharedPreferences(any(), any()) } returns prefs
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(any(), any()) } throws RuntimeException("permanent fail")
 
         val complete = w.syncAlbumTracks()
@@ -339,7 +339,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAlbumTracks("al-ok") } returns listOf(
             CachedAlbumTrackEntity(id = "t1", albumId = "al-ok", title = "T"),
         )
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
 
         val complete = w.syncAlbumTracks(force = false)
 
@@ -623,7 +623,7 @@ class MetadataSyncWorkerTest {
             CachedAlbumTrackEntity(id = "t1", albumId = "al-2", title = "T1"),
         )
         // Schema version is current — no force re-sync
-        every { prefs.getInt("metadata_version", any()) } returns 2
+        every { prefs.getInt("metadata_version", any()) } returns 3
 
         worker.syncAlbumTracks()
 
@@ -1157,7 +1157,7 @@ class MetadataSyncWorkerTest {
         )
         coEvery { metadataDao.getAllAlbums() } returns albums
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(any(), any()) } throws RuntimeException("Network gone")
         coEvery { trackDao.trackCountAll() } returns 0
 
@@ -1385,7 +1385,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAlbumTracks("al-1") } returns listOf(
             CachedAlbumTrackEntity(id = "t1", albumId = "al-1", title = "Old"),
         )
-        every { prefs.getInt("metadata_version", 0) } returns 2 // no schema-forced resync
+        every { prefs.getInt("metadata_version", 0) } returns 3 // no schema-forced resync
         val albumResponse = mapOf(
             "subsonic-response" to mapOf(
                 "status" to "ok",
@@ -1411,7 +1411,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAlbumTracks("al-1") } returns listOf(
             CachedAlbumTrackEntity(id = "t1", albumId = "al-1", title = "T"),
         )
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         val albumResponse = mapOf(
             "subsonic-response" to mapOf(
                 "status" to "ok",
@@ -1433,7 +1433,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAlbumTracks("al-1") } returns listOf(
             CachedAlbumTrackEntity(id = "t1", albumId = "al-1", title = "T"),
         )
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
 
         worker.syncAlbumTracks()
 
@@ -1790,7 +1790,7 @@ class MetadataSyncWorkerTest {
         every { context.getSharedPreferences(any(), any()) } returns prefs
 
         // metadata_version >= METADATA_VERSION (no forceResync)
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
 
         // Simulate: changedAlbumIds already populated with 2 albums
         // uncached=3 + changed=2 = 5, but albums.size = 5. Capped at 5.
@@ -1836,7 +1836,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAllAlbums() } returns albums
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
         every { context.getSharedPreferences(any(), any()) } returns prefs
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(any(), any()) } throws RuntimeException("Network gone")
 
         val complete = w.syncAlbumTracks()
@@ -1872,7 +1872,7 @@ class MetadataSyncWorkerTest {
             CachedAlbumEntity(id = "al-empty", name = "Empty", songCount = 5),
         )
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(id = "al-empty", any()) } returns mapOf(
             "subsonic-response" to mapOf("status" to "ok", "album" to mapOf("song" to emptyList<Any>())),
         )
@@ -1908,7 +1908,7 @@ class MetadataSyncWorkerTest {
             CachedAlbumEntity(id = "al-zero", name = "Zero", songCount = 0),
         )
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(id = "al-zero", any()) } returns mapOf(
             "subsonic-response" to mapOf("status" to "ok", "album" to mapOf("song" to emptyList<Any>())),
         )
@@ -1944,7 +1944,7 @@ class MetadataSyncWorkerTest {
             CachedAlbumEntity(id = "al-poison", name = "Poison", songCount = 3),
         )
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(id = "al-poison", any()) } returns mapOf(
             "subsonic-response" to mapOf(
                 "status" to "ok",
@@ -1985,7 +1985,7 @@ class MetadataSyncWorkerTest {
         coEvery { metadataDao.getAlbumTracks(any()) } returns emptyList()
         coEvery { metadataDao.replaceAlbumTracksBatch(any()) } returns Unit
         every { context.getSharedPreferences(any(), any()) } returns prefs
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         // All fail (empty song[] + throws) — soft-stop without phase=error
         coEvery { api.getAlbum(any(), any()) } throws RuntimeException("fail")
 
@@ -2024,7 +2024,7 @@ class MetadataSyncWorkerTest {
         // al-skip already has tracks but is in skip queue → still pending
         coEvery { metadataDao.getAlbumTracks("al-skip") } returns cached
         coEvery { metadataDao.getAlbumTracks("al-ok") } returns cached
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(id = "al-skip", any()) } returns mapOf(
             "subsonic-response" to mapOf(
                 "status" to "ok",
@@ -2120,7 +2120,7 @@ class MetadataSyncWorkerTest {
             CachedAlbumEntity(id = "al-1", name = "A", songCount = 99),
         )
         coEvery { metadataDao.getAlbumTracks("al-1") } returns emptyList()
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         coEvery { api.getAlbum(id = "al-1", auth = any()) } returns mapOf(
             "subsonic-response" to mapOf(
                 "status" to "ok",

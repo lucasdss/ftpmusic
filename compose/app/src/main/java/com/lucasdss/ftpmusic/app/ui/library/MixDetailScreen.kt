@@ -107,6 +107,31 @@ data class GenreMixTrack(
     val duration: Int?,
     val trackNumber: Int?,
     val coverArt: String?,
+    val rgTrackGain: Float? = null,
+    val rgAlbumGain: Float? = null,
+    val rgTrackPeak: Float? = null,
+    val rgAlbumPeak: Float? = null,
+    val hasLocalAudio: Boolean = false,
+    val rgLocalGain: Float? = null,
+    val rgLocalPeak: Float? = null,
+)
+
+/** Playback track for mix play / play-next / add-to-queue. */
+internal fun GenreMixTrack.toPlaybackTrack(): Track = Track(
+    id = id,
+    title = title,
+    artist = artist,
+    albumId = albumId,
+    duration = duration,
+    trackNumber = trackNumber,
+    coverArt = coverArt,
+    rgTrackGain = rgTrackGain,
+    rgAlbumGain = rgAlbumGain,
+    rgTrackPeak = rgTrackPeak,
+    rgAlbumPeak = rgAlbumPeak,
+    hasLocalAudio = hasLocalAudio,
+    rgLocalGain = rgLocalGain,
+    rgLocalPeak = rgLocalPeak,
 )
 
 /**
@@ -614,15 +639,7 @@ fun MixDetailScreen(
                 MixTrackActionSheet(
                     track = track,
                     onAddToQueue = {
-                        val t = Track(
-                            id = track.id,
-                            title = track.title,
-                            artist = track.artist,
-                            albumId = track.albumId,
-                            duration = track.duration,
-                            trackNumber = track.trackNumber,
-                            coverArt = track.coverArt,
-                        )
+                        val t = track.toPlaybackTrack()
                         viewModel.addToQueueTrack(t, viewModel.buildStreamUrl(t.id))
                         android.widget.Toast.makeText(
                             context,
@@ -632,15 +649,7 @@ fun MixDetailScreen(
                         showTrackSheet = null
                     },
                     onPlayNext = {
-                        val t = Track(
-                            id = track.id,
-                            title = track.title,
-                            artist = track.artist,
-                            albumId = track.albumId,
-                            duration = track.duration,
-                            trackNumber = track.trackNumber,
-                            coverArt = track.coverArt,
-                        )
+                        val t = track.toPlaybackTrack()
                         viewModel.playNextTrack(t, viewModel.buildStreamUrl(t.id))
                         android.widget.Toast.makeText(context, "Playing next", android.widget.Toast.LENGTH_SHORT).show()
                         showTrackSheet = null
@@ -886,17 +895,8 @@ class MixDetailViewModel @Inject constructor(
     val mixName: kotlinx.coroutines.flow.StateFlow<String> = _mixName.asStateFlow()
 
     /** Convert the internal GenreMixTrack list to PlaybackManager Track objects. */
-    private fun toPlayableTracks(): List<Track> = _state.value.tracks.map { t ->
-        Track(
-            id = t.id,
-            title = t.title,
-            artist = t.artist,
-            albumId = t.albumId,
-            duration = t.duration,
-            trackNumber = t.trackNumber,
-            coverArt = t.coverArt,
-        )
-    }
+    private fun toPlayableTracks(): List<Track> =
+        _state.value.tracks.map { it.toPlaybackTrack() }
 
     /** Convert to Tracks + their stream URLs. */
     private fun toPlayable(): Pair<List<Track>, List<String>> {
@@ -1284,13 +1284,20 @@ class MixDetailViewModel @Inject constructor(
         val displayTracks = playableIds.mapNotNull { id ->
             trackMap[id]?.let { t ->
                 GenreMixTrack(
-                    t.id,
-                    t.title,
-                    t.artist,
-                    t.albumId,
-                    t.durationSeconds,
-                    t.trackNumber,
-                    t.coverArtUrl,
+                    id = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    albumId = t.albumId,
+                    duration = t.durationSeconds,
+                    trackNumber = t.trackNumber,
+                    coverArt = t.coverArtUrl,
+                    rgTrackGain = t.rgTrackGain,
+                    rgAlbumGain = t.rgAlbumGain,
+                    rgTrackPeak = t.rgTrackPeak,
+                    rgAlbumPeak = t.rgAlbumPeak,
+                    hasLocalAudio = t.isDownloaded || !t.cachedFilePath.isNullOrBlank(),
+                    rgLocalGain = t.rgLocalGain,
+                    rgLocalPeak = t.rgLocalPeak,
                 )
             }
         }

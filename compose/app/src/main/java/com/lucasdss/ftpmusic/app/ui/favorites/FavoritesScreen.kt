@@ -48,11 +48,11 @@ import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.favorites.FavoritePendingKind
 import com.lucasdss.ftpmusic.app.data.favorites.FavoritePendingStore
 import com.lucasdss.ftpmusic.app.data.favorites.FavoritesPaging
-import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import com.lucasdss.ftpmusic.app.ui.*
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.components.ArtistAvatar
@@ -156,18 +156,7 @@ class FavoritesViewModel @Inject constructor(
             FavoritesMode.DESIRED -> emptyList()
         }
         if (index < 0 || index >= entities.size) return
-        val tracks = entities.map { e ->
-            Track(
-                id = e.id,
-                title = e.title,
-                artist = e.artist,
-                album = null,
-                duration = e.durationSeconds,
-                coverArt = e.coverArtUrl,
-                suffix = e.suffix,
-                contentType = e.contentType,
-            )
-        }
+        val tracks = entities.map { it.toPlaybackTrack() }
         val urls = tracks.map { buildStreamUrl(it.id) }
         // Journal only the LIKED list: a DISLIKED context must never seed CP.
         val journalSource = if (mode == FavoritesMode.LIKED) {

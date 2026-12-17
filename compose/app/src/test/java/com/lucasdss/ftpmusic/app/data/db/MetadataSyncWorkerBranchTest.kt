@@ -71,7 +71,7 @@ class MetadataSyncWorkerBranchTest {
         every { prefsEditor.putInt(any(), any()) } returns prefsEditor
         every { prefsEditor.putString(any(), any()) } returns prefsEditor
         every { prefsEditor.apply() } just Runs
-        every { prefs.getInt("metadata_version", 0) } returns 2
+        every { prefs.getInt("metadata_version", 0) } returns 3
         every { offlineModeManager.isOfflineEnabled() } returns false
         coEvery { api.getRandomSongs(any(), size = any()) } returns mapOf(
             "subsonic-response" to mapOf("status" to "ok", "randomSongs" to mapOf("song" to emptyList<Any>())),

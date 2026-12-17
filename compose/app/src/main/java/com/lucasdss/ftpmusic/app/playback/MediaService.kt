@@ -2603,6 +2603,15 @@ class MediaService : MediaLibraryService() {
             @OptIn(UnstableApi::class)
             val eqProcessor = EqualizerAudioProcessor()
             EqualizerController.attach(eqProcessor, this)
+            // Mid-song EQ enable: Media3 only re-reads isActive() on sink flush.
+            EqualizerController.requestPipelineFlush = flush@{
+                if (PlayerHolder.isCasting) return@flush
+                val exo = PlayerHolder.exoPlayer ?: return@flush
+                try {
+                    exo.seekTo(exo.currentPosition)
+                } catch (_: Exception) {
+                }
+            }
             if (eqOutputMonitor == null) {
                 eqOutputMonitor = EqualizerOutputMonitor(this, audioManager).also { it.start() }
             } else {
@@ -3072,6 +3081,7 @@ class MediaService : MediaLibraryService() {
         MediaServiceStartRequest.clearForegroundLive()
         eqOutputMonitor?.stop()
         eqOutputMonitor = null
+        EqualizerController.requestPipelineFlush = null
         // Persist state BEFORE any cleanup. State is snapshotted synchronously
         // here; the Room writes drain async on persistenceScope (never parking
         // main — an idle-stop teardown blocking main on Room was the 09-07

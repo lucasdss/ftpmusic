@@ -206,8 +206,11 @@ class MetadataSyncWorker(
         /** Auto FULL catalog heal cadence (ADR-0045). */
         const val FULL_SYNC_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
 
-        /** Bump when track schema changes so existing caches are re-fetched. */
-        private const val METADATA_VERSION = 2
+        /**
+         * Bump when cached album tracks must be re-fetched.
+         * v3: existing libraries predate OpenSubsonic `rg_*` on `tracks`.
+         */
+        private const val METADATA_VERSION = 3
 
         /** Minimum cooldown between auto-triggered sync starts (prevents rapid re-syncs). */
         private const val MIN_SYNC_COOLDOWN_MS = 5 * 60 * 1000L // 5 minutes

@@ -1060,6 +1060,75 @@ class DaosRoomTest {
     }
 
     @Test
+    fun `getTracksNeedingLocalLufs selects downloaded untagged locals only`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "need",
+                title = "Need",
+                cachedFilePath = "/cache/need",
+                isDownloaded = true,
+            ),
+        )
+        tracks.upsert(
+            TrackEntity(
+                id = "tagged",
+                title = "Tagged",
+                cachedFilePath = "/cache/tagged",
+                isDownloaded = true,
+                rgTrackGain = -3f,
+            ),
+        )
+        tracks.upsert(
+            TrackEntity(
+                id = "filled",
+                title = "Filled",
+                cachedFilePath = "/cache/filled",
+                isDownloaded = true,
+                rgLocalGain = -4f,
+            ),
+        )
+        tracks.upsert(
+            TrackEntity(
+                id = "stream",
+                title = "Stream",
+                cachedFilePath = null,
+                isDownloaded = false,
+            ),
+        )
+        val need = tracks.getTracksNeedingLocalLufs(10).map { it.id }
+        assertEquals(listOf("need"), need)
+    }
+
+    @Test
+    fun `setLocalReplayGain fills only when OpenSubsonic tags absent`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "untagged",
+                title = "U",
+                cachedFilePath = "/c/u",
+                isDownloaded = true,
+            ),
+        )
+        tracks.upsert(
+            TrackEntity(
+                id = "tagged",
+                title = "T",
+                cachedFilePath = "/c/t",
+                isDownloaded = true,
+                rgTrackGain = -2f,
+            ),
+        )
+        tracks.setLocalReplayGain("untagged", -5f, 0.7f)
+        tracks.setLocalReplayGain("tagged", -9f, 0.5f)
+        assertEquals(-5f, tracks.getTrack("untagged")!!.rgLocalGain)
+        assertEquals(0.7f, tracks.getTrack("untagged")!!.rgLocalPeak)
+        assertNull(tracks.getTrack("tagged")!!.rgLocalGain)
+        assertEquals(-2f, tracks.getTrack("tagged")!!.rgTrackGain)
+    }
+
+    @Test
     fun `starred paging page0 and page1 are disjoint and short page clears hasMore`() = runBlocking {
         val tracks = db.trackDao()
         val base = 1_700_000_000_000L

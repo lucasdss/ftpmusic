@@ -30,6 +30,14 @@ object EqualizerController {
     var processor: EqualizerAudioProcessor? = null
         private set
 
+    /**
+     * Media3 only copies processors into the active list at pipeline flush /
+     * configure time. Enabling EQ mid-song must trigger a sink flush (e.g.
+     * seek-to-current) so [EqualizerAudioProcessor.isActive] is re-read.
+     */
+    @Volatile
+    var requestPipelineFlush: (() -> Unit)? = null
+
     @Volatile
     var enabled: Boolean = false
         private set
@@ -54,6 +62,7 @@ object EqualizerController {
     @VisibleForTesting
     fun resetForTests(context: Context) {
         processor = null
+        requestPipelineFlush = null
         enabled = false
         preampDb = 0f
         activeOutputId = OUTPUT_GLOBAL
@@ -145,12 +154,17 @@ object EqualizerController {
         applyProfileInternal(profile, persistActive = false)
         pushToProcessor()
         processor?.setEnabled(enabled)
+        if (enabled) requestActivePipelineFlush()
     }
 
     fun setEnabled(context: Context, on: Boolean) {
+        val wasEnabled = enabled
         enabled = on
         processor?.setEnabled(on)
         persistActive(context)
+        // Off→on mid-song: processor was inactive at last flush and stays out
+        // of Media3's active list until the sink flushes again.
+        if (on && !wasEnabled) requestActivePipelineFlush()
     }
 
     fun setPreamp(context: Context, db: Float) {
@@ -167,12 +181,14 @@ object EqualizerController {
     }
 
     fun applyPreset(context: Context, preset: Preset) {
+        val wasEnabled = enabled
         bandsDb = preset.bands.copyOf()
         preampDb = preset.preampDb
         enabled = true
         pushToProcessor()
         processor?.setEnabled(true)
         persistActive(context)
+        if (!wasEnabled) requestActivePipelineFlush()
     }
 
     fun saveNamedPreset(context: Context, name: String) {
@@ -184,9 +200,19 @@ object EqualizerController {
 
     fun loadNamedPreset(context: Context, name: String) {
         val profile = namedPresets[name] ?: return
+        val wasEnabled = enabled
         applyProfileInternal(profile.copy(enabled = true), persistActive = true)
         persistActive(context)
         processor?.setEnabled(true)
+        if (!wasEnabled) requestActivePipelineFlush()
+    }
+
+    private fun requestActivePipelineFlush() {
+        try {
+            requestPipelineFlush?.invoke()
+        } catch (_: Exception) {
+            // Seek/flush is best-effort; EQ still applies on the next track change.
+        }
     }
 
     fun deleteNamedPreset(context: Context, name: String) {

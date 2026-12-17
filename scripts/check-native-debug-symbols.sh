@@ -56,8 +56,15 @@ echo "   packaged .so ($SO_COUNT):"
 printf '%s\n' "$SO_LIST" | sed 's/^/     /'
 
 # 3) Embedded metadata or AGP zip
+# Count hits instead of grep -q: with pipefail, early -q exit SIGPIPEs unzip
+# (status 141) and the if wrongly treats symbols as missing.
 HAS_META=0
-if unzip -Z1 "$AAB" | grep -qiE 'BUNDLE-METADATA/.+debugsymbols|BUNDLE-METADATA/.+native.?debug|BUNDLE-METADATA/.+symbols'; then
+META_HITS="$(
+  unzip -Z1 "$AAB" |
+    grep -ciE 'BUNDLE-METADATA/.+debugsymbols|BUNDLE-METADATA/.+native.?debug|BUNDLE-METADATA/.+symbols' ||
+    true
+)"
+if [[ "${META_HITS}" -gt 0 ]]; then
   HAS_META=1
 fi
 HAS_ZIP=0

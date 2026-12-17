@@ -78,9 +78,11 @@ class OfflineLufsWorker @AssistedInject constructor(
                 delay(BETWEEN_TRACK_MS)
             }
             Log.d(TAG, "scanned=${batch.size} filled=$ok failed=$failed")
-            // Continue only when we made real progress and more rows likely remain.
-            // REPLACE: KEEP is a no-op while this unique work is still RUNNING.
-            if (ok > 0 && batch.size >= BATCH && PlayerHolder.loudnessOfflineLufsEnabled) {
+            // Continue when the batch was full and rows left the workset (fill
+            // or 0 dB sentinel). ok-only gated scans after eight undecodable
+            // files. REPLACE: KEEP is a no-op while this unique work is RUNNING.
+            val retired = ok + failed
+            if (retired > 0 && batch.size >= BATCH && PlayerHolder.loudnessOfflineLufsEnabled) {
                 OfflineLufsScheduler.enqueue(applicationContext, replaceExisting = true)
             }
             Result.success()

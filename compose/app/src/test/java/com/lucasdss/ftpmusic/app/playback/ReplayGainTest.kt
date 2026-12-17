@@ -1,10 +1,20 @@
 package com.lucasdss.ftpmusic.app.playback
 
 import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import com.lucasdss.ftpmusic.app.data.model.Track
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +23,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ReplayGainTest {
+
+    @Before
+    fun resetHolder() {
+        PlayerHolder.rgMultiplier = 1f
+        PlayerHolder.userVolume = 1f
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
+        PlayerHolder.loudnessCachedOnly = false
+        PlayerHolder.loudnessOfflineLufsEnabled = false
+        PlayerHolder.loudnessAlbumContext = false
+        PlayerHolder.isCasting = false
+    }
+
+    private fun mediaItem(id: String, extras: Bundle?): MediaItem {
+        val meta = MediaMetadata.Builder().setExtras(extras).build()
+        return MediaItem.Builder().setMediaId(id).setMediaMetadata(meta).build()
+    }
 
     @Test
     fun `prefers track gain over album gain including zero`() {
@@ -67,6 +93,77 @@ class ReplayGainTest {
     fun `multiplierFromExtras missing returns 1`() {
         assertEquals(1f, ReplayGainUtil.multiplierFromExtras(null), 0.001f)
         assertEquals(1f, ReplayGainUtil.multiplierFromExtras(Bundle()), 0.001f)
+    }
+
+    @Test
+    fun `withReplayGainExtras round trips queue snapshot keys`() {
+        val source = Track(
+            id = "t",
+            title = "S",
+            rgTrackGain = -4.5f,
+            rgAlbumGain = 0f,
+            rgTrackPeak = 0.9f,
+            rgAlbumPeak = 1.1f,
+            rgLocalGain = -2f,
+            rgLocalPeak = 0.7f,
+            hasLocalAudio = true,
+        )
+        val extras = Bundle()
+        with(ReplayGainUtil) { extras.putReplayGainExtras(source) }
+        val read = ReplayGainUtil.withReplayGainExtras(Track(id = "t", title = "S"), extras)
+        assertEquals(-4.5f, read.rgTrackGain)
+        assertEquals(0f, read.rgAlbumGain)
+        assertEquals(0.9f, read.rgTrackPeak)
+        assertEquals(1.1f, read.rgAlbumPeak)
+        assertEquals(-2f, read.rgLocalGain)
+        assertEquals(0.7f, read.rgLocalPeak)
+        assertTrue(read.hasLocalAudio)
+    }
+
+    @Test
+    fun `withReplayGainExtras leaves missing keys null`() {
+        val read = ReplayGainUtil.withReplayGainExtras(Track(id = "t", title = "S"), Bundle())
+        assertNull(read.rgTrackGain)
+        assertNull(read.rgAlbumGain)
+        assertNull(read.rgLocalGain)
+        assertFalse(read.hasLocalAudio)
+    }
+
+    @Test
+    fun `trackAndUrlFromMediaItem reads replaygain extras`() {
+        val mgr = PlaybackManager(
+            QueueManager(mockk(relaxed = true)),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            CoroutineScope(Dispatchers.Unconfined),
+        )
+        val extras = Bundle()
+        with(ReplayGainUtil) {
+            extras.putReplayGainExtras(
+                Track(
+                    id = "r",
+                    title = "Rich",
+                    rgTrackGain = -6f,
+                    rgAlbumGain = -3f,
+                    rgTrackPeak = 0.8f,
+                    rgLocalGain = -1f,
+                    hasLocalAudio = true,
+                ),
+            )
+        }
+        val item = mediaItem("r", extras)
+        val (track, _) = mgr.trackAndUrlFromMediaItem(item)
+        assertEquals("r", track.id)
+        assertEquals(-6f, track.rgTrackGain)
+        assertEquals(-3f, track.rgAlbumGain)
+        assertEquals(0.8f, track.rgTrackPeak)
+        assertNull(track.rgAlbumPeak)
+        assertEquals(-1f, track.rgLocalGain)
+        assertTrue(track.hasLocalAudio)
     }
 
     @Test
@@ -187,5 +284,92 @@ class ReplayGainTest {
     @Test
     fun `refreshLocalGainOnPlayer with null player does not throw`() {
         ReplayGainUtil.refreshLocalGainOnPlayer(null, "t1", -3f, 0.8f)
+    }
+
+    @Test
+    fun `applyPlaybackVolume casting resets multiplier to identity`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 0.8f,
+            item = mediaItem("t1", extras),
+            levelingOn = true,
+            casting = true,
+            mode = LoudnessMode.TRACK,
+        )
+        verify { player.volume = 0.8f }
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+    }
+
+    @Test
+    fun `applyPlaybackVolume cached-only without local audio skips leveling`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t1", extras),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+            cachedOnly = true,
+        )
+        verify { player.volume = 1f }
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+    }
+
+    @Test
+    fun `applyPlaybackVolume applies track gain within 0 to 1`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t1", extras),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+        )
+        verify {
+            player.volume = match { it in 0.49f..0.51f }
+        }
+        assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
+    }
+
+    @Test
+    fun `refreshLocalGainOnPlayer blank id does not throw`() {
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        ReplayGainUtil.refreshLocalGainOnPlayer(player, "  ", -3f, 0.8f)
+        verify(exactly = 0) { player.replaceMediaItem(any(), any()) }
+    }
+
+    @Test
+    fun `refreshLocalGainOnPlayer patches matching mediaId and reapplies`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f)
+        }
+        val item = mediaItem("t1", extras)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns item
+        PlayerHolder.loudnessMode = LoudnessMode.TRACK
+        PlayerHolder.userVolume = 1f
+
+        ReplayGainUtil.refreshLocalGainOnPlayer(player, "t1", -3f, 0.8f)
+
+        verify { player.replaceMediaItem(0, any()) }
+    }
+
+    @Test
+    fun `refreshLocalGainOnPlayer swallows getMediaItemAt throws`() {
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } throws IllegalStateException("gone")
+        ReplayGainUtil.refreshLocalGainOnPlayer(player, "t1", -3f, null)
+        verify(exactly = 0) { player.replaceMediaItem(any(), any()) }
     }
 }

@@ -76,6 +76,27 @@ class ContinuousPlayLoaderTest {
     }
 
     @Test
+    fun `resolve copies replaygain and local audio`() {
+        val row = entity("g").copy(
+            rgTrackGain = -3f,
+            rgAlbumGain = -5f,
+            rgLocalGain = -1f,
+            cachedFilePath = "/cache/g",
+        )
+        val result = ContinuousPlayLoader.resolve(
+            selectedIds = listOf("g"),
+            localOnly = false,
+            loadTrack = { row },
+            buildStreamUrl = { "http://x/$it" },
+        )
+        val track = result.single().track
+        assertEquals(-3f, track.rgTrackGain)
+        assertEquals(-5f, track.rgAlbumGain)
+        assertEquals(-1f, track.rgLocalGain)
+        assertTrue(track.hasLocalAudio)
+    }
+
+    @Test
     fun `resolve excludes disliked tracks albums and artists`() {
         val db = mapOf(
             "track" to entity("track").copy(isDisliked = true),

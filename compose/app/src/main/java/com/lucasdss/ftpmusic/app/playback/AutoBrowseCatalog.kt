@@ -548,8 +548,25 @@ class AutoBrowseCatalog(
     }
 
     private suspend fun albumTracks(albumId: String, offset: Int, size: Int): List<MediaItem> {
-        val all = metadataDao.getAlbumTracks(albumId)
-        return all.drop(offset).take(size).map { cachedTrackItem(it, albumId) }
+        val page = metadataDao.getAlbumTracks(albumId).drop(offset).take(size)
+        // Album cache has no rg_*; overlay from tracks when the row exists.
+        val loudness = loudnessById(page.map { it.id })
+        return page.map { cachedTrackItem(it, albumId, loudness[it.id]) }
+    }
+
+    private suspend fun loudnessById(ids: List<String>): Map<String, TrackEntity> {
+        if (ids.isEmpty()) return emptyMap()
+        return try {
+            val out = HashMap<String, TrackEntity>(ids.size)
+            for (chunk in ids.chunked(500)) {
+                trackDao.getTracksByIds(chunk).forEach { out[it.id] = it }
+            }
+            out
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     private suspend fun artistAlbums(artistId: String, offset: Int, size: Int): List<MediaItem> {
@@ -677,6 +694,7 @@ class AutoBrowseCatalog(
                         putString("type", "music")
                         putString("artistId", track.artistId)
                         putString("albumId", track.albumId)
+                        with(ReplayGainUtil) { putReplayGainExtras(track.toPlaybackTrack()) }
                     },
                 )
             }
@@ -688,7 +706,11 @@ class AutoBrowseCatalog(
             .build()
     }
 
-    private suspend fun cachedTrackItem(track: CachedAlbumTrackEntity, albumId: String): MediaItem {
+    private fun cachedTrackItem(
+        track: CachedAlbumTrackEntity,
+        albumId: String,
+        room: TrackEntity?,
+    ): MediaItem {
         val uri = streamUriFor(track.id)
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
@@ -707,6 +729,9 @@ class AutoBrowseCatalog(
                         putString("type", "music")
                         putString("artistId", track.artistId)
                         putString("albumId", albumId)
+                        if (room != null) {
+                            with(ReplayGainUtil) { putReplayGainExtras(room.toPlaybackTrack()) }
+                        }
                     },
                 )
             }

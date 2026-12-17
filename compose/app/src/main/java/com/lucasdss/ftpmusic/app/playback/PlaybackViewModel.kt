@@ -1161,19 +1161,7 @@ class PlaybackViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val entity = trackDao.getTrack(trackId) ?: return@launch
-                val track = Track(
-                    id = entity.id,
-                    title = entity.title,
-                    artist = entity.artist,
-                    albumId = entity.albumId,
-                    artistId = entity.artistId,
-                    duration = entity.durationSeconds,
-                    coverArt = entity.coverArtUrl,
-                    bitrate = entity.bitrate,
-                    suffix = entity.suffix,
-                    contentType = entity.contentType,
-                    path = entity.path,
-                )
+                val track = entity.toPlaybackTrack()
                 val url = buildStreamUrl(track.id)
                 playbackManager.playNext(track, url)
                 refreshQueueHistory()

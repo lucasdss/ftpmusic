@@ -36,6 +36,7 @@ import com.lucasdss.ftpmusic.app.data.favorites.FavoritesPaging
 import com.lucasdss.ftpmusic.app.data.favorites.TrackListReactionCoordinator
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.data.model.Artist
+import com.lucasdss.ftpmusic.app.data.model.ReplayGainParse
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
@@ -48,7 +49,9 @@ import com.lucasdss.ftpmusic.app.data.search.SearchQueryNormalizer
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
 import com.lucasdss.ftpmusic.app.playback.DailyMixGenerationCoordinator
+import com.lucasdss.ftpmusic.app.playback.LoudnessTrackEnricher
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -2651,10 +2654,10 @@ class LibraryViewModel @Inject constructor(
                 val randomSongs = sr["randomSongs"] as? Map<*, *> ?: return@launch
                 val songs = randomSongs["song"] as? List<*> ?: return@launch
 
-                val tracks = songs.mapNotNull { s ->
+                val parsed = songs.mapNotNull { s ->
                     val m = s as? Map<*, *> ?: return@mapNotNull null
                     val id = m["id"] as? String ?: return@mapNotNull null
-                    Track(
+                    val base = Track(
                         id = id,
                         title = m["title"] as? String ?: "",
                         artist = m["artist"] as? String,
@@ -2667,9 +2670,12 @@ class LibraryViewModel @Inject constructor(
                         contentType = m["contentType"] as? String,
                         suffix = m["suffix"] as? String,
                     )
+                    with(ReplayGainParse) { base.withReplayGain(fromSongMap(m)) }
                 }
 
-                if (tracks.isEmpty()) return@launch
+                if (parsed.isEmpty()) return@launch
+                // API tags first; Room fills local LUFS / hasLocalAudio when already cached.
+                val tracks = LoudnessTrackEnricher.enrich(trackDao, parsed)
 
                 val baseUrl = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
                 val urls = tracks.map { track ->
@@ -2714,14 +2720,7 @@ class LibraryViewModel @Inject constructor(
                     android.util.Log.w("ftpmusic", "[SurpriseMe] offline: no cached tracks available")
                     return@launch
                 }
-                val tracks = entities.map { e ->
-                    Track(
-                        id = e.id, title = e.title, artist = e.artist,
-                        albumId = e.albumId, artistId = e.artistId,
-                        duration = e.durationSeconds, coverArt = e.coverArtUrl,
-                        contentType = e.contentType, suffix = e.suffix,
-                    )
-                }
+                val tracks = entities.map { it.toPlaybackTrack() }
                 val baseUrl = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
                 val urls = tracks.map { authHelper.buildStreamUrl(baseUrl, it.id, username(), password()) }
                 val started = playbackManager.tryStartContext(
@@ -2755,14 +2754,7 @@ class LibraryViewModel @Inject constructor(
             try {
                 val entities = trackDao.getTracksByAlbumIds(listOf(albumId))
                 if (entities.isEmpty()) return@launch
-                val tracks = entities.map { e ->
-                    Track(
-                        id = e.id, title = e.title, artist = e.artist,
-                        albumId = e.albumId, artistId = e.artistId,
-                        duration = e.durationSeconds, coverArt = e.coverArtUrl,
-                        contentType = e.contentType, suffix = e.suffix,
-                    )
-                }
+                val tracks = entities.map { it.toPlaybackTrack() }
                 val baseUrl = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
                 val urls = tracks.map { authHelper.buildStreamUrl(baseUrl, it.id, username(), password()) }
                 val sourceName = albumName?.takeIf { it.isNotBlank() } ?: "this album"

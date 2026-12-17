@@ -22,6 +22,30 @@ class EqualizerControllerTest {
     }
 
     @Test
+    fun `setEnabled off to on requests pipeline flush`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        var flushes = 0
+        EqualizerController.requestPipelineFlush = { flushes++ }
+        EqualizerController.setEnabled(ctx, false)
+        assertEquals(0, flushes)
+        EqualizerController.setEnabled(ctx, true)
+        assertEquals(1, flushes)
+        EqualizerController.setEnabled(ctx, true)
+        assertEquals(1, flushes)
+    }
+
+    @Test
+    fun `applyPreset from disabled requests pipeline flush`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        var flushes = 0
+        EqualizerController.requestPipelineFlush = { flushes++ }
+        EqualizerController.setEnabled(ctx, false)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
+        assertEquals(1, flushes)
+        assertTrue(EqualizerController.enabled)
+    }
+
+    @Test
     fun `flat preset zeros bands`() {
         val ctx = RuntimeEnvironment.getApplication()
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.lucasdss.ftpmusic.app.data.model.Track
 import kotlin.math.pow
 
 /**
@@ -113,6 +114,36 @@ object ReplayGainUtil {
         if (localGain != null) putFloat(EXTRA_LOCAL_GAIN, localGain)
         if (localPeak != null && localPeak > 0f) putFloat(EXTRA_LOCAL_PEAK, localPeak)
         if (hasLocalAudio) putBoolean(EXTRA_HAS_LOCAL_AUDIO, true)
+    }
+
+    /** Write every loudness field carried on a playback [Track]. */
+    fun Bundle.putReplayGainExtras(track: Track) {
+        putReplayGainExtras(
+            trackGain = track.rgTrackGain,
+            albumGain = track.rgAlbumGain,
+            trackPeak = track.rgTrackPeak,
+            albumPeak = track.rgAlbumPeak,
+            localGain = track.rgLocalGain,
+            localPeak = track.rgLocalPeak,
+            hasLocalAudio = track.hasLocalAudio,
+        )
+    }
+
+    /**
+     * Read [putReplayGainExtras] keys back onto [track].
+     * Missing keys stay null (0 dB is a real tag when the key is present).
+     */
+    fun withReplayGainExtras(track: Track, extras: Bundle?): Track {
+        if (extras == null) return track
+        return track.copy(
+            rgTrackGain = extras.getFloatOrNull(EXTRA_TRACK_GAIN),
+            rgAlbumGain = extras.getFloatOrNull(EXTRA_ALBUM_GAIN),
+            rgTrackPeak = extras.getFloatOrNull(EXTRA_TRACK_PEAK),
+            rgAlbumPeak = extras.getFloatOrNull(EXTRA_ALBUM_PEAK),
+            rgLocalGain = extras.getFloatOrNull(EXTRA_LOCAL_GAIN),
+            rgLocalPeak = extras.getFloatOrNull(EXTRA_LOCAL_PEAK),
+            hasLocalAudio = hasLocalAudio(extras),
+        )
     }
 
     fun hasLocalAudio(extras: Bundle?): Boolean =

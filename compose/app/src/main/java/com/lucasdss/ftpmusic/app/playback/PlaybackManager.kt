@@ -2140,15 +2140,18 @@ class PlaybackManager @Inject constructor(
         val md = item.mediaMetadata
         val extras = md.extras
         val url = item.localConfiguration?.uri?.toString().orEmpty()
-        val track = Track(
-            id = item.mediaId,
-            title = md.title?.toString().orEmpty(),
-            artist = md.artist?.toString(),
-            artistId = extras?.getString("artistId"),
-            album = md.albumTitle?.toString(),
-            albumId = extras?.getString("albumId"),
-            coverArt = extractCoverArtId(md),
-            duration = extras?.getLong("duration")?.div(1000)?.toInt(),
+        val track = ReplayGainUtil.withReplayGainExtras(
+            Track(
+                id = item.mediaId,
+                title = md.title?.toString().orEmpty(),
+                artist = md.artist?.toString(),
+                artistId = extras?.getString("artistId"),
+                album = md.albumTitle?.toString(),
+                albumId = extras?.getString("albumId"),
+                coverArt = extractCoverArtId(md),
+                duration = extras?.getLong("duration")?.div(1000)?.toInt(),
+            ),
+            extras,
         )
         return track to url
     }

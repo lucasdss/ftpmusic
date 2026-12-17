@@ -52,10 +52,10 @@ import androidx.lifecycle.viewModelScope
 import com.lucasdss.ftpmusic.app.data.cache.CacheService
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
-import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
 import com.lucasdss.ftpmusic.app.ui.LocalMiniPlayerBottomContentPadding
 import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
@@ -258,18 +258,7 @@ class DownloadsViewModel @Inject constructor(
     fun playAt(index: Int) {
         val entities = _state.value.tracks
         if (index !in entities.indices) return
-        val tracks = entities.map { e ->
-            Track(
-                id = e.id,
-                title = e.title,
-                artist = e.artist,
-                album = e.album,
-                duration = e.durationSeconds,
-                coverArt = e.coverArtUrl,
-                suffix = e.suffix,
-                contentType = e.contentType,
-            )
-        }
+        val tracks = entities.map { it.toPlaybackTrack() }
         val urls = tracks.map { buildStreamUrl(it.id) }
         // Journal-only source: keep Priority intact on a track tap (CP-1/CP-12).
         playbackManager.playAlbum(

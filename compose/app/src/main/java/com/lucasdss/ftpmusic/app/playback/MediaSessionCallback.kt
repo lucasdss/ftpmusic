@@ -28,12 +28,16 @@ import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
 import com.lucasdss.ftpmusic.app.data.db.RadioFavoriteDao
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
+import com.lucasdss.ftpmusic.app.data.db.TrackEntity
+import com.lucasdss.ftpmusic.app.data.model.ReplayGainParse
+import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
 import com.lucasdss.ftpmusic.app.di.SubsonicCredentials
 import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -890,6 +894,8 @@ class MediaSessionCallback(
 
         // If requested track not in album, fall back to single item
         if (albumTracks.none { it.id == mediaId }) return null
+        // cached_album_tracks has no rg_*; overlay from tracks when present.
+        val loudness = loudnessById(albumTracks.map { it.id })
 
         // Look up album name for setAlbumTitle
         val albumName = metadataDao.getAlbumName(albumId)
@@ -917,6 +923,9 @@ class MediaSessionCallback(
                             putString("type", "music")
                             putString("artistId", t.artistId)
                             putString("albumId", t.albumId)
+                            loudness[t.id]?.let { entity ->
+                                with(ReplayGainUtil) { putReplayGainExtras(entity.toPlaybackTrack()) }
+                            }
                         },
                     )
                 }
@@ -1132,7 +1141,7 @@ class MediaSessionCallback(
 
     /** ADR-0132: single-track stream item when album expand is unavailable. */
     private fun singleTrackMediaItem(
-        track: com.lucasdss.ftpmusic.app.data.db.TrackEntity,
+        track: TrackEntity,
         auth: Map<String, String>,
     ): MediaItem? {
         val username = SubsonicCredentials.username
@@ -1157,6 +1166,7 @@ class MediaSessionCallback(
                         putString("type", "music")
                         putString("artistId", track.artistId)
                         putString("albumId", track.albumId)
+                        with(ReplayGainUtil) { putReplayGainExtras(track.toPlaybackTrack()) }
                     },
                 )
             }
@@ -1168,7 +1178,7 @@ class MediaSessionCallback(
             .build()
     }
 
-    private fun singleTrackFromSongMap(
+    private suspend fun singleTrackFromSongMap(
         song: Map<*, *>,
         songId: String,
         auth: Map<String, String>,
@@ -1182,6 +1192,7 @@ class MediaSessionCallback(
             "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
         }
         val coverArt = songIdOf(song["coverArt"])
+        val playback = playbackTrackFromSong(song, songId)
         val metadata = MediaMetadata.Builder()
             .setTitle(song["title"] as? String ?: songId)
             .setArtist(song["artist"] as? String)
@@ -1201,6 +1212,7 @@ class MediaSessionCallback(
                         putString("type", "music")
                         putString("artistId", songIdOf(song["artistId"]))
                         putString("albumId", songIdOf(song["albumId"]))
+                        with(ReplayGainUtil) { putReplayGainExtras(playback) }
                     },
                 )
             }
@@ -1210,6 +1222,58 @@ class MediaSessionCallback(
             .setUri(url)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    /**
+     * OpenSubsonic tags on the song map, then Room local LUFS / hasLocalAudio
+     * for any null the map did not set.
+     */
+    private suspend fun playbackTrackFromSong(song: Map<*, *>, songId: String): Track {
+        val rg = ReplayGainParse.fromSongMap(song)
+        val tagged = with(ReplayGainParse) {
+            Track(
+                id = songId,
+                title = song["title"] as? String ?: songId,
+                artist = song["artist"] as? String,
+                album = song["album"] as? String,
+                albumId = songIdOf(song["albumId"]),
+                artistId = songIdOf(song["artistId"]),
+            ).withReplayGain(rg)
+        }
+        val room = try {
+            trackDao.getTrack(songId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return tagged
+        return with(ReplayGainParse) {
+            tagged.withRoomLoudness(
+                rgTrackGain = room.rgTrackGain,
+                rgAlbumGain = room.rgAlbumGain,
+                rgTrackPeak = room.rgTrackPeak,
+                rgAlbumPeak = room.rgAlbumPeak,
+                rgLocalGain = room.rgLocalGain,
+                rgLocalPeak = room.rgLocalPeak,
+                hasLocalAudio = room.isDownloaded || !room.cachedFilePath.isNullOrBlank(),
+            )
+        }
+    }
+
+    /** Album-cache rows have no rg_*. Missing Room rows play untagged. */
+    private suspend fun loudnessById(ids: List<String>): Map<String, TrackEntity> {
+        if (ids.isEmpty()) return emptyMap()
+        return try {
+            val out = HashMap<String, TrackEntity>(ids.size)
+            for (chunk in ids.chunked(500)) {
+                trackDao.getTracksByIds(chunk).forEach { out[it.id] = it }
+            }
+            out
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     override fun onConnect(

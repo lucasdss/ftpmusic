@@ -7,18 +7,29 @@ import org.junit.Test
 
 /**
  * Documents the WorkManager continuation policy without spinning Robolectric WM.
- * Continuation requires real progress (ok > 0) and a full batch.
+ * Continuation requires rows leaving the workset (fill or 0 dB sentinel) and a
+ * full batch — not only successful LUFS fills.
  */
 class OfflineLufsWorkerPolicyTest {
     @Test
-    fun `reenqueue only when progress and full batch`() {
-        fun shouldContinue(ok: Int, batchSize: Int, batchCap: Int = 8, enabled: Boolean = true): Boolean =
-            enabled && ok > 0 && batchSize >= batchCap
+    fun `reenqueue when retired rows and full batch`() {
+        fun shouldContinue(
+            ok: Int,
+            failed: Int,
+            batchSize: Int,
+            batchCap: Int = 8,
+            enabled: Boolean = true,
+        ): Boolean {
+            val retired = ok + failed
+            return enabled && retired > 0 && batchSize >= batchCap
+        }
 
-        assertFalse(shouldContinue(ok = 0, batchSize = 8))
-        assertFalse(shouldContinue(ok = 3, batchSize = 3))
-        assertTrue(shouldContinue(ok = 2, batchSize = 8))
-        assertFalse(shouldContinue(ok = 8, batchSize = 8, enabled = false))
+        assertFalse(shouldContinue(ok = 0, failed = 0, batchSize = 8))
+        assertTrue(shouldContinue(ok = 0, failed = 8, batchSize = 8))
+        assertFalse(shouldContinue(ok = 3, failed = 0, batchSize = 3))
+        assertTrue(shouldContinue(ok = 2, failed = 0, batchSize = 8))
+        assertTrue(shouldContinue(ok = 1, failed = 7, batchSize = 8))
+        assertFalse(shouldContinue(ok = 8, failed = 0, batchSize = 8, enabled = false))
     }
 
     @Test

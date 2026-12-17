@@ -21,6 +21,8 @@ object OfflineLufsAnalyzer {
 
     private const val WINDOW_US = 10_000_000L
     private const val MAX_FRAMES_PER_WINDOW = 480_000
+    /** Wall-clock budget per file so a stuck MediaCodec cannot pin unique work. */
+    private const val ANALYZE_DEADLINE_MS = 45_000L
 
     fun analyzeFile(context: Context, path: String): Result? {
         if (!LibEbur128.ensureLoaded()) return null
@@ -32,6 +34,7 @@ object OfflineLufsAnalyzer {
     fun analyzeUri(context: Context, uri: Uri): Result? {
         if (!LibEbur128.ensureLoaded()) return null
         val extractor = MediaExtractor()
+        val deadlineMs = android.os.SystemClock.elapsedRealtime() + ANALYZE_DEADLINE_MS
         return try {
             extractor.setDataSource(context, uri, null)
             val trackIndex = (0 until extractor.trackCount).firstOrNull { i ->
@@ -56,6 +59,10 @@ object OfflineLufsAnalyzer {
                 val info = MediaCodec.BufferInfo()
                 val starts = windowStartsUs(durationUs)
                 for ((windowIndex, startUs) in starts.withIndex()) {
+                    if (android.os.SystemClock.elapsedRealtime() > deadlineMs) {
+                        android.util.Log.w("ftpmusic-lufs", "analyze deadline exceeded")
+                        return null
+                    }
                     if (startUs > 0L) {
                         extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         codec.flush()
@@ -75,6 +82,7 @@ object OfflineLufsAnalyzer {
                         pcmEncoding = pcmEncoding,
                         out = pcm,
                         allowFileEos = lastWindow,
+                        deadlineMs = deadlineMs,
                     )
                 }
                 if (pcm.isEmpty()) return null
@@ -109,11 +117,16 @@ object OfflineLufsAnalyzer {
         pcmEncoding: Int,
         out: MutableList<Float>,
         allowFileEos: Boolean,
+        deadlineMs: Long = Long.MAX_VALUE,
     ): Int {
         var encoding = pcmEncoding
         var frames = 0
         var done = false
         while (!done && frames < MAX_FRAMES_PER_WINDOW) {
+            if (android.os.SystemClock.elapsedRealtime() > deadlineMs) {
+                done = true
+                break
+            }
             val inIndex = codec.dequeueInputBuffer(10_000)
             if (inIndex >= 0) {
                 val input = codec.getInputBuffer(inIndex)

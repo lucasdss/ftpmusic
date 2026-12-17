@@ -140,4 +140,37 @@ class EqualizerAudioProcessorTest {
         val out = p.getOutput()
         assertTrue(out.remaining() > 0)
     }
+
+    @Test
+    fun `float pcm configure throws UnhandledAudioFormatException`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        var thrown = false
+        try {
+            p.configure(
+                AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_FLOAT),
+            )
+        } catch (_: AudioProcessor.UnhandledAudioFormatException) {
+            thrown = true
+        }
+        assertTrue(thrown)
+    }
+
+    @Test
+    fun `non-flat profile processes pcm without throw`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        val bands = FloatArray(EqualizerAudioProcessor.BAND_COUNT) { i ->
+            if (i == 0) 6f else 0f
+        }
+        p.applyProfile(preampDb = 1f, bandsDb = bands)
+        p.configure(pcm16Format())
+        p.flush()
+        val samples = 8
+        val input = ByteBuffer.allocateDirect(samples * 2).order(ByteOrder.nativeOrder())
+        repeat(samples) { input.putShort(2000) }
+        input.flip()
+        p.queueInput(input)
+        assertTrue(p.getOutput().remaining() > 0)
+    }
 }
