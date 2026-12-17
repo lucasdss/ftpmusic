@@ -19,6 +19,7 @@ import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalImportResult
 import com.lucasdss.ftpmusic.app.data.playlistimport.ExternalPlaylistMatcher
 import com.lucasdss.ftpmusic.app.data.playlistimport.ImportParseResult
 import com.lucasdss.ftpmusic.app.data.playlistimport.ImportTrackRef
+import com.lucasdss.ftpmusic.app.data.model.ReplayGainParse
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
@@ -110,6 +111,7 @@ class PlaylistRepository @Inject constructor(
             val m = e as? Map<*, *> ?: return@forEachIndexed
             val tid = m["id"] as? String ?: return@forEachIndexed
             entryEntities.add(PlaylistEntryEntity(playlistId = playlistId, trackId = tid, position = index))
+            val rg = ReplayGainParse.fromSongMap(m)
             trackEntities.add(
                 TrackEntity(
                     id = tid, title = m["title"] as? String ?: tid,
@@ -124,6 +126,10 @@ class PlaylistRepository @Inject constructor(
                     contentType = m["contentType"] as? String,
                     coverArtUrl = m["coverArt"] as? String,
                     path = m["path"] as? String,
+                    rgTrackGain = rg.trackGain,
+                    rgAlbumGain = rg.albumGain,
+                    rgTrackPeak = rg.trackPeak,
+                    rgAlbumPeak = rg.albumPeak,
                 ),
             )
         }
@@ -261,6 +267,7 @@ class PlaylistRepository @Inject constructor(
             val m = e as? Map<*, *> ?: return@forEachIndexed
             val tid = m["id"] as? String ?: return@forEachIndexed
             entryEntities.add(PlaylistEntryEntity(playlistId = playlistId, trackId = tid, position = index))
+            val rg = ReplayGainParse.fromSongMap(m)
             trackEntities.add(
                 TrackEntity(
                     id = tid,
@@ -276,6 +283,10 @@ class PlaylistRepository @Inject constructor(
                     contentType = m["contentType"] as? String,
                     coverArtUrl = m["coverArt"] as? String,
                     path = m["path"] as? String,
+                    rgTrackGain = rg.trackGain,
+                    rgAlbumGain = rg.albumGain,
+                    rgTrackPeak = rg.trackPeak,
+                    rgAlbumPeak = rg.albumPeak,
                 ),
             )
         }

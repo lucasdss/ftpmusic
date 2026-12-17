@@ -320,6 +320,57 @@ class ReplayGainTest {
     }
 
     @Test
+    fun `applyPlaybackVolume cached-only with local audio still levels`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f)
+            putBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true)
+        }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t1", extras),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+            cachedOnly = true,
+        )
+        verify {
+            player.volume = match { it in 0.49f..0.51f }
+        }
+        assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
+    }
+
+    @Test
+    fun `applyPlaybackVolume untagged after tagged resets sticky multiplier`() {
+        val player = mockk<Player>(relaxed = true)
+        PlayerHolder.rgMultiplier = 0.5f
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t2", Bundle()),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+        )
+        verify { player.volume = 1f }
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+    }
+
+    @Test
+    fun `allowLocalFill false ignores local extras`() {
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, -6f)
+        }
+        val mult = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = false,
+        )
+        assertEquals(1f, mult, 0.001f)
+    }
+
+    @Test
     fun `applyPlaybackVolume applies track gain within 0 to 1`() {
         val player = mockk<Player>(relaxed = true)
         val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }

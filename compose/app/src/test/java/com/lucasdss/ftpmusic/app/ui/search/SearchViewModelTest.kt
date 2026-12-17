@@ -1204,7 +1204,18 @@ class SearchViewModelTest {
         } returns SearchResults(
             artists = listOf(Artist(id = "ar1", name = "Artist")),
             albums = listOf(Album(id = "al1", name = "Album", artist = "Artist")),
-            tracks = listOf(Track(id = "t1", title = "Song", artist = "Artist", albumId = "al1")),
+            tracks = listOf(
+                Track(
+                    id = "t1",
+                    title = "Song",
+                    artist = "Artist",
+                    albumId = "al1",
+                    rgTrackGain = -6.5f,
+                    rgAlbumGain = -4f,
+                    rgTrackPeak = 0.9f,
+                    rgAlbumPeak = 0.95f,
+                ),
+            ),
         )
         viewModel =
             SearchViewModel(
@@ -1236,6 +1247,19 @@ class SearchViewModelTest {
         coVerify { metadataDao.upsertArtistsPreserveEnrich(match { it.any { a -> a.id == "ar1" } }) }
         coVerify(exactly = 0) { metadataDao.upsertAlbums(any()) }
         coVerify(exactly = 0) { metadataDao.upsertArtists(any()) }
+        coVerify {
+            trackDao.upsertTracksPreserveCache(
+                match {
+                    it.any { e ->
+                        e.id == "t1" &&
+                            e.rgTrackGain == -6.5f &&
+                            e.rgAlbumGain == -4f &&
+                            e.rgTrackPeak == 0.9f &&
+                            e.rgAlbumPeak == 0.95f
+                    }
+                },
+            )
+        }
     }
 
     @Test

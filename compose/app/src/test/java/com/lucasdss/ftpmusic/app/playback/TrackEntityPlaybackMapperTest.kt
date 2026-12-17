@@ -50,4 +50,22 @@ class TrackEntityPlaybackMapperTest {
         assertNull(meta.rgTrackGain)
         assertNull(meta.rgLocalGain)
     }
+
+    @Test
+    fun `toPlaybackTrack is search offline Room to Track loudness path`() {
+        // SearchViewModel.toTrack delegates here so FTS/offline play keeps Room rg_*.
+        val track = TrackEntity(
+            id = "s1",
+            title = "Search Hit",
+            rgTrackGain = 0f,
+            rgAlbumGain = -2f,
+            rgLocalGain = -8f,
+            isDownloaded = false,
+            cachedFilePath = null,
+        ).toPlaybackTrack()
+        assertEquals(0f, track.rgTrackGain)
+        assertEquals(-2f, track.rgAlbumGain)
+        assertEquals(-8f, track.rgLocalGain)
+        assertFalse(track.hasLocalAudio)
+    }
 }

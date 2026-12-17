@@ -28,6 +28,7 @@ import com.lucasdss.ftpmusic.app.data.search.SearchQueryNormalizer
 import com.lucasdss.ftpmusic.app.data.search.SearchResultMerger
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
+import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -1355,6 +1356,12 @@ class SearchViewModel @Inject constructor(
                         suffix = t.suffix,
                         contentType = t.contentType,
                         path = t.path,
+                        rgTrackGain = t.rgTrackGain,
+                        rgAlbumGain = t.rgAlbumGain,
+                        rgTrackPeak = t.rgTrackPeak,
+                        rgAlbumPeak = t.rgAlbumPeak,
+                        rgLocalGain = t.rgLocalGain,
+                        rgLocalPeak = t.rgLocalPeak,
                     )
                 }
                 trackDao.upsertTracksPreserveCache(entities)
@@ -1391,19 +1398,7 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    private fun TrackEntity.toTrack() = Track(
-        id = id,
-        title = title,
-        artist = artist,
-        artistId = artistId,
-        album = album,
-        albumId = albumId,
-        coverArt = coverArtUrl,
-        duration = durationSeconds,
-        path = path,
-        playCount = playCount,
-        lastPlayedAt = lastPlayedAt,
-    )
+    private fun TrackEntity.toTrack(): Track = toPlaybackTrack()
 
     private fun CachedAlbumEntity.toAlbum() = Album(
         id = id,

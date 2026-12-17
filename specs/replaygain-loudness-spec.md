@@ -50,7 +50,7 @@ and optional local fill. Tags win over local fill.
 | Process death | Album-context flag restored from SecureStorage |
 | Cached-only + remote stream | RG multiplier forced to 1 |
 | Offline LUFS decode failure | Write 0 dB local gain so the row leaves the workset |
-| Offline LUFS WorkManager | Re-enqueue only when `ok > 0` and batch was full |
+| Offline LUFS WorkManager | Re-enqueue when retired (`ok` + failed) > 0, batch was full, and offline LUFS still enabled (REPLACE continuation) |
 | Tags present | Local fill ignored |
 | pushContext / playStream | Album-context flag updates (radio clears) |
 | Genre populate INSERT OR REPLACE | Preserves rg_* (tags + local fill) |

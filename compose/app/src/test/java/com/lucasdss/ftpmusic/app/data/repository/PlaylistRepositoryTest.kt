@@ -160,6 +160,50 @@ class PlaylistRepositoryTest {
     }
 
     @Test
+    fun `importPlaylist persists OpenSubsonic replayGain onto TrackEntity`() = runTest {
+        val playlistId = "pl-rg"
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to playlistId,
+                    "name" to "RG Mix",
+                    "songCount" to 1,
+                    "entry" to listOf(
+                        mapOf(
+                            "id" to "t-rg",
+                            "title" to "Loud",
+                            "artist" to "A",
+                            "replayGain" to mapOf(
+                                "trackGain" to -6.5,
+                                "albumGain" to -4.0,
+                                "trackPeak" to 0.85,
+                                "albumPeak" to 0.9,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        coEvery { api.getPlaylist(any(), id = playlistId) } returns response
+
+        repo.importPlaylist(playlistId)
+
+        coVerify {
+            trackDao.upsertTracksPreserveCache(
+                match {
+                    it.size == 1 &&
+                        it[0].id == "t-rg" &&
+                        it[0].rgTrackGain == -6.5f &&
+                        it[0].rgAlbumGain == -4.0f &&
+                        it[0].rgTrackPeak == 0.85f &&
+                        it[0].rgAlbumPeak == 0.9f
+                },
+            )
+        }
+    }
+
+    @Test
     fun `importPlaylist enqueues downloads when auto-download is enabled`() = runTest {
         every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS) } returns
             "true"

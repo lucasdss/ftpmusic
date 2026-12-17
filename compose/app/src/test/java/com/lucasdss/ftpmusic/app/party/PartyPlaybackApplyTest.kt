@@ -77,6 +77,7 @@ class PartyPlaybackApplyTest {
         PlayerHolder.player = mockPlayer
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
+        PlayerHolder.loudnessAlbumContext = false
         every { mockPlayer.mediaItemCount } returns 0
         every { mockPlayer.currentMediaItemIndex } returns 0
         every { mockPlayer.currentPosition } returns 0L
@@ -93,6 +94,7 @@ class PartyPlaybackApplyTest {
         PlayerHolder.player = null
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
+        PlayerHolder.loudnessAlbumContext = false
         MediaServiceStartRequest.clearForegroundLive()
         MediaServiceStartRequest.foregroundRequested = false
         MediaServiceStartRequest.lastForegroundAssertAtMs = 0L
@@ -150,6 +152,24 @@ class PartyPlaybackApplyTest {
             )
         }
         assertEquals(0, m.dualQueueSize)
+    }
+
+    @Test
+    fun applyPartyQueue_clearsLoudnessAlbumContextSticky() {
+        val fence = PartyActiveFence()
+        fence.setActive(true)
+        val m = mgr(fence)
+        PlayerHolder.loudnessAlbumContext = true
+        fence.runAsNode {
+            m.applyPartyQueue(
+                listOf(track("a")),
+                listOf(url("a")),
+                startIndex = 0,
+                positionMs = 0L,
+                playWhenReady = true,
+            )
+        }
+        assertFalse(PlayerHolder.loudnessAlbumContext)
     }
 
     @Test
