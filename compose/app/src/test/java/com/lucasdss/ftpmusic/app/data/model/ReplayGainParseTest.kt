@@ -38,6 +38,25 @@ class ReplayGainParseTest {
     }
 
     @Test
+    fun `fromSongMap drops non-finite gains and peaks`() {
+        val g = ReplayGainParse.fromSongMap(
+            mapOf(
+                "replayGain" to mapOf(
+                    "trackGain" to Float.NaN,
+                    "albumGain" to Float.POSITIVE_INFINITY,
+                    "trackPeak" to Float.NaN,
+                    "albumPeak" to -1.0,
+                ),
+            ),
+        )
+        assertNull(g.trackGain)
+        assertNull(g.albumGain)
+        assertNull(g.trackPeak)
+        assertNull(g.albumPeak)
+        assertFalse(g.hasAny)
+    }
+
+    @Test
     fun `withReplayGain and withRoomLoudness prefer existing track fields`() {
         val base = Track(id = "t", title = "S", rgTrackGain = -1f)
         val withApi = with(ReplayGainParse) {

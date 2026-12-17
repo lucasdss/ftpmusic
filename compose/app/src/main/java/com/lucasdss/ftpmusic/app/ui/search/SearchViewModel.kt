@@ -28,6 +28,7 @@ import com.lucasdss.ftpmusic.app.data.search.SearchQueryNormalizer
 import com.lucasdss.ftpmusic.app.data.search.SearchResultMerger
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder
+import com.lucasdss.ftpmusic.app.playback.LoudnessTrackEnricher
 import com.lucasdss.ftpmusic.app.playback.toPlaybackTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -640,7 +641,11 @@ class SearchViewModel @Inject constructor(
                     bm25Of = { ranks[it.id] },
                 ) { it.name }
                 val mergedTracksRaw = SearchResultMerger.unionById(results.tracks, cachedTracks) { it.id }
-                val mergedTracks = rankTracks(mergedTracksRaw, query, ranks)
+                // Server-first union drops Room rg_local_* / hasLocalAudio; enrich like playlist/album.
+                val mergedTracks = LoudnessTrackEnricher.enrich(
+                    trackDao,
+                    rankTracks(mergedTracksRaw, query, ranks),
+                )
                 val mergedPlaylists = SearchResultMerger.rankByQuery(
                     SearchResultMerger.unionById(results.playlists, cachedPlaylists) { it.id },
                     query,
@@ -797,10 +802,13 @@ class SearchViewModel @Inject constructor(
                     query,
                     bm25Of = { ranks[it.id] },
                 ) { it.name }
-                val tracks = rankTracks(
-                    SearchResultMerger.unionById(_state.value.allTracks, results.tracks) { it.id },
-                    query,
-                    ranks,
+                val tracks = LoudnessTrackEnricher.enrich(
+                    trackDao,
+                    rankTracks(
+                        SearchResultMerger.unionById(_state.value.allTracks, results.tracks) { it.id },
+                        query,
+                        ranks,
+                    ),
                 )
                 val filterEnabled = _state.value.filterDownloaded
                 val filtered = if (filterEnabled) {

@@ -63,6 +63,8 @@ and optional local fill. Tags win over local fill.
 | Offline LUFS while casting | Patch `PlayerHolder.exoPlayer`, not CastPlayer |
 | EQ + float PCM | Local Exo sink forces float output off (EQ is PCM16) |
 | Playlist / album UI lists | Map Room rg_* (toPlaybackTrack / LoudnessTrackEnricher) |
+| Search server∪local merge | LoudnessTrackEnricher after union (server-first drops Room local LUFS / hasLocalAudio) |
+| Malformed OpenSubsonic RG | Non-finite gain/peak dropped at parse; clamp treats NaN as 0 dB |
 | Local PlaybackState.volume | Report `PlayerHolder.userVolume`, not Exo effective gain (avoids slider×RG compounding) |
 | Party SSE setPartyVolume | Local: set userVolume then `applyPlaybackVolume` (same as SET_VOLUME); Cast stays absolute |
 | Auto search3 Room-empty synthesize | Parse `replayGain` into thin TrackEntity so browse extras carry tags |

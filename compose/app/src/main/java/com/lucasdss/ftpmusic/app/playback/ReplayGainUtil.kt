@@ -50,11 +50,13 @@ object ReplayGainUtil {
      * Clamp to ±20 dB, then limit positive boosts by peak (or +6 dB if no peak).
      */
     fun clampReplayGainDb(gainDb: Float, peak: Float?): Float {
+        if (!gainDb.isFinite()) return 0f
         var g = gainDb.coerceIn(-20f, 20f)
         if (g <= 0f) return g
-        if (peak != null && peak > 0f) {
+        val safePeak = peak?.takeIf { it.isFinite() && it > 0f }
+        if (safePeak != null) {
             // Max boost so peak * 10^(g/20) <= 0.99
-            val maxLinear = 0.99f / peak
+            val maxLinear = 0.99f / safePeak
             if (maxLinear <= 1f) {
                 g = 0f
             } else {

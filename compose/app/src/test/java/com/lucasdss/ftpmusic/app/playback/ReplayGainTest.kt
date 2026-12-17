@@ -68,6 +68,12 @@ class ReplayGainTest {
     }
 
     @Test
+    fun `clamp treats non-finite gain as zero and ignores bad peak`() {
+        assertEquals(0f, ReplayGainUtil.clampReplayGainDb(Float.NaN, null))
+        assertEquals(6f, ReplayGainUtil.clampReplayGainDb(30f, Float.NaN)) // no usable peak → +6 cap
+    }
+
+    @Test
     fun `peak limits boost`() {
         // peak 0.5 → max boost ~5.9 dB before 0.99
         val capped = ReplayGainUtil.clampReplayGainDb(12f, peak = 0.5f)

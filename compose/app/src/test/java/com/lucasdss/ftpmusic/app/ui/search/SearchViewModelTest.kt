@@ -1263,6 +1263,69 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `server search enrich overlays Room loudness onto thin server tracks`() = runTest(testDispatcher) {
+        val localSearch = mockk<LocalSearchRepository>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        every { storage.get(any()) } returns null
+        every { storage.get(SecureStorage.KEY_USERNAME) } returns "user"
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
+        coEvery { localSearch.search(any(), any(), any()) } returns LocalSearchHit(
+            tracks = listOf(
+                TrackEntity(
+                    id = "t1",
+                    title = "Song",
+                    rgTrackGain = -6f,
+                    rgLocalGain = -3f,
+                    isDownloaded = true,
+                ),
+            ),
+        )
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(
+                id = "t1",
+                title = "Song",
+                rgTrackGain = -6f,
+                rgLocalGain = -3f,
+                isDownloaded = true,
+            ),
+        )
+        // Thin server hit wins unionById — must enrich Room rg_* / hasLocalAudio back.
+        coEvery {
+            repository.search(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } returns SearchResults(tracks = listOf(Track(id = "t1", title = "Song")))
+        viewModel =
+            SearchViewModel(
+                repository,
+                storage,
+                genreDao,
+                trackDao,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                localSearch,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                api,
+                offlineManager,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+            )
+        viewModel.onQueryChanged("so")
+        viewModel.search()
+        advanceUntilIdle()
+        val played = viewModel.state.value.allTracks.single { it.id == "t1" }
+        assertEquals(-6f, played.rgTrackGain)
+        assertEquals(-3f, played.rgLocalGain)
+        assertTrue(played.hasLocalAudio)
+    }
+
+    @Test
     fun `loadMore after query change does not merge into new query`() = runTest(testDispatcher) {
         val localSearch = mockk<LocalSearchRepository>(relaxed = true)
         every { storage.get(any()) } returns null

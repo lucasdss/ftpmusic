@@ -19,12 +19,15 @@ object ReplayGainParse {
         if (m == null) return Gains()
         val rg = m["replayGain"] as? Map<*, *> ?: return Gains()
         return Gains(
-            trackGain = (rg["trackGain"] as? Number)?.toFloat(),
-            albumGain = (rg["albumGain"] as? Number)?.toFloat(),
-            trackPeak = (rg["trackPeak"] as? Number)?.toFloat()?.takeIf { it > 0f },
-            albumPeak = (rg["albumPeak"] as? Number)?.toFloat()?.takeIf { it > 0f },
+            trackGain = finiteOrNull((rg["trackGain"] as? Number)?.toFloat()),
+            albumGain = finiteOrNull((rg["albumGain"] as? Number)?.toFloat()),
+            trackPeak = finiteOrNull((rg["trackPeak"] as? Number)?.toFloat())?.takeIf { it > 0f },
+            albumPeak = finiteOrNull((rg["albumPeak"] as? Number)?.toFloat())?.takeIf { it > 0f },
         )
     }
+
+    private fun finiteOrNull(value: Float?): Float? =
+        value?.takeIf { it.isFinite() }
 
     fun Track.withReplayGain(gains: Gains): Track = copy(
         rgTrackGain = gains.trackGain,
