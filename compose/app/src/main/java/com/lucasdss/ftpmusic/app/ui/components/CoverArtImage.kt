@@ -20,6 +20,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFiles
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtCache
 import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys
 import com.lucasdss.ftpmusic.app.ui.LocalThemeId
 import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
@@ -118,7 +119,8 @@ fun CoverArtImage(
             contentScale = contentScale,
             onError = {
                 if (displayUrl != modelUrl) {
-                    deleteLocalImagePath(displayUrl)
+                    // Corrupt themed JPEG: drop index + sticky so we re-filter.
+                    ThemedCoverArtCache.getInstance(context).invalidatePath(displayUrl)
                     return@AsyncImage
                 }
                 if (!primaryFailed) {
@@ -130,14 +132,4 @@ fun CoverArtImage(
     } else {
         Box(modifier.background(Color(0xFF1A1A1A)))
     }
-}
-
-private fun deleteLocalImagePath(path: String?) {
-    if (path.isNullOrBlank()) return
-    val file = when {
-        path.startsWith("file:") -> java.io.File(path.removePrefix("file://"))
-        path.startsWith("/") -> java.io.File(path)
-        else -> return
-    }
-    runCatching { file.delete() }
 }

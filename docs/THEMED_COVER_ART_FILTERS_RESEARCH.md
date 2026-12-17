@@ -29,7 +29,7 @@ light wash) — not ML style transfer, not ColorMatrix-only. In-app UI only
 
 | Piece | Location |
 |-------|----------|
-| Recipes | `ThemeArtFilterRecipe` (`ALGORITHM_VERSION = 1`) |
+| Recipes | `ThemeArtFilterRecipe` (`ALGORITHM_VERSION = 2`) |
 | Disk cache | `cacheDir/covers_themed/{themeId}/…` via `ThemedCoverArtCache` |
 | Pref | `KEY_THEMED_COVER_ART` / `ThemedCoverArtPreference` (default off) |
 | UI resolve | `rememberThemedCoverModel` → `CoverArtImage` / `ArtistAvatar` / album hero |
@@ -40,16 +40,17 @@ a themed JPEG is ready. Classic theme is a no-op even when the toggle is on.
 
 ### Recipe intent
 
-| Theme | Effect |
+| Theme | Effect (ALGORITHM_VERSION **2**) |
 |-------|--------|
 | classic | Identity / skip |
-| anime | Saturation lift + magenta wash + light vignette |
-| futuristic | Cool cast + cyan wash + stronger vignette |
-| vintage | Sepia matrix + paper grain + vignette |
-| watercolor | Soft desat + blue wash + grain |
-| noir | Greyscale + contrast + heavy vignette |
+| anime | Strong sat/contrast + magenta wash + teal cel secondary wash |
+| futuristic | Strong cool cast + cyan wash + neon-edge vignette |
+| vintage | Sepia + slight warmth/vignette/grain bump (small step) |
+| watercolor | Soft desat + lavender wash + bloom radial + heavier grain |
+| noir | Greyscale + contrast + heavy vignette (**unchanged** from v1) |
 
-Overlays are procedural (no bundled texture assets in v1).
+Overlays are procedural (no bundled texture assets). v2 regenerates
+`covers_themed/` via algorithm version in the cache key.
 
 ## Alternatives rejected
 

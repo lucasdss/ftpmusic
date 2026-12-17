@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
                 typographyPrefs = settingsState.typographyPrefs,
                 listChromePrefs = settingsState.listChromePrefs,
                 playerChromePrefs = settingsState.playerChromePrefs,
+                themedCoverArt = settingsState.themedCoverArt,
             ) {
                 // Macrobenchmark / UiAutomator: testTag → resource-id (ADR-0107).
                 Box(

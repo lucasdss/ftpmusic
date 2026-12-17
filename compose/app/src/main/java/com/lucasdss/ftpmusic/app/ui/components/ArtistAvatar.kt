@@ -26,7 +26,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFiles
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtCache
+import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
+import com.lucasdss.ftpmusic.app.ui.LocalThemeId
+import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import com.lucasdss.ftpmusic.app.ui.art.rememberThemedCoverModel
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 
@@ -92,25 +96,33 @@ fun ArtistAvatar(artistName: String, coverArtId: String?, size: Dp, modifier: Mo
     val sizePx = remember(size, density) {
         with(density) { size.roundToPx().coerceAtLeast(1) }
     }
+    val artKey = remember(artistName, coverArtId) {
+        ThemedCoverArtKeys.artist(artistName, coverArtId)
+    }
     val displayUrl = rememberThemedCoverModel(
         sourceUrl = effectiveUrl,
         sizePx = sizePx,
-        artKey = com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys.artist(
-            artistName,
-            coverArtId,
-        ),
+        artKey = artKey,
     )
+    val themeId = ThemeCatalog.normalizeId(LocalThemeId.current)
 
     Box(
         modifier.size(size).clip(CircleShape).background(Color(0xFF1E1E1E)),
         contentAlignment = Alignment.Center,
     ) {
         if (displayUrl != null) {
-            val request = remember(displayUrl, sizePx) {
+            val usingThemed = displayUrl != effectiveUrl
+            val request = remember(displayUrl, sizePx, artKey, themeId, usingThemed) {
+                val coilKey = if (usingThemed) {
+                    "themed:$themeId:$artKey@$sizePx"
+                } else {
+                    "src:$artKey@$sizePx"
+                }
                 ImageRequest.Builder(context)
                     .data(displayUrl)
                     .size(sizePx)
-                    .memoryCacheKey("$displayUrl@$sizePx")
+                    .memoryCacheKey(coilKey)
+                    .diskCacheKey(coilKey)
                     .crossfade(false)
                     .build()
             }
@@ -121,8 +133,7 @@ fun ArtistAvatar(artistName: String, coverArtId: String?, size: Dp, modifier: Mo
                 contentScale = ContentScale.Crop,
                 onError = {
                     if (displayUrl != effectiveUrl) {
-                        val themed = java.io.File(displayUrl)
-                        if (themed.isAbsolute) runCatching { themed.delete() }
+                        ThemedCoverArtCache.getInstance(context).invalidatePath(displayUrl)
                         return@AsyncImage
                     }
                     if (effectiveUrl == navidromeUrl) {

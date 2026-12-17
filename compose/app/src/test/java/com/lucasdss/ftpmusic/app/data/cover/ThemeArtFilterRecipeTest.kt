@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.data.cover
 import android.graphics.Bitmap
 import android.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +48,7 @@ class ThemeArtFilterRecipeTest {
         val src = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         src.eraseColor(Color.rgb(200, 40, 40))
         val recipe = ThemeArtFilterRecipe.recipeFor("noir")!!
+        assertEquals(0.55f, recipe.vignetteStrength, 0.001f)
         val out = ThemeArtFilterRecipe.apply(src, recipe)
         assertEquals(32, out.width)
         assertEquals(32, out.height)
@@ -62,7 +64,68 @@ class ThemeArtFilterRecipeTest {
     }
 
     @Test
-    fun `cache key components stay stable`() {
-        assertEquals(1, ThemeArtFilterRecipe.ALGORITHM_VERSION)
+    fun `v2 anime and futuristic washes are stronger`() {
+        val anime = ThemeArtFilterRecipe.recipeFor("anime")!!
+        val futuristic = ThemeArtFilterRecipe.recipeFor("futuristic")!!
+        assertTrue(anime.washAlpha >= 0.15f)
+        assertTrue(futuristic.washAlpha >= 0.15f)
+        assertTrue(anime.secondaryWashAlpha > 0f)
+        assertTrue(futuristic.neonVignette)
+    }
+
+    @Test
+    fun `v2 vintage bumped slightly noir unchanged`() {
+        val vintage = ThemeArtFilterRecipe.recipeFor("vintage")!!
+        val noir = ThemeArtFilterRecipe.recipeFor("noir")!!
+        assertTrue(vintage.vignetteStrength >= 0.48f)
+        assertTrue(vintage.grainStrength >= 0.15f)
+        assertEquals(0.55f, noir.vignetteStrength, 0.001f)
+        assertEquals(0.08f, noir.grainStrength, 0.001f)
+    }
+
+    @Test
+    fun `watercolor apply changes pixels vs source`() {
+        val src = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        src.eraseColor(Color.rgb(40, 180, 90))
+        val before = src.getPixel(8, 8)
+        val recipe = ThemeArtFilterRecipe.recipeFor("watercolor")!!
+        assertTrue(recipe.bloomWash)
+        assertTrue(recipe.washAlpha >= 0.15f)
+        val out = ThemeArtFilterRecipe.apply(src, recipe)
+        assertNotEquals(before, out.getPixel(8, 8))
+        src.recycle()
+        out.recycle()
+    }
+
+    @Test
+    fun `algorithm version is 2`() {
+        assertEquals(2, ThemeArtFilterRecipe.ALGORITHM_VERSION)
+    }
+
+    @Test
+    fun `apply does not mutate source bitmap`() {
+        val src = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        src.eraseColor(Color.rgb(10, 200, 30))
+        val before = src.getPixel(4, 4)
+        val recipe = ThemeArtFilterRecipe.recipeFor("anime")!!
+        val out = ThemeArtFilterRecipe.apply(src, recipe)
+        assertEquals(before, src.getPixel(4, 4))
+        assertTrue(out !== src)
+        src.recycle()
+        out.recycle()
+    }
+
+    @Test
+    fun `futuristic apply keeps size and changes pixels`() {
+        val src = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        src.eraseColor(Color.rgb(220, 40, 40))
+        val before = src.getPixel(12, 12)
+        val recipe = ThemeArtFilterRecipe.recipeFor("futuristic")!!
+        assertTrue(recipe.neonVignette)
+        val out = ThemeArtFilterRecipe.apply(src, recipe)
+        assertEquals(24, out.width)
+        assertNotEquals(before, out.getPixel(12, 12))
+        src.recycle()
+        out.recycle()
     }
 }

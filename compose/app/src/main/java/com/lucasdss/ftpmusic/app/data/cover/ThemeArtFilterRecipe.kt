@@ -17,7 +17,7 @@ import kotlin.random.Random
  * Bump [ALGORITHM_VERSION] when matrix/vignette/grain change so disk keys rotate.
  */
 object ThemeArtFilterRecipe {
-    const val ALGORITHM_VERSION = 1
+    const val ALGORITHM_VERSION = 2
 
     data class Recipe(
         val themeId: String,
@@ -30,6 +30,13 @@ object ThemeArtFilterRecipe {
         /** Optional wash color ARGB; alpha in [washAlpha]. */
         val washColor: Int = Color.TRANSPARENT,
         val washAlpha: Float = 0f,
+        /** Optional second flat wash (e.g. anime teal cel pop). */
+        val secondaryWashColor: Int = Color.TRANSPARENT,
+        val secondaryWashAlpha: Float = 0f,
+        /** Soft radial bloom wash (watercolor). */
+        val bloomWash: Boolean = false,
+        /** Futuristic neon-edge vignette (cyan-tinted dark rim). */
+        val neonVignette: Boolean = false,
     ) {
         init {
             require(colorMatrix.size == 20) { "ColorMatrix needs 20 floats" }
@@ -42,33 +49,37 @@ object ThemeArtFilterRecipe {
         return when (id) {
             "anime" -> Recipe(
                 themeId = id,
-                colorMatrix = saturationContrast(sat = 1.18f, contrast = 1.06f),
-                vignetteStrength = 0.18f,
-                grainStrength = 0.04f,
+                colorMatrix = saturationContrast(sat = 1.45f, contrast = 1.18f),
+                vignetteStrength = 0.28f,
+                grainStrength = 0.06f,
                 washColor = 0xFFE040C0.toInt(),
-                washAlpha = 0.08f,
+                washAlpha = 0.18f,
+                secondaryWashColor = 0xFF00E0C8.toInt(),
+                secondaryWashAlpha = 0.07f,
             )
             "futuristic" -> Recipe(
                 themeId = id,
-                colorMatrix = coolCast(sat = 1.1f, contrast = 1.08f),
-                vignetteStrength = 0.35f,
-                grainStrength = 0.03f,
+                colorMatrix = coolCastStrong(sat = 1.25f, contrast = 1.2f),
+                vignetteStrength = 0.48f,
+                grainStrength = 0.05f,
                 washColor = 0xFF00E5FF.toInt(),
-                washAlpha = 0.10f,
+                washAlpha = 0.20f,
+                neonVignette = true,
             )
             "vintage" -> Recipe(
                 themeId = id,
-                colorMatrix = sepiaWarm(),
-                vignetteStrength = 0.42f,
-                grainStrength = 0.12f,
+                colorMatrix = sepiaWarmStronger(),
+                vignetteStrength = 0.50f,
+                grainStrength = 0.16f,
             )
             "watercolor" -> Recipe(
                 themeId = id,
-                colorMatrix = saturationContrast(sat = 0.88f, contrast = 0.96f),
-                vignetteStrength = 0.22f,
-                grainStrength = 0.10f,
-                washColor = 0xFF7EB8C8.toInt(),
-                washAlpha = 0.10f,
+                colorMatrix = saturationContrast(sat = 0.72f, contrast = 0.90f),
+                vignetteStrength = 0.32f,
+                grainStrength = 0.18f,
+                washColor = 0xFFB890D0.toInt(),
+                washAlpha = 0.18f,
+                bloomWash = true,
             )
             "noir" -> Recipe(
                 themeId = id,
@@ -99,17 +110,59 @@ object ThemeArtFilterRecipe {
             paint.alpha = 255
         }
 
-        if (recipe.vignetteStrength > 0.001f) {
+        if (recipe.secondaryWashAlpha > 0.001f && recipe.secondaryWashColor != Color.TRANSPARENT) {
+            paint.color = recipe.secondaryWashColor
+            paint.alpha = (recipe.secondaryWashAlpha.coerceIn(0f, 1f) * 255f).toInt()
+            paint.style = Paint.Style.FILL
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            paint.alpha = 255
+        }
+
+        if (recipe.bloomWash && recipe.washColor != Color.TRANSPARENT) {
             val cx = w / 2f
             val cy = h / 2f
-            val radius = min(w, h) * 0.72f
-            val edgeAlpha = (recipe.vignetteStrength.coerceIn(0f, 1f) * 200f).toInt()
+            val radius = min(w, h) * 0.85f
+            val midAlpha = (recipe.washAlpha.coerceIn(0f, 1f) * 140f).toInt()
+            val r = Color.red(recipe.washColor)
+            val g = Color.green(recipe.washColor)
+            val b = Color.blue(recipe.washColor)
             paint.shader = RadialGradient(
                 cx,
                 cy,
                 radius,
-                intArrayOf(Color.TRANSPARENT, Color.argb(edgeAlpha, 0, 0, 0)),
-                floatArrayOf(0.45f, 1f),
+                intArrayOf(
+                    Color.argb(midAlpha, r, g, b),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0.35f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            paint.shader = null
+        }
+
+        if (recipe.vignetteStrength > 0.001f) {
+            val cx = w / 2f
+            val cy = h / 2f
+            val radius = min(w, h) * if (recipe.neonVignette) 0.68f else 0.72f
+            val edgeAlpha = (recipe.vignetteStrength.coerceIn(0f, 1f) * 200f).toInt()
+            val edgeColor = if (recipe.neonVignette) {
+                // Near-black with cyan rim tint.
+                Color.argb(edgeAlpha, 0, 24, 36)
+            } else {
+                Color.argb(edgeAlpha, 0, 0, 0)
+            }
+            val stops = if (recipe.neonVignette) {
+                floatArrayOf(0.38f, 1f)
+            } else {
+                floatArrayOf(0.45f, 1f)
+            }
+            paint.shader = RadialGradient(
+                cx,
+                cy,
+                radius,
+                intArrayOf(Color.TRANSPARENT, edgeColor),
+                stops,
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
@@ -171,16 +224,16 @@ object ThemeArtFilterRecipe {
         return cm.array.copyOf()
     }
 
-    private fun coolCast(sat: Float, contrast: Float): FloatArray {
+    private fun coolCastStrong(sat: Float, contrast: Float): FloatArray {
         val base = saturationContrast(sat, contrast)
         val cm = ColorMatrix(base)
-        // Push cyan/magenta: boost B and G slightly, nudge R down.
+        // Stronger cyan push: cut R, lift B/G.
         cm.postConcat(
             ColorMatrix(
                 floatArrayOf(
-                    0.92f, 0f, 0.05f, 0f, 0f,
-                    0f, 1.02f, 0.04f, 0f, 0f,
-                    0.02f, 0.04f, 1.12f, 0f, 8f,
+                    0.82f, 0f, 0.08f, 0f, -6f,
+                    0f, 1.06f, 0.08f, 0f, 4f,
+                    0.04f, 0.08f, 1.28f, 0f, 16f,
                     0f, 0f, 0f, 1f, 0f,
                 ),
             ),
@@ -188,11 +241,11 @@ object ThemeArtFilterRecipe {
         return cm.array.copyOf()
     }
 
-    private fun sepiaWarm(): FloatArray {
-        // Classic sepia + slight warmth.
+    private fun sepiaWarmStronger(): FloatArray {
+        // Classic sepia + slight warmth bump (+4 on R/G translates).
         return floatArrayOf(
-            0.393f, 0.769f, 0.189f, 0f, 12f,
-            0.349f, 0.686f, 0.168f, 0f, 6f,
+            0.393f, 0.769f, 0.189f, 0f, 16f,
+            0.349f, 0.686f, 0.168f, 0f, 10f,
             0.272f, 0.534f, 0.131f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f,
         )

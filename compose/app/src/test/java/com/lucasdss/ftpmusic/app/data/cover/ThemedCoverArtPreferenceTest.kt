@@ -57,4 +57,23 @@ class ThemedCoverArtPreferenceTest {
         verify(exactly = 0) { storage.put(any(), any()) }
         assertEquals(false, pref.current())
     }
+
+    @Test
+    fun `enabled StateFlow mirrors current`() {
+        val storage = mockk<SecureStorage>(relaxed = true)
+        every { storage.get(SecureStorage.KEY_THEMED_COVER_ART) } returns null
+        every { storage.put(SecureStorage.KEY_THEMED_COVER_ART, "true") } returns true
+        val pref = ThemedCoverArtPreference(storage)
+        assertFalse(pref.enabled.value)
+        assertTrue(pref.set(true))
+        assertTrue(pref.enabled.value)
+    }
+
+    @Test
+    fun `garbage stored value defaults off`() {
+        val storage = mockk<SecureStorage>(relaxed = true)
+        every { storage.get(SecureStorage.KEY_THEMED_COVER_ART) } returns "yes"
+        val pref = ThemedCoverArtPreference(storage)
+        assertFalse(pref.current())
+    }
 }

@@ -123,6 +123,12 @@ val LocalFtpColors = staticCompositionLocalOf { FtpColors.Classic }
 /** Active theme pack id (ADR-0194); drives chrome assets via [com.lucasdss.ftpmusic.app.data.cover.ThemeChromeCatalog]. */
 val LocalThemeId = staticCompositionLocalOf { ThemeCatalog.DEFAULT_ID }
 
+/**
+ * Whether theme filter recipes apply to in-app album/artist art.
+ * Provided once at [FtpmusicTheme] so LazyGrid items do not each collect the pref Flow.
+ */
+val LocalThemedCoverArtEnabled = staticCompositionLocalOf { false }
+
 /** Resolves coupled theme colors for a pack/theme id (ADR-0194). */
 object ThemeCatalog {
     const val DEFAULT_ID = "classic"

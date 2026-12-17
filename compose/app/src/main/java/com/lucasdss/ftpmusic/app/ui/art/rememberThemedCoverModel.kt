@@ -8,15 +8,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.data.cover.ThemeArtFilterRecipe
 import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtCache
 import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtEntryPoint
 import com.lucasdss.ftpmusic.app.data.cover.ThemedCoverArtKeys
 import com.lucasdss.ftpmusic.app.ui.LocalThemeId
+import com.lucasdss.ftpmusic.app.ui.LocalThemedCoverArtEnabled
 import com.lucasdss.ftpmusic.app.ui.ThemeCatalog
 import dagger.hilt.android.EntryPointAccessors
-import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 
 /**
  * Resolves the display model for album/artist art.
@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * When themed styling is on, prefers a **stable** [artKey] cache hit so scroll
  * reuse does not flash the original while [sourceUrl] churns between remote and
  * `file://` authentic-cache paths.
+ *
+ * Pref comes from [LocalThemedCoverArtEnabled] (hoisted at theme root) — Lazy
+ * items must not each collect the preference Flow.
  */
 @Composable
 fun rememberThemedCoverModel(
@@ -35,6 +38,7 @@ fun rememberThemedCoverModel(
 ): String? {
     val context = LocalContext.current
     val themeId = ThemeCatalog.normalizeId(LocalThemeId.current)
+    val enabled = LocalThemedCoverArtEnabled.current
     val entry = remember(context) {
         runCatching {
             EntryPointAccessors.fromApplication(
@@ -43,10 +47,6 @@ fun rememberThemedCoverModel(
             )
         }.getOrNull()
     }
-    val preferenceFlow = remember(entry) {
-        entry?.themedCoverArtPreference()?.enabled ?: MutableStateFlow(false)
-    }
-    val enabled by preferenceFlow.collectAsStateWithLifecycle(false)
     val cache = remember(entry, context) {
         entry?.themedCoverArtCache() ?: ThemedCoverArtCache.getInstance(context)
     }
@@ -76,12 +76,22 @@ fun rememberThemedCoverModel(
         }
     }
 
+    // Drop sticky when clear/evict/corrupt deleted the file (version bump or miss).
+    val liveSticky = stickyThemedPath?.takeIf { path ->
+        val f = File(path)
+        f.exists() && f.length() > 0L
+    }
+
     SideEffect {
-        if (indexedPath != null) stickyThemedPath = indexedPath
+        when {
+            indexedPath != null -> stickyThemedPath = indexedPath
+            liveSticky == null && stickyThemedPath != null -> stickyThemedPath = null
+            !enabled || recipe == null -> stickyThemedPath = null
+        }
     }
 
     val themedPath = if (enabled && recipe != null) {
-        indexedPath ?: stickyThemedPath
+        indexedPath ?: liveSticky
     } else {
         null
     }

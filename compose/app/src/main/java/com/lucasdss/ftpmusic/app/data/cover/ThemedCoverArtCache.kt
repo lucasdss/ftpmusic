@@ -17,6 +17,7 @@ import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +26,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -40,6 +43,9 @@ class ThemedCoverArtCache @Inject constructor(
     companion object {
         private const val DIR_NAME = "covers_themed"
         private const val JPEG_QUALITY = 88
+        /** Cap concurrent filter/decode work so Library scroll cannot OOM. */
+        private const val MAX_IN_FLIGHT = 2
+        private const val EVICT_MIN_INTERVAL_MS = 5_000L
 
         @Volatile private var instance: ThemedCoverArtCache? = null
 
@@ -68,6 +74,10 @@ class ThemedCoverArtCache @Inject constructor(
     private val keyVersions = ConcurrentHashMap<String, MutableIntState>()
     /** Hot path: avoid repeated exists() and survive URL churn for the same art. */
     private val pathIndex = ConcurrentHashMap<String, String>()
+    /** Reverse map so corrupt-file deletes can bump the right observeVersion. */
+    private val pathToKey = ConcurrentHashMap<String, String>()
+    private val inFlight = Semaphore(MAX_IN_FLIGHT)
+    private val lastEvictAtMs = AtomicLong(0L)
 
     val rootDir: File
         get() = File(context.cacheDir, DIR_NAME).also { if (!it.isDirectory) it.mkdirs() }
@@ -100,14 +110,55 @@ class ThemedCoverArtCache @Inject constructor(
             val f = File(cached)
             if (f.exists() && f.length() > 0L) return cached
             pathIndex.remove(key, cached)
+            pathToKey.remove(cached, key)
         }
         val file = themedFile(themeId, sourceKey, sizeBucket)
         return if (file.exists() && file.length() > 0L) {
             val path = file.absolutePath
-            pathIndex[key] = path
+            rememberPath(key, path)
             path
         } else {
             null
+        }
+    }
+
+    /**
+     * Drop a corrupt/evicted themed file from disk + index and bump observers
+     * so sticky UI paths re-request instead of looping on a dead file.
+     */
+    fun invalidatePath(path: String?) {
+        if (path.isNullOrBlank()) return
+        val file = when {
+            path.startsWith("file:") -> File(path.removePrefix("file://"))
+            path.startsWith("/") -> File(path)
+            else -> return
+        }
+        val absolute = file.absolutePath
+        val key = pathToKey.remove(absolute)
+        if (key != null) {
+            pathIndex.remove(key, absolute)
+        } else {
+            pathIndex.entries.removeIf { it.value == absolute }
+        }
+        runCatching { if (file.exists()) file.delete() }
+        when {
+            key != null -> withMainBump(key)
+            else -> {
+                // Index already cleared — match filename hash to cacheKey.hashCode().
+                val hash = file.name.removeSuffix(".jpg").toIntOrNull()
+                var matched = false
+                if (hash != null) {
+                    keyVersions.forEach { (k, _) ->
+                        if (k.hashCode() == hash) {
+                            withMainBump(k)
+                            matched = true
+                        }
+                    }
+                }
+                if (!matched) {
+                    withMainBumpAll()
+                }
+            }
         }
     }
 
@@ -129,21 +180,27 @@ class ThemedCoverArtCache @Inject constructor(
         val mutex = keyMutexes.getOrPut(key) { Mutex() }
         mutex.withLock {
             existingPath(themeId, sourceKey, bucket)?.let { return@withContext it }
-            val decoded = decodeSource(sourceData, bucket) ?: return@withContext null
-            try {
-                val filtered = ThemeArtFilterRecipe.apply(decoded, recipe)
-                val out = themedFile(themeId, sourceKey, bucket)
-                atomicWriteJpeg(filtered, out)
-                if (!filtered.isRecycled) filtered.recycle()
-                val path = out.absolutePath
-                pathIndex[key] = path
-                withContext(Dispatchers.Main.immediate) {
-                    bumpVersion(key)
+            inFlight.withPermit {
+                existingPath(themeId, sourceKey, bucket)?.let { return@withContext it }
+                val decoded = decodeSource(sourceData, bucket) ?: return@withContext null
+                try {
+                    val filtered = ThemeArtFilterRecipe.apply(decoded, recipe)
+                    try {
+                        val out = themedFile(themeId, sourceKey, bucket)
+                        atomicWriteJpeg(filtered, out)
+                        val path = out.absolutePath
+                        rememberPath(key, path)
+                        // Never withContext(Main) here — callers may be runBlocking on
+                        // Main (tests) or otherwise hold the main thread.
+                        withMainBump(key)
+                        evictIfNeeded()
+                        path
+                    } finally {
+                        if (!filtered.isRecycled) filtered.recycle()
+                    }
+                } catch (_: Exception) {
+                    null
                 }
-                evictIfNeeded()
-                path
-            } catch (_: Exception) {
-                null
             }
         }
     }
@@ -159,28 +216,36 @@ class ThemedCoverArtCache @Inject constructor(
         val bucket = ThemeArtFilterRecipe.sizeBucket(sizePx)
         if (existingPath(themeId, sourceKey, bucket) != null) return
         val key = cacheKey(themeId, sourceKey, bucket)
-        val existing = jobs[key]
-        if (existing?.isActive == true) return
-        val job = scope.launch {
+        lateinit var job: Job
+        job = scope.launch {
             try {
                 ensureThemed(themeId, sourceKey, sourceData, sizePx)
             } finally {
-                jobs.remove(key)
+                jobs.remove(key, job)
             }
         }
-        jobs[key] = job
+        val prev = jobs.putIfAbsent(key, job)
+        if (prev != null) {
+            if (prev.isActive) {
+                job.cancel()
+            } else if (!jobs.replace(key, prev, job)) {
+                job.cancel()
+            }
+        }
     }
 
     fun clearCache() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         pathIndex.clear()
+        pathToKey.clear()
+        keyMutexes.clear()
         try {
             rootDir.deleteRecursively()
         } catch (_: Exception) {
         }
         rootDir.mkdirs()
-        keyVersions.values.forEach { it.intValue = it.intValue + 1 }
+        withMainBumpAll()
     }
 
     fun totalBytes(): Long {
@@ -200,6 +265,7 @@ class ThemedCoverArtCache @Inject constructor(
                     inJustDecodeBounds = true
                 }
                 BitmapFactory.decodeFile(sourceData.absolutePath, opts)
+                if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
                 opts.inSampleSize = sampleSizeFor(opts.outWidth, opts.outHeight, sizeBucket)
                 opts.inJustDecodeBounds = false
                 opts.inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -210,8 +276,15 @@ class ThemedCoverArtCache @Inject constructor(
             }
             is String -> {
                 val stripped = sourceData.removePrefix("file://")
-                val asFile = File(stripped)
-                if (asFile.exists()) return decodeSource(asFile, sizeBucket)
+                // Absolute / file:// paths must never fall through to Coil — a
+                // missing local file would hang ImageLoader.execute.
+                val looksLocal = sourceData.startsWith("file:") ||
+                    stripped.startsWith("/")
+                if (looksLocal) {
+                    val asFile = File(stripped)
+                    if (!asFile.exists() || asFile.length() <= 0L) return null
+                    return decodeSource(asFile, sizeBucket)
+                }
                 val request = ImageRequest.Builder(context)
                     .data(sourceData)
                     .size(sizeBucket)
@@ -222,6 +295,7 @@ class ThemedCoverArtCache @Inject constructor(
                 val drawable = result.drawable
                 val bmp = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                     ?: return null
+                if (bmp.isRecycled) return null
                 return scaleToBucket(bmp, sizeBucket)
             }
             else -> return null
@@ -271,6 +345,11 @@ class ThemedCoverArtCache @Inject constructor(
 
     /** Soft cap: themed cache stays under ~25% of the cover-art quota setting. */
     private fun evictIfNeeded() {
+        val now = System.currentTimeMillis()
+        val last = lastEvictAtMs.get()
+        if (now - last < EVICT_MIN_INTERVAL_MS && last != 0L) return
+        if (!lastEvictAtMs.compareAndSet(last, now)) return
+
         val coverMax = try {
             CoverArtFallbackService.getInstance(context).maxCacheBytes
         } catch (_: Exception) {
@@ -287,8 +366,41 @@ class ThemedCoverArtCache @Inject constructor(
             val len = f.length()
             if (f.delete()) {
                 total -= len
-                pathIndex.entries.removeIf { it.value == f.absolutePath }
+                forgetPath(f.absolutePath)
             }
+        }
+    }
+
+    private fun rememberPath(key: String, path: String) {
+        pathIndex[key]?.let { old -> pathToKey.remove(old, key) }
+        pathIndex[key] = path
+        pathToKey[path] = key
+    }
+
+    private fun forgetPath(absolute: String) {
+        val key = pathToKey.remove(absolute)
+        if (key != null) pathIndex.remove(key, absolute)
+        else pathIndex.entries.removeIf { it.value == absolute }
+    }
+
+    private fun withMainBump(key: String) {
+        val main = android.os.Looper.getMainLooper()
+        if (android.os.Looper.myLooper() == main) {
+            bumpVersion(key)
+        } else {
+            android.os.Handler(main).post { bumpVersion(key) }
+        }
+    }
+
+    private fun withMainBumpAll() {
+        val bump = {
+            keyVersions.values.forEach { it.intValue = it.intValue + 1 }
+        }
+        val main = android.os.Looper.getMainLooper()
+        if (android.os.Looper.myLooper() == main) {
+            bump()
+        } else {
+            android.os.Handler(main).post(bump)
         }
     }
 }

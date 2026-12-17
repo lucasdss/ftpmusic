@@ -36,9 +36,18 @@ theme, caching results on the phone.
 | Offline | Theme from local source only; never block scroll on network for filters |
 | Prefer iTunes | Theme whichever URL the UI already resolved |
 | Empty / missing art | Existing placeholders; no filter |
+| Corrupt themed JPEG (Coil onError) | `invalidatePath` deletes file, drops path index, bumps version; sticky cleared; re-filter |
+| Clear cover art | Wipes `covers/`, Coil, and `covers_themed/` (+ path index / jobs) |
+| URL churn (https↔file) | Stable `artKey`; sticky themed path; Coil memory key on art identity |
+| Library scroll burst | ≤2 concurrent filter jobs; eviction throttled |
+| Pref collection | Hoisted via `LocalThemedCoverArtEnabled` (not per Lazy item) |
+| Missing local source path | `decodeSource` returns null; never Coil-execute a filesystem path |
 
 ## Tests
 
-- `ThemeArtFilterRecipeTest` — classic null; known recipes; noir desat; buckets
-- `ThemedCoverArtPreferenceTest` — default off; persist; fail-closed
-- `ThemedCoverArtCacheTest` — classic skip; noir write + clear
+- `ThemeArtFilterRecipeTest` — classic null; known recipes; noir/watercolor/futuristic apply; source not mutated; buckets; v2 strength
+- `ThemedCoverArtPreferenceTest` — default off; persist; fail-closed; Flow mirror; garbage → off
+- `ThemedCoverArtCacheTest` — classic skip; writes only under `covers_themed`; missing/empty/corrupt source; invalidatePath (+ `file://`); stable key; theme/bucket isolation; version bump; File source
+- `ThemedCoverArtKeysTest` — nav id / names / `getCoverArt` sentinel; artist keys; https vs `navfile|` (callers must pass artKey); blank → unknown
+- `RememberThemedCoverModelTest` — disabled/classic no-op; cache hit → themed path; LocalThemedCoverArtEnabled
+- `SettingsViewModelTest` — clearCoverArtCache also clears themed cache
