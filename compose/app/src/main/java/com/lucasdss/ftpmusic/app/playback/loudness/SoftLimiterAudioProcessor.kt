@@ -18,11 +18,19 @@ class SoftLimiterAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var enabled: Boolean = false
 
+    /** Keep the processor in the chain while leveling or EQ can still need it. */
+    @Volatile
+    private var chainArmed: Boolean = false
+
     private var channelCount: Int = 0
 
     @Synchronized
     fun setEnabled(on: Boolean) {
         enabled = on
+    }
+
+    fun setChainArmed(armed: Boolean) {
+        chainArmed = armed
     }
 
     fun isEnabled(): Boolean = enabled
@@ -35,7 +43,7 @@ class SoftLimiterAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = enabled && super.isActive()
+    override fun isActive(): Boolean = (chainArmed || enabled) && super.isActive()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return

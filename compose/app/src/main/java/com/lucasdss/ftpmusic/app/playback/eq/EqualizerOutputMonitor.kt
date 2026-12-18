@@ -64,14 +64,14 @@ class EqualizerOutputMonitor(
             }
             val sinks = devices.filter { it.isSink }
 
-            // Wired plug forces the media route — keep above USB/BT.
+            // isWiredHeadsetOn is also true for USB headsets on modern Android.
+            // Only take the wired shortcut when a wired analog sink is present.
             @Suppress("DEPRECATION")
             if (audioManager.isWiredHeadsetOn) {
                 sinks.firstOrNull {
                     it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                         it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
                 }?.let { return keyFor(it) }
-                return "wired"
             }
             // Otherwise keep wired > USB > BT > speaker priority. Do not let
             // isBluetoothA2dpOn / communicationDevice outrank USB.

@@ -415,8 +415,8 @@ interface TrackDao {
                         // Patch live queue when tags newly appear or change.
                         if (tagsArrived && (
                                 !hadTags ||
-                                    row.rgTrackGain != old.rgTrackGain ||
-                                    row.rgAlbumGain != old.rgAlbumGain
+                                    mergedRow.rgTrackGain != old.rgTrackGain ||
+                                    mergedRow.rgAlbumGain != old.rgAlbumGain
                                 )
                         ) {
                             tagArrivals.add(mergedRow)

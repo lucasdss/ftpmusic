@@ -37,6 +37,30 @@ class EqualizerBackupRestoreTest {
         val preamp = prefs.getFloat("preamp", 99f)
         assertEquals(-1f, preamp, 0.001f)
         assertTrue(prefs.getBoolean("enabled", false))
+        assertEquals("0,0,0,0,0,0,0,0,0,0", prefs.getString("bands", null))
+    }
+
+    @Test
+    fun `apply restores PEQ mode and peaking bands`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(
+            BackupKeys.EQUALIZER_PREFS_NAME,
+            Context.MODE_PRIVATE,
+        )
+        prefs.edit().clear().apply()
+
+        val json = JSONObject()
+            .put("enabled", true)
+            .put("preamp", 0.0)
+            .put("bands", "1,0,0,0,0,0,0,0,0,0")
+            .put("eq_mode", "peq")
+            .put("peq_bands_json", """[{"f":120.0,"g":3.0,"q":1.1}]""")
+
+        EqualizerPrefsBackup.apply(context, json)
+
+        assertEquals("1,0,0,0,0,0,0,0,0,0", prefs.getString("bands", null))
+        assertEquals("peq", prefs.getString("eq_mode", null))
+        assertEquals("""[{"f":120.0,"g":3.0,"q":1.1}]""", prefs.getString("peq_bands_json", null))
     }
 
     @Test

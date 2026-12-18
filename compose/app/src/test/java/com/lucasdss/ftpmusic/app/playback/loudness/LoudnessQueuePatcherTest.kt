@@ -87,6 +87,42 @@ class LoudnessQueuePatcherTest {
     }
 
     @Test
+    fun `onServerTagsMerged walks the queue once for multiple tagged rows`() {
+        fun item(id: String) = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(MediaMetadata.Builder().setExtras(Bundle()).build())
+            .build()
+        val items = listOf(item("t1"), item("skip"), item("t2"))
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 3
+        every { player.getMediaItemAt(0) } returns items[0]
+        every { player.getMediaItemAt(1) } returns items[1]
+        every { player.getMediaItemAt(2) } returns items[2]
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns items[0]
+        every { player.replaceMediaItem(0, match { true }) } answers {
+            every { player.currentMediaItem } returns secondArg()
+            every { player.getMediaItemAt(0) } returns secondArg()
+        }
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        LoudnessQueuePatcher.onServerTagsMerged(
+            listOf(
+                TrackEntity(id = "t1", title = "A", rgTrackGain = -6f),
+                TrackEntity(id = "t2", title = "B", rgTrackGain = -3f),
+            ),
+        )
+
+        verify(exactly = 1) { player.getMediaItemAt(0) }
+        verify(exactly = 1) { player.getMediaItemAt(1) }
+        verify(exactly = 1) { player.getMediaItemAt(2) }
+        verify(exactly = 1) { player.replaceMediaItem(0, match { true }) }
+        verify(exactly = 1) { player.replaceMediaItem(2, match { true }) }
+        verify(exactly = 0) { player.replaceMediaItem(1, match { true }) }
+    }
+
+    @Test
     fun `empty merge is a no-op`() {
         val player = mockk<Player>(relaxed = true)
         PlayerHolder.exoPlayer = player

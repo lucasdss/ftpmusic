@@ -48,19 +48,27 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
 
     @Synchronized
     fun applyProfile(preampDb: Float, bandsDb: FloatArray) {
-        preampLinear = 10.0.pow((preampDb.coerceIn(-12f, 12f) / 20.0)).toFloat()
+        preampLinear = 10.0.pow((finiteDb(preampDb).coerceIn(-12f, 12f) / 20.0)).toFloat()
         for (i in 0 until BAND_COUNT) {
-            bandGainsDb[i] = bandsDb.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
+            bandGainsDb[i] = finiteDb(bandsDb.getOrElse(i) { 0f }).coerceIn(-12f, 12f)
         }
         if (mode == Mode.GEQ) rebuildFilters()
     }
 
     @Synchronized
     fun applyParametric(preampDb: Float, bands: List<ParametricBand>) {
-        preampLinear = 10.0.pow((preampDb.coerceIn(-12f, 12f) / 20.0)).toFloat()
-        peqBands = bands.take(ParametricBand.MAX_BANDS)
+        preampLinear = 10.0.pow((finiteDb(preampDb).coerceIn(-12f, 12f) / 20.0)).toFloat()
+        peqBands = bands.take(ParametricBand.MAX_BANDS).map { band ->
+            band.copy(
+                freqHz = if (band.freqHz.isFinite()) band.freqHz else 1000f,
+                gainDb = finiteDb(band.gainDb).coerceIn(-12f, 12f),
+                q = if (band.q.isFinite()) band.q.coerceIn(0.1f, 10f) else 1.4f,
+            )
+        }
         if (mode == Mode.PEQ) rebuildFilters()
     }
+
+    private fun finiteDb(value: Float): Float = if (value.isFinite()) value else 0f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
@@ -117,7 +125,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                 filters = arrayOfNulls(BAND_COUNT)
                 for (i in 0 until BAND_COUNT) {
                     val g = bandGainsDb[i]
-                    filters[i] = if (kotlin.math.abs(g) < 0.01f) {
+                    filters[i] = if (kotlin.math.abs(g) < 0.01f || !belowNyquist(BAND_HZ[i])) {
                         null
                     } else {
                         Biquad.peaking(
@@ -134,7 +142,9 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                 filters = arrayOfNulls(peqBands.size.coerceAtLeast(1))
                 for (i in peqBands.indices) {
                     val band = peqBands[i]
-                    filters[i] = if (kotlin.math.abs(band.gainDb) < 0.01f) {
+                    filters[i] = if (
+                        kotlin.math.abs(band.gainDb) < 0.01f || !belowNyquist(band.freqHz)
+                    ) {
                         null
                     } else {
                         Biquad.peaking(
@@ -149,6 +159,10 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             }
         }
     }
+
+    /** RBJ peaking is unstable at/above Nyquist (sin(w0) ≤ 0). */
+    private fun belowNyquist(freqHz: Float): Boolean =
+        freqHz.isFinite() && freqHz > 0f && freqHz < sampleRateHz * 0.5f - 1f
 
     private class Biquad(
         private val b0: Float,

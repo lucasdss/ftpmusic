@@ -76,6 +76,33 @@ class ReplayGainTest {
     }
 
     @Test
+    fun `album mode prefers album peak then track peak`() {
+        val albumPeak = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN, 12f)
+            putFloat(ReplayGainUtil.EXTRA_ALBUM_PEAK, 0.5f)
+            putFloat(ReplayGainUtil.EXTRA_TRACK_PEAK, 0.99f)
+        }
+        val albumMult = ReplayGainUtil.multiplierFromExtras(
+            albumPeak,
+            mode = LoudnessMode.ALBUM,
+        )
+        val expectedAlbum = ReplayGainUtil.dbToLinear(
+            ReplayGainUtil.clampReplayGainDb(12f, peak = 0.5f),
+        )
+        assertEquals(expectedAlbum, albumMult, 0.001f)
+
+        val trackPeakOnly = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN, 12f)
+            putFloat(ReplayGainUtil.EXTRA_TRACK_PEAK, 0.5f)
+        }
+        val fallbackMult = ReplayGainUtil.multiplierFromExtras(
+            trackPeakOnly,
+            mode = LoudnessMode.ALBUM,
+        )
+        assertEquals(expectedAlbum, fallbackMult, 0.001f)
+    }
+
+    @Test
     fun `peak limits boost`() {
         // peak 0.5 → max boost ~5.9 dB before 0.99
         val capped = ReplayGainUtil.clampReplayGainDb(12f, peak = 0.5f)
@@ -446,6 +473,65 @@ class ReplayGainTest {
     }
 
     @Test
+    fun `applyPlaybackVolume keeps DSP chain armed across unity track flips`() {
+        val gain = com.lucasdss.ftpmusic.app.playback.loudness.LoudnessGainAudioProcessor()
+        val limiter = com.lucasdss.ftpmusic.app.playback.loudness.SoftLimiterAudioProcessor()
+        com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.attach(gain, limiter)
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+            44_100,
+            2,
+            androidx.media3.common.C.ENCODING_PCM_16BIT,
+        )
+        gain.configure(format)
+        limiter.configure(format)
+        gain.flush()
+        limiter.flush()
+        val player = mockk<Player>(relaxed = true)
+        val tagged = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t1", tagged),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+        )
+        assertTrue(gain.isActive)
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t2", Bundle()),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+        )
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+        assertTrue(gain.isActive)
+        assertTrue(limiter.isActive)
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t-cached", tagged),
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+            cachedOnly = true,
+        )
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+        assertTrue(gain.isActive)
+        assertTrue(limiter.isActive)
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 1f,
+            item = mediaItem("t3", tagged),
+            levelingOn = false,
+            casting = false,
+            mode = LoudnessMode.OFF,
+        )
+        assertFalse(gain.isActive)
+    }
+
+    @Test
     fun `positive track gain exceeds unity via multiplier`() {
         val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, 6f) }
         val mult = ReplayGainUtil.multiplierFromExtras(extras, mode = LoudnessMode.TRACK)
@@ -463,6 +549,7 @@ class ReplayGainTest {
         // Analyzer stores vs −18; apply remaps to −23 → −5 dB from a 0 dB local fill.
         val extras = Bundle().apply {
             putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, 0f)
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_PEAK, 0.8f)
         }
         val at18 = ReplayGainUtil.multiplierFromExtras(
             extras,
@@ -478,6 +565,27 @@ class ReplayGainTest {
         )
         assertEquals(1f, at18, 0.01f)
         assertTrue(at23 in 0.55f..0.58f) // 10^(-5/20) ≈ 0.562
+    }
+
+    @Test
+    fun `offline LUFS failure sentinel stays unity at ebu23`() {
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, 0f)
+        }
+        val at18 = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+            targetLufs = -18f,
+        )
+        val at23 = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+            targetLufs = -23f,
+        )
+        assertEquals(1f, at18, 0.01f)
+        assertEquals(1f, at23, 0.01f)
     }
 
     @Test

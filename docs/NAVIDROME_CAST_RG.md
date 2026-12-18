@@ -26,15 +26,18 @@ Navidrome custom transcoding (UI or config) — Substreamer-documented pattern:
 | `opus_rg` | `-af volume=replaygain=track` → Opus |
 | `mp3_rg` | `-af volume=replaygain=track` → MP3 |
 
-Example ffmpeg filter (track mode; files must already carry ReplayGain tags):
+Example ffmpeg command (track mode; files must already carry ReplayGain tags).
+Stdout needs an explicit container (`-f opus`). Navidrome player profiles
+should keep `%s` / `%t` / `%b` placeholders:
 
 ```bash
-ffmpeg -i %s -vn -af "volume=replaygain=track" -c:a libopus -b:a 128k -
+ffmpeg -i %s -ss %t -map 0:a:0 -vn -af "volume=replaygain=track" -map_metadata -1 -c:a libopus -b:a %b -f opus -
 ```
 
 Strip ReplayGain metadata on the output so a client that also applies RG
 does not double-apply. FTPMusic disables local RG while casting, so
-double-apply is not an issue on the Cast path.
+double-apply is not an issue on the Cast path. Cast-from-phone (Tier 3)
+does not request `opus_rg`; the LAN proxy serves the cached original file.
 
 ### FTPMusic client
 
@@ -46,6 +49,7 @@ double-apply is not an issue on the Cast path.
   `contentType` follows that format (`opus_rg` → `audio/ogg;codecs=opus`).
   Local Dual/Exo and download URLs stay original so disconnect cannot
   double-apply baked RG. Policy: [CastRgStreamPolicy](../compose/app/src/main/java/com/lucasdss/ftpmusic/app/playback/CastRgStreamPolicy.kt).
+  Cast-from-phone skips `format=` because the phone proxy cannot transcode.
   Changing the toggle while already casting applies on the next Cast queue
   convert; the current receiver queue is not reloaded mid-session.
 

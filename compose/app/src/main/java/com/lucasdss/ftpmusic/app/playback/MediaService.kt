@@ -1490,7 +1490,9 @@ class MediaService : MediaLibraryService() {
                 // SEEK then SEEK_ADJUSTMENT for seekToNextMediaItem. In-app seeks
                 // reset explicitly in [handlePlaybackControl] SEEK_TO; external
                 // controller seeks via MediaSessionCallback -> [onUserSeekIntent].
-                if (PlayerHolder.playbackErrorAutoSkipInFlight) {
+                if (PlayerHolder.pipelineFlushSeekInFlight) {
+                    PlayerHolder.pipelineFlushSeekInFlight = false
+                } else if (PlayerHolder.playbackErrorAutoSkipInFlight) {
                     PlayerHolder.playbackErrorAutoSkipInFlight = false
                 } else if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     resetPlaybackErrorTrackers(src = "user-seek")
@@ -2618,10 +2620,13 @@ class MediaService : MediaLibraryService() {
             val pipelineFlush = flush@{
                 if (PlayerHolder.isCasting) return@flush
                 val exo = PlayerHolder.exoPlayer ?: return@flush
+                PlayerHolder.pipelineFlushSeekInFlight = true
                 try {
                     exo.seekTo(exo.currentPosition)
                 } catch (_: Exception) {
+                    PlayerHolder.pipelineFlushSeekInFlight = false
                 }
+                handler.postDelayed({ PlayerHolder.pipelineFlushSeekInFlight = false }, 500L)
             }
             EqualizerController.requestPipelineFlush = pipelineFlush
             com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.requestPipelineFlush =
@@ -4745,6 +4750,11 @@ class MediaService : MediaLibraryService() {
                 }
             } catch (e: Exception) {
                 android.util.Log.e("ftpmusic-cast", "[switchToLocal] async restore failed: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    // Restore never reached applySwitchToLocalRestore, so DSP
+                    // would otherwise stay at the Cast identity gain.
+                    reapplyLocalLoudnessAfterCast(ep)
+                }
             } finally {
                 withContext(Dispatchers.Main) {
                     switchingToLocal = false

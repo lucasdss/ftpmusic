@@ -48,7 +48,7 @@ class LoudnessDspTest {
     }
 
     @Test
-    fun `single flush when leaving unity`() {
+    fun `flush when gain becomes active without a leveling session`() {
         val gain = LoudnessGainAudioProcessor()
         val limiter = SoftLimiterAudioProcessor()
         LoudnessDsp.attach(gain, limiter)
@@ -57,7 +57,50 @@ class LoudnessDspTest {
         LoudnessDsp.setRgLinear(2f)
         assertEquals(1, flushes)
         LoudnessDsp.setRgLinear(1f)
-        assertEquals(2, flushes)
+        assertEquals(1, flushes)
+    }
+
+    @Test
+    fun `armed leveling does not flush on per-track gain flips`() {
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        var flushes = 0
+        LoudnessDsp.requestPipelineFlush = { flushes++ }
+        LoudnessDsp.setChainArmed(true)
+        assertEquals(1, flushes)
+        LoudnessDsp.setRgLinear(2f)
+        LoudnessDsp.setRgLinear(0.5f)
+        LoudnessDsp.setRgLinear(1f)
+        assertEquals(1, flushes)
+        assertEquals(1f, gain.currentGainLinear(), 0.001f)
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+            44_100,
+            2,
+            androidx.media3.common.C.ENCODING_PCM_16BIT,
+        )
+        gain.configure(format)
+        limiter.configure(format)
+        gain.flush()
+        limiter.flush()
+        assertTrue(gain.isActive)
+        assertTrue(limiter.isActive)
+        assertFalse(limiter.isEnabled())
+    }
+
+    @Test
+    fun `invalid rg linear falls back to unity`() {
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(Float.NaN)
+        assertEquals(1f, LoudnessDsp.currentRgLinear(), 0.001f)
+        assertEquals(1f, gain.currentGainLinear(), 0.001f)
+        LoudnessDsp.setRgLinear(0f)
+        assertEquals(1f, LoudnessDsp.currentRgLinear(), 0.001f)
+        LoudnessDsp.setRgLinear(-1f)
+        assertEquals(1f, LoudnessDsp.currentRgLinear(), 0.001f)
+        assertFalse(limiter.isEnabled())
     }
 
     @Test

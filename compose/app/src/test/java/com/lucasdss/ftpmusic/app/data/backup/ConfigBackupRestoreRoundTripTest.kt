@@ -74,6 +74,16 @@ class ConfigBackupRestoreRoundTripTest {
 
     @Test
     fun `export zip contains manifest prefs and db then extracts safely`() = runBlocking {
+        context.getSharedPreferences(
+            BackupKeys.EQUALIZER_PREFS_NAME,
+            android.content.Context.MODE_PRIVATE,
+        ).edit()
+            .clear()
+            .putBoolean("enabled", true)
+            .putFloat("preamp", -2f)
+            .putString("bands", "1,0,0,0,0,0,0,0,0,0")
+            .putString("eq_mode", "geq")
+            .commit()
         val service = service()
         val out = File(context.cacheDir, "roundtrip-${System.currentTimeMillis()}.zip")
         val result = service.exportToUri(
@@ -89,6 +99,13 @@ class ConfigBackupRestoreRoundTripTest {
             assertTrue(zip.getEntry(ConfigBackupService.ENTRY_PREFS) != null)
             assertTrue(zip.getEntry(ConfigBackupService.ENTRY_DB) != null)
             assertTrue(zip.getEntry(ConfigBackupService.ENTRY_SECRETS) == null)
+            val eqEntry = zip.getEntry(BackupKeys.ENTRY_EQUALIZER)
+            assertTrue(eqEntry != null)
+            val eqJson = org.json.JSONObject(zip.getInputStream(eqEntry!!).bufferedReader().readText())
+            assertTrue(eqJson.getBoolean("enabled"))
+            assertEquals(-2.0, eqJson.getDouble("preamp"), 0.001)
+            assertEquals("1,0,0,0,0,0,0,0,0,0", eqJson.getString("bands"))
+            assertEquals("geq", eqJson.getString("eq_mode"))
         }
 
         val staging = File(context.cacheDir, "roundtrip-stage-${System.currentTimeMillis()}")

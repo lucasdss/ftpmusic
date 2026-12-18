@@ -115,6 +115,12 @@ SharedPreferences `ftpmusic_equalizer`: legacy flat keys + JSON maps for
 | Curve edited off preset | Dropdown shows Custom; description clears |
 | AutoEQ numbered Filter lines | `Filter 1: ON PK …` parses; `Filter 1: OFF PK …` is skipped |
 | Failed config restore | EQ prefs snapshot rolls back with the rest of restore |
+| Band at/above Nyquist | Skip that GEQ or PEQ biquad so low sample-rate files cannot blow up PCM |
+| Mistyped EQ prefs / equalizer.json | Attach falls back to EQ off instead of crashing MediaService |
+| Non-finite EQ gains | Treat NaN/Infinity preamp, GEQ, or PEQ values as 0 dB so PCM cannot go silent |
+| PEQ profile with empty peq | Load applies a flat peaking curve instead of keeping the previous PEQ bands |
+| USB headset with isWiredHeadsetOn | Resolve a `usb:` key when no analog wired sink is present |
+| EQ backup apply | `commit()` EQ prefs so restore cannot kill the process before they land |
 
 ## Success
 

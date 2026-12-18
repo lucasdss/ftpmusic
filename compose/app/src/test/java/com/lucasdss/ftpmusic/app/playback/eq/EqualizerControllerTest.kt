@@ -403,8 +403,14 @@ class EqualizerControllerTest {
             .putString("bands", "3,0,0,0,0,0,0,0,0,-1")
             .commit()
         val processor = EqualizerAudioProcessor()
+        val limiter = com.lucasdss.ftpmusic.app.playback.loudness.SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessGainAudioProcessor(),
+            limiter,
+        )
         EqualizerController.attach(processor, ctx)
         assertTrue(EqualizerController.enabled)
+        assertTrue(limiter.isEnabled())
         assertEquals(-2f, EqualizerController.preampDb, 0.01f)
         assertEquals(3f, EqualizerController.bandsSnapshot()[0], 0.01f)
         assertEquals(-1f, EqualizerController.bandsSnapshot()[9], 0.01f)
@@ -417,6 +423,139 @@ class EqualizerControllerTest {
         )
         processor.flush()
         assertTrue(processor.isActive)
+    }
+
+    @Test
+    fun `attach then DSP attach arms limiter for prefs-enabled EQ`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.resetForTests(ctx)
+        LoudnessDsp.resetForTests()
+        ctx.getSharedPreferences("ftpmusic_equalizer", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("enabled", true)
+            .commit()
+        EqualizerController.attach(EqualizerAudioProcessor(), ctx)
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(LoudnessGainAudioProcessor(), limiter)
+        assertTrue(EqualizerController.enabled)
+        assertTrue(limiter.isEnabled())
+    }
+
+    @Test
+    fun `load caps output-map PEQ bands at ten`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.resetForTests(ctx)
+        val peq = org.json.JSONArray()
+        for (i in 1..12) {
+            peq.put(
+                org.json.JSONObject()
+                    .put("f", 80.0 * i)
+                    .put("g", 2.0)
+                    .put("q", 1.1),
+            )
+        }
+        val profile = org.json.JSONObject()
+            .put("enabled", true)
+            .put("mode", "peq")
+            .put("peq", peq)
+        val map = org.json.JSONObject().put(EqualizerController.OUTPUT_GLOBAL, profile)
+        ctx.getSharedPreferences("ftpmusic_equalizer", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("eq_mode", "peq")
+            .putString("output_profiles_json", map.toString())
+            .putString("global_profile_json", profile.toString())
+            .commit()
+        EqualizerController.attach(EqualizerAudioProcessor(), ctx)
+        assertEquals(10, EqualizerController.peqSnapshot().size)
+        assertEquals(80f, EqualizerController.peqSnapshot()[0].freqHz, 0.1f)
+        assertEquals(800f, EqualizerController.peqSnapshot()[9].freqHz, 0.1f)
+    }
+
+    @Test
+    fun `PEQ edit add and remove clamp and cap at ten bands`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.setMode(ctx, EqualizerAudioProcessor.Mode.PEQ)
+        val start = EqualizerController.peqSnapshot().size
+        EqualizerController.setPeqBand(
+            ctx,
+            0,
+            ParametricBand(freqHz = 1f, gainDb = 40f, q = 40f),
+        )
+        val edited = EqualizerController.peqSnapshot()[0]
+        assertEquals(5f, edited.freqHz, 0.01f)
+        assertEquals(12f, edited.gainDb, 0.01f)
+        assertEquals(10f, edited.q, 0.01f)
+        EqualizerController.setPeqBand(ctx, 99, ParametricBand(1000f, 1f, 1f))
+        assertEquals(5f, EqualizerController.peqSnapshot()[0].freqHz, 0.01f)
+
+        while (EqualizerController.peqSnapshot().size < 10) {
+            EqualizerController.addPeqBand(ctx)
+        }
+        assertEquals(10, EqualizerController.peqSnapshot().size)
+        EqualizerController.addPeqBand(ctx)
+        assertEquals(10, EqualizerController.peqSnapshot().size)
+
+        EqualizerController.removePeqBand(ctx, 9)
+        assertEquals(9, EqualizerController.peqSnapshot().size)
+        while (EqualizerController.peqSnapshot().size > 1) {
+            EqualizerController.removePeqBand(ctx, 0)
+        }
+        EqualizerController.removePeqBand(ctx, 0)
+        assertEquals(1, EqualizerController.peqSnapshot().size)
+        assertTrue(start >= 1)
+    }
+
+    @Test
+    fun `attach survives mistyped equalizer prefs`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.resetForTests(ctx)
+        ctx.getSharedPreferences("ftpmusic_equalizer", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("enabled", "true")
+            .putString("preamp", "NaN")
+            .commit()
+        EqualizerController.attach(EqualizerAudioProcessor(), ctx)
+        assertFalse(EqualizerController.enabled)
+    }
+
+    @Test
+    fun `setPreamp clamps and treats non-finite as zero`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.setPreamp(ctx, 40f)
+        assertEquals(12f, EqualizerController.preampDb, 0.01f)
+        EqualizerController.setPreamp(ctx, -40f)
+        assertEquals(-12f, EqualizerController.preampDb, 0.01f)
+        EqualizerController.setPreamp(ctx, Float.NaN)
+        assertEquals(0f, EqualizerController.preampDb, 0.01f)
+        EqualizerController.setBand(ctx, 0, Float.POSITIVE_INFINITY)
+        assertEquals(0f, EqualizerController.bandsSnapshot()[0], 0.01f)
+    }
+
+    @Test
+    fun `loading PEQ profile with empty peq resets stale peaking bands`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.resetForTests(ctx)
+        EqualizerController.setMode(ctx, EqualizerAudioProcessor.Mode.PEQ)
+        EqualizerController.setPeqBand(ctx, 0, ParametricBand(2000f, 6f, 1.4f))
+        assertEquals(6f, EqualizerController.peqSnapshot()[0].gainDb, 0.01f)
+        val emptyPeq = org.json.JSONObject()
+            .put("enabled", true)
+            .put("mode", "peq")
+            .put("preampDb", 0.0)
+        ctx.getSharedPreferences("ftpmusic_equalizer", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("enabled", true)
+            .putString("eq_mode", "peq")
+            .putString("global_profile_json", emptyPeq.toString())
+            .putString(
+                "output_profiles_json",
+                org.json.JSONObject().put(EqualizerController.OUTPUT_GLOBAL, emptyPeq).toString(),
+            )
+            .commit()
+        EqualizerController.attach(EqualizerAudioProcessor(), ctx)
+        assertEquals(EqualizerAudioProcessor.Mode.PEQ, EqualizerController.mode)
+        assertTrue(EqualizerController.peqSnapshot().all { it.gainDb == 0f })
+        assertTrue(EqualizerController.peqSnapshot().none { it.freqHz == 2000f && it.gainDb == 6f })
     }
 }
 

@@ -26,16 +26,17 @@ object LoudnessQueuePatcher {
         }
         val apply = Runnable {
             val player = PlayerHolder.exoPlayer ?: PlayerHolder.player
-            for (p in snapshot) {
-                ReplayGainUtil.refreshServerGainOnPlayer(
-                    player = player,
-                    trackId = p.id,
-                    trackGain = p.trackGain,
-                    albumGain = p.albumGain,
-                    trackPeak = p.trackPeak,
-                    albumPeak = p.albumPeak,
-                )
-            }
+            ReplayGainUtil.refreshServerGainsOnPlayer(
+                player,
+                snapshot.associate { patch ->
+                    patch.id to ReplayGainUtil.ServerGainPatch(
+                        trackGain = patch.trackGain,
+                        albumGain = patch.albumGain,
+                        trackPeak = patch.trackPeak,
+                        albumPeak = patch.albumPeak,
+                    )
+                },
+            )
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             apply.run()

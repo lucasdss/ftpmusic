@@ -45,9 +45,31 @@ class AutoEqApoParserTest {
     }
 
     @Test
+    fun `caps imported peaking filters at ten bands`() {
+        val lines = (1..12).joinToString("\n") { i ->
+            "Filter $i: ON PK Fc ${100 * i} Hz Gain 1.0 dB Q 1.0"
+        }
+        val r = AutoEqApoParser.parse(lines)
+        assertEquals(10, r.peqBands.size)
+        assertEquals(100f, r.peqBands[0].freqHz, 0.1f)
+        assertEquals(1000f, r.peqBands[9].freqHz, 0.1f)
+    }
+
+    @Test
     fun `skips OFF peaking filters`() {
         val text = """
             Filter 1: OFF PK Fc 105 Hz Gain 6.4 dB Q 0.70
+            Filter 2: ON PK Fc 1000 Hz Gain -3.5 dB Q 1.41
+        """.trimIndent()
+        val r = AutoEqApoParser.parse(text)
+        assertEquals(1, r.peqBands.size)
+        assertEquals(1000f, r.peqBands[0].freqHz, 0.1f)
+    }
+
+    @Test
+    fun `skips non-peaking filters`() {
+        val text = """
+            Filter 1: ON LS Fc 105 Hz Gain 6.4 dB Q 0.70
             Filter 2: ON PK Fc 1000 Hz Gain -3.5 dB Q 1.41
         """.trimIndent()
         val r = AutoEqApoParser.parse(text)

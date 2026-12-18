@@ -243,8 +243,18 @@ class ConfigRestoreServiceTest {
             android.content.Context.MODE_PRIVATE,
         )
         eqPrefs.edit().clear().putFloat("preamp", -4f).putBoolean("enabled", true).commit()
-        every { serverConfigStore.initialize(any()) } throws
-            IllegalStateException("server init failed")
+        var initializeCalls = 0
+        every { serverConfigStore.initialize(any()) } answers {
+            initializeCalls++
+            if (initializeCalls == 1) {
+                // EQ apply runs before the first server init.
+                assertEquals(6f, eqPrefs.getFloat("preamp", 0f), 0.001f)
+                throw IllegalStateException("server init failed")
+            }
+            // Rollback re-inits after restoring the snapshot.
+            assertEquals(-4f, eqPrefs.getFloat("preamp", 0f), 0.001f)
+            ServerConfig(url = "https://example.com", username = "u", password = "p")
+        }
         val zip = writeZip(
             includeSecrets = false,
             secretsEnc = null,

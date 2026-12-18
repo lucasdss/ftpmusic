@@ -103,7 +103,14 @@ object ReplayGainUtil {
             peak = extras.getFloatOrNull(EXTRA_LOCAL_PEAK)
         }
         if (gain == null) return 1f
-        val remapped = remapGainDb(gain, targetLufs)
+        // Offline LUFS failure sentinel is 0 dB with no peak. A real −18 fill
+        // stores a true peak, so missing peak must stay unity at every reference.
+        val failureSentinel = allowLocalFill &&
+            extras.getFloatOrNull(EXTRA_TRACK_GAIN) == null &&
+            extras.getFloatOrNull(EXTRA_ALBUM_GAIN) == null &&
+            gain == 0f &&
+            peak == null
+        val remapped = if (failureSentinel) 0f else remapGainDb(gain, targetLufs)
         return dbToLinear(clampReplayGainDb(remapped, peak))
     }
 
@@ -207,6 +214,7 @@ object ReplayGainUtil {
         // userVolume here or phone audio leaks under Cast.
         if (casting) {
             PlayerHolder.rgMultiplier = 1f
+            applyDspChainArmed(false)
             applyDspGain(1f)
             return
         }
@@ -214,9 +222,13 @@ object ReplayGainUtil {
         player.volume = user
         if (effectiveMode == LoudnessMode.OFF) {
             PlayerHolder.rgMultiplier = 1f
+            applyDspChainArmed(false)
             applyDspGain(1f)
             return
         }
+        // Keep processors in the sink for the leveling session so tagged /
+        // untagged / cached-only flips do not seek on every track change.
+        applyDspChainArmed(true)
         val extras = item?.mediaMetadata?.extras
         if (cachedOnly && !hasLocalAudio(extras)) {
             PlayerHolder.rgMultiplier = 1f
@@ -237,6 +249,14 @@ object ReplayGainUtil {
     private fun applyDspGain(mult: Float) {
         try {
             com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.setRgLinear(mult)
+        } catch (_: Throwable) {
+            // Unit tests / early boot may lack UnstableApi processors.
+        }
+    }
+
+    private fun applyDspChainArmed(armed: Boolean) {
+        try {
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.setChainArmed(armed)
         } catch (_: Throwable) {
             // Unit tests / early boot may lack UnstableApi processors.
         }
@@ -308,13 +328,43 @@ object ReplayGainUtil {
         trackPeak: Float?,
         albumPeak: Float?,
     ) {
-        val p = player ?: return
         if (trackId.isBlank()) return
+        refreshServerGainsOnPlayer(
+            player,
+            mapOf(
+                trackId to ServerGainPatch(
+                    trackGain = trackGain,
+                    albumGain = albumGain,
+                    trackPeak = trackPeak,
+                    albumPeak = albumPeak,
+                ),
+            ),
+        )
+    }
+
+    data class ServerGainPatch(
+        val trackGain: Float?,
+        val albumGain: Float?,
+        val trackPeak: Float?,
+        val albumPeak: Float?,
+    )
+
+    /**
+     * Patch many track ids in one queue walk. Densify can merge thousands of
+     * tagged rows; walking once avoids rows × queue-length main-thread work.
+     */
+    fun refreshServerGainsOnPlayer(
+        player: Player?,
+        patches: Map<String, ServerGainPatch>,
+    ) {
+        val p = player ?: return
+        if (patches.isEmpty()) return
         val count = try {
             p.mediaItemCount
         } catch (_: Exception) {
             return
         }
+        if (count <= 0) return
         var touchedCurrent = false
         for (i in 0 until count) {
             val item = try {
@@ -322,24 +372,23 @@ object ReplayGainUtil {
             } catch (_: Exception) {
                 continue
             }
-            if (item.mediaId != trackId) continue
+            val patch = patches[item.mediaId] ?: continue
             val extras = Bundle(item.mediaMetadata.extras ?: Bundle())
             fun putOrRemove(key: String, value: Float?) {
                 if (value != null) extras.putFloat(key, value) else extras.remove(key)
             }
-            putOrRemove(EXTRA_TRACK_GAIN, trackGain)
-            putOrRemove(EXTRA_ALBUM_GAIN, albumGain)
-            if (trackPeak != null && trackPeak > 0f) {
-                extras.putFloat(EXTRA_TRACK_PEAK, trackPeak)
+            putOrRemove(EXTRA_TRACK_GAIN, patch.trackGain)
+            putOrRemove(EXTRA_ALBUM_GAIN, patch.albumGain)
+            if (patch.trackPeak != null && patch.trackPeak > 0f) {
+                extras.putFloat(EXTRA_TRACK_PEAK, patch.trackPeak)
             } else {
                 extras.remove(EXTRA_TRACK_PEAK)
             }
-            if (albumPeak != null && albumPeak > 0f) {
-                extras.putFloat(EXTRA_ALBUM_PEAK, albumPeak)
+            if (patch.albumPeak != null && patch.albumPeak > 0f) {
+                extras.putFloat(EXTRA_ALBUM_PEAK, patch.albumPeak)
             } else {
                 extras.remove(EXTRA_ALBUM_PEAK)
             }
-            // Tags supersede local fill on the live item.
             extras.remove(EXTRA_LOCAL_GAIN)
             extras.remove(EXTRA_LOCAL_PEAK)
             val meta = item.mediaMetadata.buildUpon().setExtras(extras).build()

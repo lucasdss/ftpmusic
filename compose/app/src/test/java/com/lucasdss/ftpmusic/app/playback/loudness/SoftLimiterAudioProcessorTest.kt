@@ -3,6 +3,7 @@ package com.lucasdss.ftpmusic.app.playback.loudness
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,33 @@ class SoftLimiterAudioProcessorTest {
         p.configure(pcm16())
         p.flush()
         assertFalse(p.isActive)
+    }
+
+    @Test
+    fun `armed disabled limiter stays active after configure`() {
+        val p = SoftLimiterAudioProcessor()
+        p.setChainArmed(true)
+        p.setEnabled(false)
+        p.configure(pcm16())
+        p.flush()
+        assertTrue(p.isActive)
+    }
+
+    @Test
+    fun `armed disabled limiter copies pcm unchanged`() {
+        val p = SoftLimiterAudioProcessor()
+        p.setChainArmed(true)
+        p.setEnabled(false)
+        p.configure(pcm16())
+        p.flush()
+        val input = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.nativeOrder())
+        input.putShort(Short.MAX_VALUE)
+        input.putShort((-12_000).toShort())
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertEquals(Short.MAX_VALUE.toInt(), out.short.toInt())
+        assertEquals(-12_000, out.short.toInt())
     }
 
     @Test

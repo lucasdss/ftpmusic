@@ -1279,6 +1279,111 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `setLoudnessReference persists ebu23 and updates holder`() {
+        val exo = mockk<androidx.media3.common.Player>(relaxed = true)
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.exoPlayer = exo
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.player = exo
+        every { exo.currentMediaItem } returns null
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode =
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.rgMultiplier = 0.5f
+        viewModel.setLoudnessReference(com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23)
+        verify { storage.put(SecureStorage.KEY_LOUDNESS_TARGET, "ebu23") }
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23,
+            viewModel.state.value.loudnessReference,
+        )
+        assertEquals(-23f, com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs, 0.001f)
+        // reapplyLoudness runs even with no current item and resets multiplier to unity.
+        assertEquals(1f, com.lucasdss.ftpmusic.app.playback.PlayerHolder.rgMultiplier, 0.001f)
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs =
+            com.lucasdss.ftpmusic.app.playback.LoudnessReference.RG18.lufs
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.exoPlayer = null
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.player = null
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode =
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.rgMultiplier = 1f
+    }
+
+    @Test
+    fun `setLoudnessReference fails closed when persist fails`() {
+        every { storage.put(SecureStorage.KEY_LOUDNESS_TARGET, any()) } returns false
+        every { context.getString(any()) } returns "Could not save setting securely. Try again."
+        val before = viewModel.state.value.loudnessReference
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs = -18f
+        viewModel.setLoudnessReference(com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23)
+        assertEquals(before, viewModel.state.value.loudnessReference)
+        assertEquals(-18f, com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs, 0.001f)
+        assertEquals(
+            "Could not save setting securely. Try again.",
+            viewModel.persistToast.value,
+        )
+    }
+
+    @Test
+    fun `setLoudnessMode cached-only and offline LUFS persist and fail closed`() {
+        viewModel.setLoudnessMode(com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK)
+        verify { storage.put(SecureStorage.KEY_LOUDNESS_LEVELING, "track") }
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+            com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode,
+        )
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+            viewModel.state.value.loudnessMode,
+        )
+
+        viewModel.setLoudnessCachedOnly(true)
+        verify { storage.put(SecureStorage.KEY_LOUDNESS_CACHED_ONLY, "true") }
+        assertTrue(com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessCachedOnly)
+        assertTrue(viewModel.state.value.loudnessCachedOnly)
+
+        coEvery { trackDao.clearFailedLocalReplayGainSentinels() } returns 0
+        viewModel.setLoudnessOfflineLufs(true)
+        verify { storage.put(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS, "true") }
+        assertTrue(com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessOfflineLufsEnabled)
+        assertTrue(viewModel.state.value.loudnessOfflineLufs)
+        runBlocking {
+            val deadline = System.currentTimeMillis() + 2_000
+            var cleared = false
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    coVerify(exactly = 1) { trackDao.clearFailedLocalReplayGainSentinels() }
+                    cleared = true
+                    break
+                } catch (_: Throwable) {
+                    kotlinx.coroutines.delay(40)
+                }
+            }
+            assertTrue(cleared)
+        }
+
+        every { storage.put(SecureStorage.KEY_LOUDNESS_LEVELING, any()) } returns false
+        every { context.getString(any()) } returns "Could not save setting securely. Try again."
+        viewModel.setLoudnessMode(com.lucasdss.ftpmusic.app.playback.LoudnessMode.ALBUM)
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+            com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode,
+        )
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode =
+            com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessCachedOnly = false
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessOfflineLufsEnabled = false
+    }
+
+    @Test
+    fun `setCastRgTranscode persists and fails closed`() {
+        viewModel.setCastRgTranscode(true)
+        verify { storage.put(SecureStorage.KEY_CAST_RG_TRANSCODE, "true") }
+        assertTrue(viewModel.state.value.castRgTranscode)
+
+        every { storage.put(SecureStorage.KEY_CAST_RG_TRANSCODE, any()) } returns false
+        every { context.getString(any()) } returns "Could not save setting securely. Try again."
+        viewModel.setCastRgTranscode(false)
+        assertTrue(viewModel.state.value.castRgTranscode)
+    }
+
+    @Test
     fun `setCoverStylePack fails closed when put returns false`() {
         val pref = mockk<CoverStylePackPreference>(relaxed = true)
         every { pref.current() } returns "classic"

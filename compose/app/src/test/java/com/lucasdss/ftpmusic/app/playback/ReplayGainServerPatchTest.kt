@@ -9,6 +9,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -75,5 +76,51 @@ class ReplayGainServerPatchTest {
             replaced.captured.mediaMetadata.extras!!.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN),
             0.001f,
         )
+    }
+
+    @Test
+    fun `refreshServerGainsOnPlayer patches two ids in one queue walk and drops stale peaks`() {
+        fun item(id: String, extras: Bundle = Bundle()) = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(MediaMetadata.Builder().setExtras(extras).build())
+            .build()
+        val stale = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_PEAK, 0.99f)
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, -2f)
+        }
+        val items = mutableListOf(item("t1", stale), item("other"), item("t2"))
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 3
+        every { player.getMediaItemAt(0) } answers { items[0] }
+        every { player.getMediaItemAt(1) } answers { items[1] }
+        every { player.getMediaItemAt(2) } answers { items[2] }
+        every { player.currentMediaItemIndex } returns 2
+        every { player.currentMediaItem } answers { items[2] }
+        every { player.replaceMediaItem(0, match { true }) } answers {
+            items[0] = secondArg()
+        }
+        every { player.replaceMediaItem(2, match { true }) } answers {
+            items[2] = secondArg()
+        }
+
+        ReplayGainUtil.refreshServerGainsOnPlayer(
+            player,
+            mapOf(
+                "t1" to ReplayGainUtil.ServerGainPatch(-6f, -4f, null, null),
+                "t2" to ReplayGainUtil.ServerGainPatch(-3f, null, 0.8f, null),
+            ),
+        )
+
+        verify(exactly = 1) { player.getMediaItemAt(0) }
+        verify(exactly = 1) { player.getMediaItemAt(1) }
+        verify(exactly = 1) { player.getMediaItemAt(2) }
+        val first = items[0].mediaMetadata.extras!!
+        assertEquals(-6f, first.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN), 0.001f)
+        assertFalse(first.containsKey(ReplayGainUtil.EXTRA_TRACK_PEAK))
+        assertFalse(first.containsKey(ReplayGainUtil.EXTRA_LOCAL_GAIN))
+        val second = items[2].mediaMetadata.extras!!
+        assertEquals(-3f, second.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN), 0.001f)
+        assertEquals(0.8f, second.getFloat(ReplayGainUtil.EXTRA_TRACK_PEAK), 0.001f)
+        assertTrue(PlayerHolder.rgMultiplier in 0.70f..0.72f)
     }
 }

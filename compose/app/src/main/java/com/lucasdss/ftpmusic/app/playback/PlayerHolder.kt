@@ -94,6 +94,13 @@ object PlayerHolder {
     var playbackErrorAutoSkipInFlight: Boolean = false
 
     /**
+     * True while MediaService is flushing the audio sink with seekTo(current).
+     * That SEEK must not reset the auto-skip error circuit as a user seek.
+     */
+    @Volatile
+    var pipelineFlushSeekInFlight: Boolean = false
+
+    /**
      * Last transport that requested a seek (SKIP_PREV/NEXT, SEEK_TO, media button).
      * Consumed once by MediaService onPositionDiscontinuity for Share attribution.
      */

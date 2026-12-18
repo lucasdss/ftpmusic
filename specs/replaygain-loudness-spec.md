@@ -11,8 +11,8 @@ Mixed playlists jump in loudness. Navidrome can expose OpenSubsonic
 
 1. Parse OpenSubsonic `replayGain` on song sync into Room and domain `Track`.
 2. Put gains/peaks on `MediaItem` extras when building the Dual/Exo queue.
-3. On local media-item transition, apply gain as
-   `effectiveVolume = userVolume × rgMultiplier`.
+3. On local media-item transition, keep `Player.volume` at user intent and
+   apply ReplayGain in PCM (`LoudnessDsp` / `LoudnessGainAudioProcessor`).
 4. Settings → Playback **loudness mode**: Off / Automatic / Track / Album
    (default **Off**). Legacy boolean `true` migrates to Automatic.
 5. Optional **Cached and downloads only** gate.
@@ -56,7 +56,7 @@ cached-only, target LUFS remap, and optional local fill. Tags win over local fil
 | playNext / addToQueue | MediaItem extras include RG + local fill + hasLocalAudio |
 | Process death | Album-context flag restored from SecureStorage |
 | Cached-only + remote stream | RG multiplier forced to 1 |
-| Offline LUFS decode failure | Write 0 dB local gain so the row leaves the workset |
+| Offline LUFS decode failure | Write 0 dB local gain with no peak so the row leaves the workset; apply keeps that sentinel at unity for −18 and −23. A real 0 dB fill with a peak still remaps |
 | Offline LUFS WorkManager | Re-enqueue when retired (`ok` + failed) > 0, batch was full, and offline LUFS still enabled (REPLACE continuation) |
 | Tags present | Local fill ignored |
 | pushContext / playStream | Album-context flag updates (radio clears) |
@@ -77,13 +77,15 @@ cached-only, target LUFS remap, and optional local fill. Tags win over local fil
 | Casting + applyPlaybackVolume | Do not write Exo volume (preserves Cast mute); reset RG DSP to identity only |
 | Cast disconnect restore | Restore Exo volume to `userVolume`, never hardcode 1.0 |
 | Offline LUFS store | Always vs −18 LUFS; apply-path `remapGainDb` handles −23 (no double offset) |
-| Soft limiter + positive RG | Soft-limit in gain stage before PCM16 write; limiter arms on boost or EQ |
+| Soft limiter + positive RG | Gain stage writes linear PCM16 (representable clamp only); SoftLimiter after EQ+gain owns the musical knee and arms on boost or EQ |
 | EQ preset / AutoEQ / named load / output enable | Same limiter arm as the EQ switch; applying a preset while EQ was off must not leave boosts unlimited |
+| PEQ JSON / profile load | Cap peaking bands at 10 so backup or output-map JSON cannot grow the live curve past the sheet/processor limit |
 | Auto search3 Room-empty synthesize | Parse `replayGain` into thin TrackEntity so browse extras carry tags |
-| Cast RG transcode | Toggle is visible even when local loudness is Off. Receiver URLs get `format=opus_rg` at Cast convert time; local/download URLs stay original. Changing the toggle while already casting applies on the next Cast queue convert |
+| Cast RG transcode | Toggle is visible even when local loudness is Off. Receiver URLs get `format=opus_rg` at Cast convert time; local/download URLs stay original. Changing the toggle while already casting applies on the next Cast queue convert. Cast-from-phone (Tier 3) skips bake-in because the LAN proxy serves the cached original bytes |
+| Loudness pipeline flush | Keep gain/limiter in the sink while leveling is on so per-track unity flips do not seek. Internal flush seeks must not reset the auto-skip error circuit |
 | Failed config restore | Prefs snapshot includes `ftpmusic_equalizer`; rollback restores EQ curves |
 | Cast RG MIME | Receiver contentType follows the bake-in format (`opus_rg` → ogg/opus, `mp3_rg` → mpeg), not the original file MIME |
-| Cast disconnect restore | After local seat, re-apply ReplayGain DSP; seek-only restore may not fire `onMediaItemTransition` |
+| Cast disconnect restore | After local seat, re-apply ReplayGain DSP; seek-only restore may not fire `onMediaItemTransition`. If Room restore throws, still re-apply DSP so Cast identity gain does not stick. Cast reverse conversion must restore ReplayGain extras (customData) so a cache-miss `toMediaItem` cannot drop leveling. Non-finite extras must be omitted from Cast customData so `JSONObject.put` cannot abort convert |
 
 ## Success
 

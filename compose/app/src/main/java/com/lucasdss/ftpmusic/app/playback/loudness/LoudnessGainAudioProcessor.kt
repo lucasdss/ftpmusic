@@ -16,11 +16,19 @@ class LoudnessGainAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var gainLinear: Float = 1f
 
+    /** Keep the processor in the Media3 chain while leveling is on, even at unity. */
+    @Volatile
+    private var chainArmed: Boolean = false
+
     private var channelCount: Int = 0
 
     @Synchronized
     fun setGainLinear(gain: Float) {
         gainLinear = if (gain.isFinite() && gain > 0f) gain else 1f
+    }
+
+    fun setChainArmed(armed: Boolean) {
+        chainArmed = armed
     }
 
     fun currentGainLinear(): Float = gainLinear
@@ -33,9 +41,12 @@ class LoudnessGainAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    /** Bypass when gain is unity so Media3 does not poll an idle processor. */
+    /**
+     * Stay active while leveling is armed so per-track unity/boost flips do not
+     * force a sink flush. Unity still pass-through in [queueInput].
+     */
     override fun isActive(): Boolean =
-        abs(gainLinear - 1f) > GAIN_EPS && super.isActive()
+        (chainArmed || abs(gainLinear - 1f) > GAIN_EPS) && super.isActive()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
@@ -50,11 +61,11 @@ class LoudnessGainAudioProcessor : BaseAudioProcessor() {
         while (inputBuffer.hasRemaining()) {
             for (ch in 0 until channelCount) {
                 if (!inputBuffer.hasRemaining()) break
-                // Soft-limit overs here so the downstream SoftLimiter sees real
-                // headroom work; hard coerceIn alone would brick-wall first.
+                // Linear RG in PCM. SoftLimiter after this stage owns the musical
+                // knee; applying it here would compress overs twice.
                 val boosted = inputBuffer.short.toFloat() / Short.MAX_VALUE * g
-                val limited = SoftLimiterAudioProcessor.softLimit(boosted)
-                out.putShort((limited * Short.MAX_VALUE).toInt().toShort())
+                val pcm = boosted.coerceIn(-1f, 1f)
+                out.putShort((pcm * Short.MAX_VALUE).toInt().toShort())
             }
         }
         out.flip()

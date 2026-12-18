@@ -155,6 +155,9 @@ object EqualizerController {
         this.processor = processor
         load(context)
         pushToProcessor()
+        // Prefs may enable EQ before LoudnessDsp.attach; arming here covers
+        // either attach order so EQ boosts are not left unlimited.
+        syncLoudnessLimiter()
     }
 
     /** Route change: load that output's profile, else global/default. */
@@ -192,14 +195,14 @@ object EqualizerController {
     }
 
     fun setPreamp(context: Context, db: Float) {
-        preampDb = db.coerceIn(-12f, 12f)
+        preampDb = finiteDb(db).coerceIn(-12f, 12f)
         pushToProcessor()
         persistActive(context)
     }
 
     fun setBand(context: Context, index: Int, db: Float) {
         if (index !in bandsDb.indices) return
-        bandsDb[index] = db.coerceIn(-12f, 12f)
+        bandsDb[index] = finiteDb(db).coerceIn(-12f, 12f)
         pushToProcessor()
         persistActive(context)
     }
@@ -216,9 +219,9 @@ object EqualizerController {
         if (index !in peqBands.indices) return
         val copy = peqBands.toMutableList()
         copy[index] = band.copy(
-            freqHz = band.freqHz.coerceIn(5f, 22_000f),
-            gainDb = band.gainDb.coerceIn(-12f, 12f),
-            q = band.q.coerceIn(0.1f, 10f),
+            freqHz = if (band.freqHz.isFinite()) band.freqHz.coerceIn(5f, 22_000f) else 1000f,
+            gainDb = finiteDb(band.gainDb).coerceIn(-12f, 12f),
+            q = if (band.q.isFinite()) band.q.coerceIn(0.1f, 10f) else 1.4f,
         )
         peqBands = copy
         pushToProcessor()
@@ -327,13 +330,23 @@ object EqualizerController {
 
     private fun applyProfileInternal(profile: EqualizerProfile, persistActive: Boolean) {
         enabled = profile.enabled
-        preampDb = profile.preampDb.coerceIn(-12f, 12f)
-        bandsDb = profile.copyBands()
+        preampDb = finiteDb(profile.preampDb).coerceIn(-12f, 12f)
+        bandsDb = profile.copyBands().also { arr ->
+            for (i in arr.indices) {
+                arr[i] = finiteDb(arr[i]).coerceIn(-12f, 12f)
+            }
+        }
         mode = profile.mode
         if (profile.peqBands.isNotEmpty()) {
-            peqBands = profile.peqBands
-        } else if (profile.mode == EqualizerAudioProcessor.Mode.GEQ) {
-            // GEQ profiles must not keep stale PEQ filters audible.
+            peqBands = profile.peqBands.take(ParametricBand.MAX_BANDS).map { band ->
+                band.copy(
+                    freqHz = if (band.freqHz.isFinite()) band.freqHz else 1000f,
+                    gainDb = finiteDb(band.gainDb).coerceIn(-12f, 12f),
+                    q = if (band.q.isFinite()) band.q.coerceIn(0.1f, 10f) else 1.4f,
+                )
+            }
+        } else {
+            // Empty/missing PEQ (and GEQ profiles) must not keep another curve's filters.
             peqBands = ParametricBand.flat(5)
         }
         processor?.setMode(mode)
@@ -360,29 +373,48 @@ object EqualizerController {
     }
 
     private fun load(context: Context) {
-        val p = prefs(context)
-        activeOutputId = p.getString(KEY_ACTIVE_OUTPUT, OUTPUT_GLOBAL) ?: OUTPUT_GLOBAL
-        mode = when (p.getString(KEY_MODE, "geq")?.lowercase()) {
-            "peq" -> EqualizerAudioProcessor.Mode.PEQ
-            else -> EqualizerAudioProcessor.Mode.GEQ
+        try {
+            val p = prefs(context)
+            activeOutputId = prefString(p, KEY_ACTIVE_OUTPUT) ?: OUTPUT_GLOBAL
+            mode = when (prefString(p, KEY_MODE)?.lowercase()) {
+                "peq" -> EqualizerAudioProcessor.Mode.PEQ
+                else -> EqualizerAudioProcessor.Mode.GEQ
+            }
+            peqBands = loadPeq(prefString(p, KEY_PEQ))
+            namedPresets = loadNamedMap(prefString(p, KEY_NAMED))
+            outputProfiles = loadOutputMap(prefString(p, KEY_OUTPUT_MAP))
+            // Migrate legacy flat keys into global profile once.
+            val legacy = legacyProfile(p)
+            if (!outputProfiles.containsKey(OUTPUT_GLOBAL)) {
+                val fromJson = EqualizerProfile.fromJson(prefString(p, KEY_GLOBAL_JSON))
+                outputProfiles[OUTPUT_GLOBAL] = fromJson ?: legacy
+            }
+            val active = outputProfiles[activeOutputId]
+                ?: outputProfiles[OUTPUT_GLOBAL]
+                ?: legacy
+            applyProfileInternal(active, persistActive = false)
+            processor?.setMode(mode)
+            processor?.setEnabled(enabled)
+            pushToProcessor()
+        } catch (_: ClassCastException) {
+            // Mistyped equalizer.json / prefs must not crash MediaService attach.
+            enabled = false
+            preampDb = 0f
+            bandsDb = FloatArray(EqualizerAudioProcessor.BAND_COUNT)
+            peqBands = ParametricBand.flat(5)
+            mode = EqualizerAudioProcessor.Mode.GEQ
+            processor?.setMode(mode)
+            processor?.setEnabled(false)
+            pushToProcessor()
         }
-        peqBands = loadPeq(p.getString(KEY_PEQ, null))
-        namedPresets = loadNamedMap(p.getString(KEY_NAMED, null))
-        outputProfiles = loadOutputMap(p.getString(KEY_OUTPUT_MAP, null))
-        // Migrate legacy flat keys into global profile once.
-        val legacy = legacyProfile(p)
-        if (!outputProfiles.containsKey(OUTPUT_GLOBAL)) {
-            val fromJson = EqualizerProfile.fromJson(p.getString(KEY_GLOBAL_JSON, null))
-            outputProfiles[OUTPUT_GLOBAL] = fromJson ?: legacy
-        }
-        val active = outputProfiles[activeOutputId]
-            ?: outputProfiles[OUTPUT_GLOBAL]
-            ?: legacy
-        applyProfileInternal(active, persistActive = false)
-        processor?.setMode(mode)
-        processor?.setEnabled(enabled)
-        pushToProcessor()
     }
+
+    private fun prefString(p: SharedPreferences, key: String): String? =
+        try {
+            p.getString(key, null)
+        } catch (_: ClassCastException) {
+            null
+        }
 
     private fun loadPeq(raw: String?): List<ParametricBand> {
         if (raw.isNullOrBlank()) return ParametricBand.flat(5)
@@ -399,14 +431,22 @@ object EqualizerController {
     }
 
     private fun legacyProfile(p: SharedPreferences): EqualizerProfile {
-        val enabled = p.getBoolean(KEY_ENABLED, false)
-        val preamp = p.getFloat(KEY_PREAMP, 0f)
+        val enabled = try {
+            p.getBoolean(KEY_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        val preamp = try {
+            p.getFloat(KEY_PREAMP, 0f)
+        } catch (_: ClassCastException) {
+            0f
+        }
         val bands = FloatArray(EqualizerAudioProcessor.BAND_COUNT)
-        val raw = p.getString(KEY_BANDS, null)
+        val raw = prefString(p, KEY_BANDS)
         if (raw != null) {
             val parts = raw.split(',')
             for (i in bands.indices) {
-                bands[i] = parts.getOrNull(i)?.toFloatOrNull() ?: 0f
+                bands[i] = finiteDb(parts.getOrNull(i)?.toFloatOrNull() ?: 0f)
             }
         }
         return EqualizerProfile(enabled = enabled, preampDb = preamp, bandsDb = bands)
@@ -557,6 +597,8 @@ object EqualizerController {
 
     /** EQ is shaping audio (on and not a flat curve). */
     fun isActiveCurve(): Boolean = enabled && !isFlat()
+
+    private fun finiteDb(value: Float): Float = if (value.isFinite()) value else 0f
 
     private fun looksLikeDeviceId(value: String): Boolean {
         // MAC-ish or bare numeric AudioDeviceInfo id — not a product name.

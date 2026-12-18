@@ -223,6 +223,10 @@ class SubsonicMediaItemConverterTest {
             val restored = rgConverter.localUrlFromCastContentId(castUrl)
             assertFalse(restored.contains("format="))
             assertTrue(restored.contains("id=track-rg"))
+            val reverse = rgConverter.toMediaItem(rgConverter.toMediaQueueItem(item))
+            val reverseUri = reverse.localConfiguration?.uri?.toString()
+            assertEquals(original, reverseUri)
+            assertFalse(reverseUri?.contains("format=") == true)
         } finally {
             PlayerHolder.isCasting = false
         }
@@ -255,6 +259,147 @@ class SubsonicMediaItemConverterTest {
         val (localCastUrl, localMime) = rgConverter.resolveReceiverPlayback(remote)
         assertFalse(localCastUrl.contains("format="))
         assertEquals("audio/flac", localMime)
+    }
+
+    @Test
+    fun `cast from phone skips opus_rg bake-in and keeps original mime`() {
+        every { prefs.getBoolean("cast_from_phone", false) } returns true
+        val phonePrefs = CastPreferences(
+            mockk<Context>(relaxed = true).also { ctx ->
+                every { ctx.getSharedPreferences("ftpmusic_cast", any()) } returns prefs
+            },
+        )
+        PlayerHolder.isCasting = true
+        try {
+            val storage = mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>()
+            every {
+                storage.get(
+                    com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_TRANSCODE,
+                )
+            } returns "true"
+            every {
+                storage.get(
+                    com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_FORMAT,
+                )
+            } returns null
+            val rgConverter = SubsonicMediaItemConverter(phonePrefs, storage)
+            val original = "https://music.example.com/rest/stream?id=track-rg&u=user&t=tok"
+            val item = androidx.media3.common.MediaItem.Builder()
+                .setMediaId("track-rg")
+                .setUri(original)
+                .setMimeType("audio/flac")
+                .build()
+            val (castUrl, mime) = rgConverter.resolveReceiverPlayback(item)
+            assertFalse("Tier 3 must not request format=opus_rg: $castUrl", castUrl.contains("format="))
+            assertEquals("audio/flac", mime)
+        } finally {
+            PlayerHolder.isCasting = false
+            every { prefs.getBoolean("cast_from_phone", false) } returns false
+        }
+    }
+
+    @Test
+    fun `Cast reverse conversion keeps ReplayGain extras for local reapply`() {
+        val extras = android.os.Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f)
+            putFloat(ReplayGainUtil.EXTRA_TRACK_PEAK, 0.9f)
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, -3f)
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_PEAK, 0.7f)
+            putBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true)
+        }
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("track-rg-extras")
+            .setUri("https://music.example.com/rest/stream?id=track-rg-extras&u=user&t=tok")
+            .setMimeType("audio/flac")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle("RG")
+                    .setExtras(extras)
+                    .build(),
+            )
+            .build()
+        val restored = converter.toMediaItem(converter.toMediaQueueItem(item))
+        val out = restored.mediaMetadata.extras
+        assertEquals(-6f, out?.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN) ?: 0f, 0.001f)
+        assertEquals(0.9f, out?.getFloat(ReplayGainUtil.EXTRA_TRACK_PEAK) ?: 0f, 0.001f)
+        assertEquals(-3f, out?.getFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN) ?: 0f, 0.001f)
+        assertEquals(0.7f, out?.getFloat(ReplayGainUtil.EXTRA_LOCAL_PEAK) ?: 0f, 0.001f)
+        assertTrue(out?.getBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO) == true)
+        // 0 dB is a real tag; missing extras must not invent a key.
+        assertTrue(out?.containsKey(ReplayGainUtil.EXTRA_TRACK_GAIN) == true)
+    }
+
+    @Test
+    fun `Cast reverse conversion keeps a legitimate 0 dB ReplayGain tag`() {
+        val extras = android.os.Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, 0f)
+        }
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("track-rg-zero")
+            .setUri("https://music.example.com/rest/stream?id=track-rg-zero&u=user")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder().setExtras(extras).build(),
+            )
+            .build()
+        val restored = converter.toMediaItem(converter.toMediaQueueItem(item))
+        val out = restored.mediaMetadata.extras
+        assertTrue(out?.containsKey(ReplayGainUtil.EXTRA_TRACK_GAIN) == true)
+        assertEquals(0f, out!!.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN), 0.001f)
+        assertFalse(out.containsKey(ReplayGainUtil.EXTRA_ALBUM_GAIN))
+    }
+
+    @Test
+    fun `Cast fallback item keeps ReplayGain extras from customData`() {
+        val customData = org.json.JSONObject()
+            .put("trackId", "t-fallback-rg")
+            .put(ReplayGainUtil.EXTRA_TRACK_GAIN, -6.0)
+            .put(ReplayGainUtil.EXTRA_TRACK_PEAK, 0.8)
+            .put(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true)
+        val queueItem = com.google.android.gms.cast.MediaQueueItem.Builder(
+            MediaInfo.Builder("").setContentType("audio/mpeg").build(),
+        ).setCustomData(customData).build()
+        val restored = converter.toMediaItem(queueItem)
+        val out = restored.mediaMetadata.extras
+        assertEquals(-6f, out?.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN) ?: 0f, 0.001f)
+        assertEquals(0.8f, out?.getFloat(ReplayGainUtil.EXTRA_TRACK_PEAK) ?: 0f, 0.001f)
+        assertTrue(out?.getBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO) == true)
+        assertFalse(out?.containsKey(ReplayGainUtil.EXTRA_ALBUM_GAIN) == true)
+    }
+
+    @Test
+    fun `Cast convert skips non-finite ReplayGain extras`() {
+        val extras = android.os.Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, Float.NaN)
+            putFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN, -4f)
+        }
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("track-rg-nan")
+            .setUri("https://music.example.com/rest/stream?id=track-rg-nan&u=user")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder().setExtras(extras).build(),
+            )
+            .build()
+        val restored = converter.toMediaItem(converter.toMediaQueueItem(item))
+        val out = restored.mediaMetadata.extras
+        assertFalse(out?.containsKey(ReplayGainUtil.EXTRA_TRACK_GAIN) == true)
+        assertEquals(-4f, out!!.getFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN), 0.001f)
+    }
+
+    @Test
+    fun `Cast reverse conversion drops non-finite customData ReplayGain`() {
+        val customData = org.json.JSONObject()
+            .put("trackId", "t-rg-nan-in")
+            .put(ReplayGainUtil.EXTRA_TRACK_GAIN, "NaN")
+            .put(ReplayGainUtil.EXTRA_ALBUM_GAIN, -4.0)
+        val queueItem = com.google.android.gms.cast.MediaQueueItem.Builder(
+            MediaInfo.Builder("https://music.example.com/rest/stream?id=t-rg-nan-in")
+                .setContentType("audio/mpeg")
+                .build(),
+        ).setCustomData(customData).build()
+        val restored = converter.toMediaItem(queueItem)
+        val out = restored.mediaMetadata.extras
+        assertFalse(out?.containsKey(ReplayGainUtil.EXTRA_TRACK_GAIN) == true)
+        assertEquals(-4f, out!!.getFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN), 0.001f)
     }
 
     @Test

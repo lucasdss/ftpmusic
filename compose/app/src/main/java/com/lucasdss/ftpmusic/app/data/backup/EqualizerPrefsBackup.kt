@@ -30,7 +30,8 @@ object EqualizerPrefsBackup {
                 else -> editor.putString(key, value.toString())
             }
         }
-        editor.apply()
+        // commit() so restore cannot kill the process before EQ prefs land.
+        editor.commit()
     }
 
     /** Copy of current EQ prefs as JSON, including an empty object when none exist. */

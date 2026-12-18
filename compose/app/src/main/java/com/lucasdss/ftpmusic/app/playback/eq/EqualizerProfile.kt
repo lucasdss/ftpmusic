@@ -49,7 +49,8 @@ data class EqualizerProfile(
                 val arr = o.optJSONArray("bands")
                 if (arr != null) {
                     for (i in bands.indices) {
-                        bands[i] = arr.optDouble(i, 0.0).toFloat()
+                        val raw = arr.optDouble(i, 0.0).toFloat()
+                        bands[i] = if (raw.isFinite()) raw else 0f
                     }
                 }
                 val name = if (o.has("name") && !o.isNull("name")) {
@@ -65,12 +66,15 @@ data class EqualizerProfile(
                 val peqArr = o.optJSONArray("peq")
                 if (peqArr != null) {
                     for (i in 0 until peqArr.length()) {
+                        if (peq.size >= ParametricBand.MAX_BANDS) break
                         ParametricBand.fromJson(peqArr.getJSONObject(i))?.let { peq.add(it) }
                     }
                 }
                 EqualizerProfile(
                     enabled = o.optBoolean("enabled", false),
-                    preampDb = o.optDouble("preampDb", 0.0).toFloat(),
+                    preampDb = o.optDouble("preampDb", 0.0).toFloat().let {
+                        if (it.isFinite()) it else 0f
+                    },
                     bandsDb = bands,
                     name = name,
                     mode = mode,

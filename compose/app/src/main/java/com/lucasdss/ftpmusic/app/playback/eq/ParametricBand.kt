@@ -31,8 +31,8 @@ data class ParametricBand(
             if (!f.isFinite() || f < 5f || f > 22_000f) return null
             return ParametricBand(
                 freqHz = f,
-                gainDb = g.coerceIn(-12f, 12f),
-                q = q.coerceIn(0.1f, 10f),
+                gainDb = (if (g.isFinite()) g else 0f).coerceIn(-12f, 12f),
+                q = (if (q.isFinite()) q else 1.4f).coerceIn(0.1f, 10f),
             )
         }
     }

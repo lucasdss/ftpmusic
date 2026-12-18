@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -62,6 +63,40 @@ class SettingsLeavesSmokeComposeTest {
             .performClick()
         verify { vm.setCastRgTranscode(true) }
         composeRule.onAllNodesWithTag("settings_toggle_loudness_cached_only").assertCountEquals(0)
+        composeRule.onAllNodesWithText(
+            context.getString(R.string.settings_playback_loudness_reference_ebu23),
+        ).assertCountEquals(0)
+    }
+
+    @Test
+    fun `playback leaf shows loudness reference when leveling is on`() {
+        val vm = mockViewModel(
+            SettingsUiState(
+                loudnessMode = com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK,
+                loudnessLevelingEnabled = true,
+            ),
+        )
+        composeRule.setContent { PlaybackSettingsScreen(viewModel = vm) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback_loudness_reference_ebu23))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        verify {
+            vm.setLoudnessReference(com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23)
+        }
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback_loudness_mode_track))
+            .performScrollTo()
+            .performClick()
+        verify { vm.setLoudnessMode(com.lucasdss.ftpmusic.app.playback.LoudnessMode.TRACK) }
+        composeRule.onNodeWithTag("settings_toggle_loudness_cached_only")
+            .performScrollTo()
+            .performClick()
+        verify { vm.setLoudnessCachedOnly(true) }
+        composeRule.onNodeWithTag("settings_toggle_loudness_offline_lufs")
+            .performScrollTo()
+            .performClick()
+        verify { vm.setLoudnessOfflineLufs(true) }
     }
 
     @Test

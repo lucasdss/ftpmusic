@@ -9,15 +9,24 @@ import com.lucasdss.ftpmusic.app.data.security.SecureStorage
  */
 object CastRgStreamPolicy {
     const val DEFAULT_FORMAT = "opus_rg"
+    private val FORMAT_TOKEN = Regex("^[a-z0-9_]+$")
 
     fun streamFormat(storage: SecureStorage?): String? {
         if (!PlayerHolder.isCasting) return null
         val on = storage?.get(SecureStorage.KEY_CAST_RG_TRANSCODE)
             ?.toBooleanStrictOrNull() == true
         if (!on) return null
-        return storage.get(SecureStorage.KEY_CAST_RG_FORMAT)
-            ?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_FORMAT
+        return sanitizeFormat(storage.get(SecureStorage.KEY_CAST_RG_FORMAT))
+    }
+
+    /**
+     * Allow only Navidrome profile tokens so a restored backup cannot inject
+     * extra query parameters into Cast stream URLs.
+     */
+    fun sanitizeFormat(raw: String?): String {
+        val token = raw?.trim()?.lowercase().orEmpty()
+        if (token.isEmpty()) return DEFAULT_FORMAT
+        return if (FORMAT_TOKEN.matches(token)) token else DEFAULT_FORMAT
     }
 
     /**
@@ -28,9 +37,11 @@ object CastRgStreamPolicy {
     fun withStreamFormat(url: String, format: String?): String {
         if (format.isNullOrBlank() || url.isBlank()) return url
         if (!url.contains("/rest/stream")) return url
+        val token = format.trim().lowercase()
+        if (!FORMAT_TOKEN.matches(token)) return url
         val stripped = stripStreamFormat(url)
         val sep = if (stripped.contains('?')) '&' else '?'
-        return "$stripped${sep}format=$format"
+        return "$stripped${sep}format=$token"
     }
 
     /**

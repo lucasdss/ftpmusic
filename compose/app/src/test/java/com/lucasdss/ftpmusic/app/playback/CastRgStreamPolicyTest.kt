@@ -73,6 +73,22 @@ class CastRgStreamPolicyTest {
     }
 
     @Test
+    fun `custom format token is accepted and injection is rejected`() {
+        PlayerHolder.isCasting = true
+        val storage = mockk<SecureStorage>()
+        every { storage.get(SecureStorage.KEY_CAST_RG_TRANSCODE) } returns "true"
+        every { storage.get(SecureStorage.KEY_CAST_RG_FORMAT) } returns "mp3_rg"
+        assertEquals("mp3_rg", CastRgStreamPolicy.streamFormat(storage))
+
+        every { storage.get(SecureStorage.KEY_CAST_RG_FORMAT) } returns "opus_rg&foo=bar"
+        assertEquals("opus_rg", CastRgStreamPolicy.streamFormat(storage))
+
+        val raw = "https://music.example.com/rest/stream?id=t1&u=user"
+        assertEquals(raw, CastRgStreamPolicy.withStreamFormat(raw, "opus_rg&x=1"))
+        assertEquals("$raw&format=mp3_rg", CastRgStreamPolicy.withStreamFormat(raw, "MP3_RG"))
+    }
+
+    @Test
     fun `mimeTypeForFormat maps bake-in containers`() {
         assertEquals("audio/ogg;codecs=opus", CastRgStreamPolicy.mimeTypeForFormat("opus_rg"))
         assertEquals("audio/mpeg", CastRgStreamPolicy.mimeTypeForFormat("mp3_rg"))

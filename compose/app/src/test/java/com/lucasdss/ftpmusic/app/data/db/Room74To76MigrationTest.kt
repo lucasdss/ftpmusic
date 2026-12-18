@@ -120,6 +120,8 @@ class Room74To76MigrationTest {
         assertEquals("/cache/t1", queryString(db, "SELECT cached_file_path FROM tracks WHERE id='t1'"))
         assertNull(queryNullableFloat(db, "SELECT rg_track_gain FROM tracks WHERE id='t1'"))
         assertNull(queryNullableFloat(db, "SELECT rg_album_gain FROM tracks WHERE id='t1'"))
+        assertNull(queryNullableFloat(db, "SELECT rg_track_peak FROM tracks WHERE id='t1'"))
+        assertNull(queryNullableFloat(db, "SELECT rg_album_peak FROM tracks WHERE id='t1'"))
         assertNull(queryNullableFloat(db, "SELECT rg_local_gain FROM tracks WHERE id='t1'"))
         assertNull(queryNullableFloat(db, "SELECT rg_local_peak FROM tracks WHERE id='t1'"))
 

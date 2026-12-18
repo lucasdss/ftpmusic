@@ -65,6 +65,10 @@ class SubsonicMediaItemConverter @Inject constructor(
         customData.put("trackId", mediaId)
         val entryId = item.queueEntryId()
         if (entryId > 0) customData.put("entryId", entryId)
+        // CastTimelineTracker may rebuild MediaItems via toMediaItem on cache
+        // miss (raw queueLoad / reconnect). ReplayGain lives on extras, so
+        // carry those keys through customData for Cast→local reapply.
+        putReplayGainCustomData(customData, item.mediaMetadata.extras)
 
         val builder = MediaQueueItem.Builder(mediaInfo)
             .setAutoplay(true)
@@ -106,10 +110,12 @@ class SubsonicMediaItemConverter @Inject constructor(
         } ?: extractTrackId(castUrl)
 
         val castMetadata = mediaInfo.metadata
+        val extras = replayGainExtrasFromCustomData(queueItem.customData)
         val metadata = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(castMetadata?.getString(MediaMetadata.KEY_TITLE))
             .setArtist(castMetadata?.getString(MediaMetadata.KEY_ARTIST))
             .setAlbumTitle(castMetadata?.getString(MediaMetadata.KEY_ALBUM_TITLE))
+            .setExtras(extras)
             .apply {
                 castMetadata?.getImages()?.firstOrNull()?.url?.toString()?.let { url ->
                     setArtworkUri(Uri.parse(url))
@@ -143,12 +149,53 @@ class SubsonicMediaItemConverter @Inject constructor(
         val metadata = androidx.media3.common.MediaMetadata.Builder()
             .setTitle(castMetadata?.getString(MediaMetadata.KEY_TITLE))
             .setArtist(castMetadata?.getString(MediaMetadata.KEY_ARTIST))
+            .setExtras(replayGainExtrasFromCustomData(queueItem.customData))
             .build()
         return MediaItem.Builder()
             .setMediaId(trackId ?: queueItem.itemId.toString())
             .setUri(url)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun putReplayGainCustomData(customData: org.json.JSONObject, extras: android.os.Bundle?) {
+        if (extras == null) return
+        fun putFloatKey(key: String) {
+            if (!extras.containsKey(key)) return
+            val value = extras.getFloat(key)
+            // JSONObject.put rejects NaN/Infinity and would abort Cast convert.
+            if (!value.isFinite()) return
+            customData.put(key, value.toDouble())
+        }
+        putFloatKey(ReplayGainUtil.EXTRA_TRACK_GAIN)
+        putFloatKey(ReplayGainUtil.EXTRA_ALBUM_GAIN)
+        putFloatKey(ReplayGainUtil.EXTRA_TRACK_PEAK)
+        putFloatKey(ReplayGainUtil.EXTRA_ALBUM_PEAK)
+        putFloatKey(ReplayGainUtil.EXTRA_LOCAL_GAIN)
+        putFloatKey(ReplayGainUtil.EXTRA_LOCAL_PEAK)
+        if (extras.getBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, false)) {
+            customData.put(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true)
+        }
+    }
+
+    private fun replayGainExtrasFromCustomData(customData: org.json.JSONObject?): android.os.Bundle {
+        val extras = android.os.Bundle()
+        if (customData == null) return extras
+        fun takeFloat(key: String) {
+            if (!customData.has(key) || customData.isNull(key)) return
+            val value = customData.optDouble(key, Double.NaN).toFloat()
+            if (value.isFinite()) extras.putFloat(key, value)
+        }
+        takeFloat(ReplayGainUtil.EXTRA_TRACK_GAIN)
+        takeFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN)
+        takeFloat(ReplayGainUtil.EXTRA_TRACK_PEAK)
+        takeFloat(ReplayGainUtil.EXTRA_ALBUM_PEAK)
+        takeFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN)
+        takeFloat(ReplayGainUtil.EXTRA_LOCAL_PEAK)
+        if (customData.optBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, false)) {
+            extras.putBoolean(ReplayGainUtil.EXTRA_HAS_LOCAL_AUDIO, true)
+        }
+        return extras
     }
 
     // ── URL resolution ──────────────────────────────────────────────
@@ -171,7 +218,13 @@ class SubsonicMediaItemConverter @Inject constructor(
     internal fun resolveReceiverPlayback(item: MediaItem): Pair<String, String> {
         val uriStr = item.localConfiguration?.uri?.toString() ?: ""
         val remoteUrl = extractRemoteUrl(uriStr) ?: uriStr
-        val format = CastRgStreamPolicy.streamFormat(secureStorage)
+        // Tier 3 serves the cached original bytes and never asks Navidrome to
+        // transcode, so a bake-in format would mislabel MIME and skip RG.
+        val format = if (castPreferences.castFromPhone) {
+            null
+        } else {
+            CastRgStreamPolicy.streamFormat(secureStorage)
+        }
         val remoteForCast = CastRgStreamPolicy.withStreamFormat(remoteUrl, format)
         val castUrl = resolveCastUrl(item.mediaId, remoteForCast)
         val formatApplied = format != null &&

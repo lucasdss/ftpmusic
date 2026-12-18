@@ -175,6 +175,44 @@ class EqualizerAudioProcessorTest {
     }
 
     @Test
+    fun `GEQ 1 kHz plus 12 dB raises settled sine peak`() {
+        fun settledPeak(bands: FloatArray): Int {
+            val p = EqualizerAudioProcessor()
+            p.setEnabled(true)
+            p.applyProfile(preampDb = 0f, bandsDb = bands)
+            p.configure(pcm16Format())
+            p.flush()
+            val frames = 2048
+            val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+            for (i in 0 until frames) {
+                val s = (4000.0 * kotlin.math.sin(2.0 * Math.PI * 1000.0 * i / 44100.0)).toInt().toShort()
+                input.putShort(s)
+                input.putShort(s)
+            }
+            input.flip()
+            p.queueInput(input)
+            val out = p.getOutput()
+            var peak = 0
+            var index = 0
+            while (out.remaining() >= 2) {
+                val sample = kotlin.math.abs(out.short.toInt())
+                // Skip the first 256 frames so the biquad can settle.
+                if (index >= 256 * 2 && sample > peak) peak = sample
+                index++
+            }
+            return peak
+        }
+        val flat = settledPeak(FloatArray(EqualizerAudioProcessor.BAND_COUNT))
+        val boostedBands = FloatArray(EqualizerAudioProcessor.BAND_COUNT) { i ->
+            if (EqualizerAudioProcessor.BAND_HZ[i] == 1000f) 12f else 0f
+        }
+        val boosted = settledPeak(boostedBands)
+        assertTrue("flat sine peak=$flat", flat in 3500..4500)
+        assertTrue("GEQ +12 dB peak=$boosted flat=$flat", boosted > flat + 1500)
+        assertTrue("GEQ peak stayed finite $boosted", boosted < 16_000)
+    }
+
+    @Test
     fun `PEQ mode processes pcm and changes boosted samples`() {
         val p = EqualizerAudioProcessor()
         p.setEnabled(true)
@@ -197,5 +235,136 @@ class EqualizerAudioProcessorTest {
             if (out.short.toInt() != 4000) changed = true
         }
         assertTrue("PEQ boost should alter PCM samples", changed)
+    }
+
+    @Test
+    fun `flat preamp plus 6 dB doubles settled DC`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        p.applyProfile(6f, FloatArray(EqualizerAudioProcessor.BAND_COUNT))
+        p.configure(pcm16Format())
+        p.flush()
+        val frames = 32
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(2000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        var last = 0
+        while (out.remaining() >= 2) {
+            last = out.short.toInt()
+        }
+        val expected = (2000.0 * Math.pow(10.0, 6.0 / 20.0)).toInt()
+        assertTrue("last=$last expected~$expected", kotlin.math.abs(last - expected) <= 8)
+    }
+
+    @Test
+    fun `GEQ band above Nyquist stays bounded at 22050 Hz`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        val bands = FloatArray(EqualizerAudioProcessor.BAND_COUNT) { i ->
+            if (i == EqualizerAudioProcessor.BAND_COUNT - 1) 12f else 0f
+        }
+        p.applyProfile(0f, bands)
+        p.configure(pcm16Format(sampleRate = 22_050))
+        p.flush()
+        val frames = 256
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(4000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertTrue(out.remaining() > 0)
+        var peak = 0
+        while (out.remaining() >= 2) {
+            val s = kotlin.math.abs(out.short.toInt())
+            if (s > peak) peak = s
+        }
+        // DC through a stable unused/above-Nyquist band should stay near the
+        // 4000 input. An unstable biquad slams into the PCM16 rails.
+        assertTrue("Nyquist-unstable peak=$peak", peak in 1..12_000)
+    }
+
+    @Test
+    fun `PEQ band above Nyquist stays bounded at 22050 Hz`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        p.setMode(EqualizerAudioProcessor.Mode.PEQ)
+        p.applyParametric(
+            preampDb = 0f,
+            bands = listOf(ParametricBand(freqHz = 16_000f, gainDb = 12f, q = 1.4f)),
+        )
+        p.configure(pcm16Format(sampleRate = 22_050))
+        p.flush()
+        val frames = 256
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(4000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertTrue(out.remaining() > 0)
+        var peak = 0
+        while (out.remaining() >= 2) {
+            val s = kotlin.math.abs(out.short.toInt())
+            if (s > peak) peak = s
+        }
+        assertTrue("PEQ Nyquist-unstable peak=$peak", peak in 1..12_000)
+    }
+
+    @Test
+    fun `non-finite preamp and band gains stay finite PCM`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        val bands = FloatArray(EqualizerAudioProcessor.BAND_COUNT) { i ->
+            if (i == 3) Float.NaN else 0f
+        }
+        p.applyProfile(Float.NaN, bands)
+        p.configure(pcm16Format())
+        p.flush()
+        val frames = 32
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(4000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertTrue(out.remaining() > 0)
+        var last = 0
+        var peak = 0
+        while (out.remaining() >= 2) {
+            last = out.short.toInt()
+            val a = kotlin.math.abs(last)
+            if (a > peak) peak = a
+        }
+        assertTrue("NaN EQ silenced or slammed PCM last=$last peak=$peak", last in 3000..5000)
+        assertTrue("NaN EQ peak=$peak", peak in 1..12_000)
+    }
+
+    @Test
+    fun `non-finite PEQ gains stay finite PCM`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        p.setMode(EqualizerAudioProcessor.Mode.PEQ)
+        p.applyParametric(
+            Float.NaN,
+            listOf(ParametricBand(1000f, Float.NaN, Float.NaN)),
+        )
+        p.configure(pcm16Format())
+        p.flush()
+        val frames = 32
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(4000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertTrue(out.remaining() > 0)
+        var last = 0
+        var peak = 0
+        while (out.remaining() >= 2) {
+            last = out.short.toInt()
+            val a = kotlin.math.abs(last)
+            if (a > peak) peak = a
+        }
+        assertTrue("NaN PEQ silenced or slammed PCM last=$last peak=$peak", last in 3000..5000)
+        assertTrue("NaN PEQ peak=$peak", peak in 1..12_000)
     }
 }

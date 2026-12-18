@@ -28,7 +28,24 @@ object LoudnessDsp {
     @Volatile
     private var rgLinear: Float = 1f
 
+    /** True while local leveling is on and not casting. */
+    @Volatile
+    private var chainArmed: Boolean = false
+
     fun currentRgLinear(): Float = rgLinear
+
+    /**
+     * Arm the PCM chain for the leveling session. Per-track gain changes then
+     * update processor state without flipping [isActive] and seeking.
+     */
+    fun setChainArmed(armed: Boolean) {
+        val becameArmed = armed && !chainArmed
+        chainArmed = armed
+        push()
+        if (becameArmed) {
+            requestPipelineFlush?.invoke()
+        }
+    }
 
     fun attach(
         gain: LoudnessGainAudioProcessor,
@@ -36,17 +53,27 @@ object LoudnessDsp {
     ) {
         gainProcessor = gain
         limiterProcessor = limiter
-        push(flushIfNeeded = false)
+        push()
     }
 
     /**
-     * Apply ReplayGain linear multiplier. When gain or limiter activity changes,
-     * request a single pipeline flush so Media3 picks up [isActive].
+     * Apply ReplayGain linear multiplier. Flush only when a processor becomes
+     * newly active and the leveling chain is not already holding it in the sink.
      */
     fun setRgLinear(mult: Float) {
         val next = if (mult.isFinite() && mult > 0f) mult else 1f
+        val gainWasActive = chainArmed || abs(rgLinear - 1f) > GAIN_EPS
+        val limiterWas = limiterProcessor?.isEnabled() == true ||
+            chainArmed ||
+            EqualizerController.enabled
         rgLinear = next
-        push(flushIfNeeded = true)
+        push()
+        val gainNowActive = chainArmed || abs(rgLinear - 1f) > GAIN_EPS
+        val needLimit = rgLinear > 1f + GAIN_EPS || EqualizerController.enabled
+        val limiterNow = chainArmed || needLimit
+        if ((!gainWasActive && gainNowActive) || (!limiterWas && limiterNow)) {
+            requestPipelineFlush?.invoke()
+        }
     }
 
     /**
@@ -55,26 +82,16 @@ object LoudnessDsp {
      * gain/limiter activity stays the same.
      */
     fun onEqualizerEnabledChanged() {
-        push(flushIfNeeded = false)
+        push()
     }
 
-    private fun push(flushIfNeeded: Boolean) {
-        val gainWasActive = gainProcessor?.let {
-            abs(it.currentGainLinear() - 1f) > GAIN_EPS
-        } == true
-        val limiterWas = limiterProcessor?.isEnabled() == true
-
+    private fun push() {
+        gainProcessor?.setChainArmed(chainArmed)
         gainProcessor?.setGainLinear(rgLinear)
         // Arm soft limiter for boosts or EQ; attenuation alone does not need it.
         val needLimit = rgLinear > 1f + GAIN_EPS || EqualizerController.enabled
         limiterProcessor?.setEnabled(needLimit)
-
-        if (!flushIfNeeded) return
-        val gainNowActive = abs(rgLinear - 1f) > GAIN_EPS
-        val limiterNow = needLimit
-        if (gainWasActive != gainNowActive || limiterWas != limiterNow) {
-            requestPipelineFlush?.invoke()
-        }
+        limiterProcessor?.setChainArmed(chainArmed || EqualizerController.enabled)
     }
 
     @VisibleForTesting
@@ -83,5 +100,6 @@ object LoudnessDsp {
         limiterProcessor = null
         requestPipelineFlush = null
         rgLinear = 1f
+        chainArmed = false
     }
 }

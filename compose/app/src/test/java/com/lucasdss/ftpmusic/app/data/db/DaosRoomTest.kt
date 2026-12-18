@@ -1,11 +1,20 @@
 package com.lucasdss.ftpmusic.app.data.db
 
 import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.lucasdss.ftpmusic.app.playback.PlayerHolder
+import com.lucasdss.ftpmusic.app.playback.ReplayGainUtil
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -18,6 +27,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * Real-Room integration tests (in-memory SQLite via Robolectric) for the
@@ -46,6 +56,8 @@ class DaosRoomTest {
 
     @After
     fun teardown() {
+        PlayerHolder.exoPlayer = null
+        PlayerHolder.player = null
         db.close()
     }
 
@@ -1015,6 +1027,201 @@ class DaosRoomTest {
         assertEquals("Local Updated", row.title)
         assertEquals(-5f, row.rgLocalGain)
         assertEquals(0.7f, row.rgLocalPeak)
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache does not patch live queue when merged tags are unchanged`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-same",
+                title = "Same",
+                rgTrackGain = -3f,
+                rgAlbumGain = -6f,
+            ),
+        )
+        val item = MediaItem.Builder()
+            .setMediaId("t-same")
+            .setMediaMetadata(MediaMetadata.Builder().build())
+            .build()
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        tracks.upsertTracksPreserveCache(
+            listOf(
+                TrackEntity(
+                    id = "t-same",
+                    title = "Same",
+                    rgTrackGain = -3f,
+                    rgAlbumGain = null,
+                ),
+            ),
+        )
+        ShadowLooper.idleMainLooper()
+
+        verify(exactly = 0) { player.replaceMediaItem(match { true }, match { true }) }
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache patches live queue when tags newly arrive`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "t-new", title = "New"))
+        val item = MediaItem.Builder()
+            .setMediaId("t-new")
+            .setMediaMetadata(MediaMetadata.Builder().build())
+            .build()
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns item
+        val replaced = slot<MediaItem>()
+        every { player.replaceMediaItem(0, capture(replaced)) } answers {
+            every { player.currentMediaItem } returns replaced.captured
+            every { player.getMediaItemAt(0) } returns replaced.captured
+        }
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        tracks.upsertTracksPreserveCache(
+            listOf(TrackEntity(id = "t-new", title = "New", rgTrackGain = -4f)),
+        )
+        ShadowLooper.idleMainLooper()
+
+        verify { player.replaceMediaItem(0, match { true }) }
+        assertEquals(
+            -4f,
+            replaced.captured.mediaMetadata.extras!!.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache patches live queue when a new tagged row is inserted`() = runBlocking {
+        val tracks = db.trackDao()
+        val item = MediaItem.Builder()
+            .setMediaId("t-insert")
+            .setMediaMetadata(MediaMetadata.Builder().build())
+            .build()
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns item
+        val replaced = slot<MediaItem>()
+        every { player.replaceMediaItem(0, capture(replaced)) } answers {
+            every { player.currentMediaItem } returns replaced.captured
+            every { player.getMediaItemAt(0) } returns replaced.captured
+        }
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        tracks.upsertTracksPreserveCache(
+            listOf(TrackEntity(id = "t-insert", title = "Insert", rgTrackGain = -5f)),
+        )
+        ShadowLooper.idleMainLooper()
+
+        verify { player.replaceMediaItem(0, match { true }) }
+        assertEquals(
+            -5f,
+            replaced.captured.mediaMetadata.extras!!.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache patches live queue when tagged gains change`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-change",
+                title = "Change",
+                rgTrackGain = -3f,
+                rgAlbumGain = -6f,
+            ),
+        )
+        val item = MediaItem.Builder()
+            .setMediaId("t-change")
+            .setMediaMetadata(MediaMetadata.Builder().build())
+            .build()
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns item
+        val replaced = slot<MediaItem>()
+        every { player.replaceMediaItem(0, capture(replaced)) } answers {
+            every { player.currentMediaItem } returns replaced.captured
+            every { player.getMediaItemAt(0) } returns replaced.captured
+        }
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        tracks.upsertTracksPreserveCache(
+            listOf(
+                TrackEntity(
+                    id = "t-change",
+                    title = "Change",
+                    rgTrackGain = -1f,
+                    rgAlbumGain = -8f,
+                ),
+            ),
+        )
+        ShadowLooper.idleMainLooper()
+
+        verify { player.replaceMediaItem(0, match { true }) }
+        val extras = replaced.captured.mediaMetadata.extras!!
+        assertEquals(-1f, extras.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN), 0.001f)
+        assertEquals(-8f, extras.getFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN), 0.001f)
+    }
+
+    @Test
+    fun `upsertTracksPreserveCache patches live queue when only album gain changes`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "t-album",
+                title = "Album",
+                rgTrackGain = -3f,
+                rgAlbumGain = -6f,
+            ),
+        )
+        val item = MediaItem.Builder()
+            .setMediaId("t-album")
+            .setMediaMetadata(MediaMetadata.Builder().build())
+            .build()
+        val player = mockk<Player>(relaxed = true)
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(0) } returns item
+        every { player.currentMediaItemIndex } returns 0
+        every { player.currentMediaItem } returns item
+        val replaced = slot<MediaItem>()
+        every { player.replaceMediaItem(0, capture(replaced)) } answers {
+            every { player.currentMediaItem } returns replaced.captured
+            every { player.getMediaItemAt(0) } returns replaced.captured
+        }
+        PlayerHolder.exoPlayer = player
+        PlayerHolder.player = player
+
+        tracks.upsertTracksPreserveCache(
+            listOf(
+                TrackEntity(
+                    id = "t-album",
+                    title = "Album",
+                    rgTrackGain = -3f,
+                    rgAlbumGain = -8f,
+                ),
+            ),
+        )
+        ShadowLooper.idleMainLooper()
+
+        verify { player.replaceMediaItem(0, match { true }) }
+        val extras = replaced.captured.mediaMetadata.extras!!
+        assertEquals(-3f, extras.getFloat(ReplayGainUtil.EXTRA_TRACK_GAIN), 0.001f)
+        assertEquals(-8f, extras.getFloat(ReplayGainUtil.EXTRA_ALBUM_GAIN), 0.001f)
     }
 
     @Test
