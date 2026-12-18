@@ -113,9 +113,10 @@ sizes, or sample track titles in shared docs.
 
 ### Cast follow-up options
 
-1. Client apply only (local Exo) — first cut.
-2. ND player-specific `*_rg` ffmpeg profile (Substreamer-style).
-3. Symfonium-style phone proxy DSP for Cast (expensive).
+1. Client apply only (local Exo) — first cut (shipped).
+2. ND player-specific `*_rg` ffmpeg profile (Substreamer-style) — shipped as
+   opt-in Cast ReplayGain transcode + [NAVIDROME_CAST_RG.md](NAVIDROME_CAST_RG.md).
+3. Symfonium-style phone proxy DSP for Cast (expensive) — deferred.
 
 ---
 

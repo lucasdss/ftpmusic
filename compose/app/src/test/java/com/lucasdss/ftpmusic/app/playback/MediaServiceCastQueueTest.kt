@@ -182,6 +182,8 @@ class MediaServiceCastQueueTest {
         PlayerHolder.exoPlayer = null
         PlayerHolder.isCasting = false
         PlayerHolder.castDeviceName = null
+        PlayerHolder.userVolume = 1f
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
         service.castDisconnectSnapshot = null
         service.setCastHandoffFlagsForTest(switching = false, disconnecting = false)
         CastButtonState.onDisconnectPrepare = null
@@ -1675,6 +1677,26 @@ class MediaServiceCastQueueTest {
         service.applySwitchToLocalRestore(exo, saved)
         verify { exo.seekTo(1, 9_000L) }
         verify { exo.playWhenReady = false }
+    }
+
+    @Test
+    fun `applySwitchToLocalRestore reapplies local user volume after Cast`() {
+        val exo = mockExoPlayer
+        every { exo.mediaItemCount } returns 2
+        every { exo.currentMediaItem } returns MediaItem.Builder().setMediaId("a").build()
+        PlayerHolder.isCasting = false
+        PlayerHolder.userVolume = 0.4f
+        PlayerHolder.loudnessMode = LoudnessMode.OFF
+        val saved = SavedQueueState(
+            tracks = listOf(Track("a", "A", duration = 100), Track("b", "B", duration = 100)),
+            urls = listOf("http://a", "http://b"),
+            currentIndex = 1,
+            positionMs = 9_000L,
+            isAutoplayFlags = listOf(false, true),
+        )
+        service.applySwitchToLocalRestore(exo, saved)
+        verify { exo.volume = 0.4f }
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
     }
 
     @Test

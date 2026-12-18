@@ -93,6 +93,16 @@
     <string name="player_equalizer_advanced">Advanced</string>
     <string name="player_equalizer_advanced_expand">Show advanced equalizer controls</string>
     <string name="player_equalizer_advanced_collapse">Hide advanced equalizer controls</string>
+    <string name="player_equalizer_mode">EQ mode</string>
+    <string name="player_equalizer_mode_geq">Graphic</string>
+    <string name="player_equalizer_mode_peq">Parametric</string>
+    <string name="player_equalizer_peq_freq">Freq %1$s Hz</string>
+    <string name="player_equalizer_peq_gain">Gain %1$s dB</string>
+    <string name="player_equalizer_peq_q">Q %1$s</string>
+    <string name="player_equalizer_peq_add">Add band</string>
+    <string name="player_equalizer_autoeq">Import AutoEQ / APO</string>
+    <string name="player_equalizer_autoeq_hint">Paste GraphicEQ or Filter: PK lines</string>
+    <string name="player_equalizer_autoeq_apply">Apply import</string>
     <string name="player_equalizer_preset">Preset</string>
     <string name="player_equalizer_preset_custom">Custom</string>
     <string name="player_equalizer_presets">Saved presets</string>

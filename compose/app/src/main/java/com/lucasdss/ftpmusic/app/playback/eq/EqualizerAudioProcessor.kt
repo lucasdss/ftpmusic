@@ -10,8 +10,8 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 /**
- * 10-band graphic EQ + preamp for local ExoPlayer (EQ-0.5).
- * Spec: specs/local-equalizer-spec.md
+ * Graphic EQ + optional parametric peaking bands + preamp for local ExoPlayer.
+ * Spec: specs/local-equalizer-spec.md (EQ-2 PEQ / EQ-3 AutoEQ).
  */
 @UnstableApi
 class EqualizerAudioProcessor : BaseAudioProcessor() {
@@ -20,13 +20,19 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         const val BAND_COUNT = 10
     }
 
+    enum class Mode { GEQ, PEQ }
+
     @Volatile
     private var enabled: Boolean = false
+
+    @Volatile
+    private var mode: Mode = Mode.GEQ
 
     private var sampleRateHz: Int = 0
     private var channelCount: Int = 0
     private var preampLinear: Float = 1f
     private var bandGainsDb: FloatArray = FloatArray(BAND_COUNT)
+    private var peqBands: List<ParametricBand> = emptyList()
     private var filters: Array<Biquad?> = arrayOfNulls(BAND_COUNT)
 
     @Synchronized
@@ -35,12 +41,25 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     }
 
     @Synchronized
+    fun setMode(next: Mode) {
+        mode = next
+        rebuildFilters()
+    }
+
+    @Synchronized
     fun applyProfile(preampDb: Float, bandsDb: FloatArray) {
         preampLinear = 10.0.pow((preampDb.coerceIn(-12f, 12f) / 20.0)).toFloat()
         for (i in 0 until BAND_COUNT) {
             bandGainsDb[i] = bandsDb.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
         }
-        rebuildFilters()
+        if (mode == Mode.GEQ) rebuildFilters()
+    }
+
+    @Synchronized
+    fun applyParametric(preampDb: Float, bands: List<ParametricBand>) {
+        preampLinear = 10.0.pow((preampDb.coerceIn(-12f, 12f) / 20.0)).toFloat()
+        peqBands = bands.take(ParametricBand.MAX_BANDS)
+        if (mode == Mode.PEQ) rebuildFilters()
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -93,12 +112,40 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     @Synchronized
     private fun rebuildFilters() {
         if (sampleRateHz <= 0 || channelCount <= 0) return
-        for (i in 0 until BAND_COUNT) {
-            val g = bandGainsDb[i]
-            filters[i] = if (kotlin.math.abs(g) < 0.01f) {
-                null
-            } else {
-                Biquad.peaking(sampleRateHz, BAND_HZ[i], g, q = 1.4f, channels = channelCount)
+        when (mode) {
+            Mode.GEQ -> {
+                filters = arrayOfNulls(BAND_COUNT)
+                for (i in 0 until BAND_COUNT) {
+                    val g = bandGainsDb[i]
+                    filters[i] = if (kotlin.math.abs(g) < 0.01f) {
+                        null
+                    } else {
+                        Biquad.peaking(
+                            sampleRateHz,
+                            BAND_HZ[i],
+                            g,
+                            q = 1.4f,
+                            channels = channelCount,
+                        )
+                    }
+                }
+            }
+            Mode.PEQ -> {
+                filters = arrayOfNulls(peqBands.size.coerceAtLeast(1))
+                for (i in peqBands.indices) {
+                    val band = peqBands[i]
+                    filters[i] = if (kotlin.math.abs(band.gainDb) < 0.01f) {
+                        null
+                    } else {
+                        Biquad.peaking(
+                            sampleRateHz,
+                            band.freqHz,
+                            band.gainDb,
+                            q = band.q,
+                            channels = channelCount,
+                        )
+                    }
+                }
             }
         }
     }

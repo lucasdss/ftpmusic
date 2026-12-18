@@ -62,11 +62,33 @@ class EqualizerOutputMonitor(
             } catch (_: Exception) {
                 emptyList()
             }
-            val preferred = devices
-                .filter { it.isSink }
+            val sinks = devices.filter { it.isSink }
+
+            // Wired plug forces the media route — keep above USB/BT.
+            @Suppress("DEPRECATION")
+            if (audioManager.isWiredHeadsetOn) {
+                sinks.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                }?.let { return keyFor(it) }
+                return "wired"
+            }
+            // Otherwise keep wired > USB > BT > speaker priority. Do not let
+            // isBluetoothA2dpOn / communicationDevice outrank USB.
+            val preferred = sinks
                 .sortedByDescending { priority(it.type) }
                 .firstOrNull()
-            return preferred?.let { keyFor(it) } ?: EqualizerController.OUTPUT_SPEAKER
+            if (preferred != null) return keyFor(preferred)
+
+            @Suppress("DEPRECATION")
+            if (audioManager.isBluetoothA2dpOn) {
+                return sinks.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                }?.let { keyFor(it) } ?: EqualizerController.OUTPUT_SPEAKER
+            }
+            return EqualizerController.OUTPUT_SPEAKER
         }
 
         /**

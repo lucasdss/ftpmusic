@@ -16,16 +16,25 @@ Research: [docs/REPLAYGAIN_LOUDNESS_RESEARCH.md](../docs/REPLAYGAIN_LOUDNESS_RES
 7. **Preset-first sheet:** built-in presets via dropdown with themed custom icons
    and a richer description; band sliders live under an **Advanced** expander.
 
+## Goals (EQ-2 / EQ-3)
+
+8. **Parametric mode (EQ-2):** editable peaking bands (freq / gain / Q), up to 10.
+9. **AutoEQ / APO import (EQ-3):** paste `GraphicEQ:` or `Filter:` / `Filter N:` `ON PK …` text. `OFF` filters are skipped. Paste works while EQ is off; import turns EQ on.
+10. Output monitor prefers **active route** signals (wired / A2DP / communication
+    device) over merely connected sinks.
+11. EQ SharedPreferences (`ftpmusic_equalizer`) round-trip in config backup as
+    `equalizer.json`.
+
 ## Non-goals (this cut)
 
 - Custom Daily Mix / Genre EQ binds (deferred).
 - Cast / UPnP / party web EQ.
-- PEQ / AutoEQ (EQ-2 / EQ-3).
 - Vertical faders / curve sparkline.
 - Late Night / Loudness / Small Speakers / Bass·Treble Reducer presets.
 - Raster/PNG preset art (icons are monochrome tintable vectors only).
 - Long-press tooltips, clip-warning banner, Bass Boost strength dial, Virtualizer.
 - System-EQ redirect (YouTube Music / Spotify Android pattern).
+- Full AutoEQ headphone DB bundle (paste/import only).
 
 ## Resolution
 
@@ -98,9 +107,14 @@ SharedPreferences `ftpmusic_equalizer`: legacy flat keys + JSON maps for
 | Unknown output | Load global default (flat if never seeded) |
 | Same output callback | No-op (do not clobber in-flight edits) |
 | Named preset Load | Writes into the active output profile |
-| Built-in preset Apply | Writes curve + enables EQ |
+| Built-in preset Apply | Writes curve + enables EQ; clears stale PEQ bands |
+| Mid-song EQ enable | Always sink-flushes, including when RG boost already armed the limiter |
+| Preset / AutoEQ / named Load / output enable | Arms the post-EQ soft limiter the same way as the EQ switch |
+| GraphicEQ AutoEQ import | Switches to GEQ and clears stale PEQ bands |
 | Cast | Processor still installed on local Exo; remote path unaffected |
 | Curve edited off preset | Dropdown shows Custom; description clears |
+| AutoEQ numbered Filter lines | `Filter 1: ON PK …` parses; `Filter 1: OFF PK …` is skipped |
+| Failed config restore | EQ prefs snapshot rolls back with the rest of restore |
 
 ## Success
 

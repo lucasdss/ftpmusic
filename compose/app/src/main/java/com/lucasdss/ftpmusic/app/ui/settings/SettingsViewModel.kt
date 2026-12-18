@@ -87,6 +87,9 @@ data class SettingsUiState(
         com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF,
     val loudnessCachedOnly: Boolean = false,
     val loudnessOfflineLufs: Boolean = false,
+    val loudnessReference: com.lucasdss.ftpmusic.app.playback.LoudnessReference =
+        com.lucasdss.ftpmusic.app.playback.LoudnessReference.RG18,
+    val castRgTranscode: Boolean = false,
     /** Dislike of the current song skips. Missing pref means on. */
     val dislikeSkipCurrent: Boolean = true,
     /** ADR-0135: Add to Queue placement (Apple/Spotify vs YTM). */
@@ -278,10 +281,18 @@ class SettingsViewModel @Inject constructor(
             storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY)?.toBooleanStrictOrNull() ?: false
         val resolvedLoudnessOfflineLufs =
             storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS)?.toBooleanStrictOrNull() ?: false
+        val resolvedLoudnessReference =
+            com.lucasdss.ftpmusic.app.playback.LoudnessReference.fromStorage(
+                storage.get(SecureStorage.KEY_LOUDNESS_TARGET),
+            )
+        val resolvedCastRg =
+            storage.get(SecureStorage.KEY_CAST_RG_TRANSCODE)?.toBooleanStrictOrNull() ?: false
         com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessMode = resolvedLoudnessMode
         com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessCachedOnly = resolvedLoudnessCachedOnly
         com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessOfflineLufsEnabled =
             resolvedLoudnessOfflineLufs
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs =
+            resolvedLoudnessReference.lufs
         val resolvedLoudness = resolvedLoudnessMode != com.lucasdss.ftpmusic.app.playback.LoudnessMode.OFF
         val savedSyncInterval = storage.get(SecureStorage.KEY_SYNC_INTERVAL_HOURS)?.toIntOrNull()
         val syncHours = savedSyncInterval ?: 12
@@ -334,6 +345,8 @@ class SettingsViewModel @Inject constructor(
             loudnessMode = resolvedLoudnessMode,
             loudnessCachedOnly = resolvedLoudnessCachedOnly,
             loudnessOfflineLufs = resolvedLoudnessOfflineLufs,
+            loudnessReference = resolvedLoudnessReference,
+            castRgTranscode = resolvedCastRg,
             dislikeSkipCurrent = storage.get(SecureStorage.KEY_DISLIKE_SKIP_CURRENT)
                 ?.toBooleanStrictOrNull() ?: true,
             addToQueuePlacement = com.lucasdss.ftpmusic.app.playback.AddToQueuePlacement.fromKey(
@@ -976,10 +989,29 @@ class SettingsViewModel @Inject constructor(
         reapplyLoudness()
         _state.value = _state.value.copy(loudnessOfflineLufs = enabled)
         if (enabled) {
-            com.lucasdss.ftpmusic.app.playback.loudness.OfflineLufsScheduler.enqueue(context)
+            // Re-scan escape: clear 0 dB failure sentinels so corrupt-then-fixed
+            // files re-enter the WorkManager workset.
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    trackDao.clearFailedLocalReplayGainSentinels()
+                }
+                com.lucasdss.ftpmusic.app.playback.loudness.OfflineLufsScheduler.enqueue(context)
+            }
         } else {
             com.lucasdss.ftpmusic.app.playback.loudness.OfflineLufsScheduler.cancel(context)
         }
+    }
+
+    fun setLoudnessReference(reference: com.lucasdss.ftpmusic.app.playback.LoudnessReference) {
+        if (!persist(SecureStorage.KEY_LOUDNESS_TARGET, reference.storageKey)) return
+        com.lucasdss.ftpmusic.app.playback.PlayerHolder.loudnessTargetLufs = reference.lufs
+        reapplyLoudness()
+        _state.value = _state.value.copy(loudnessReference = reference)
+    }
+
+    fun setCastRgTranscode(enabled: Boolean) {
+        if (!persist(SecureStorage.KEY_CAST_RG_TRANSCODE, enabled.toString())) return
+        _state.value = _state.value.copy(castRgTranscode = enabled)
     }
 
     private fun reapplyLoudness() {

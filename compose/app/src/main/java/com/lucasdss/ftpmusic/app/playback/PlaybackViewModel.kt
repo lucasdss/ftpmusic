@@ -704,7 +704,12 @@ class PlaybackViewModel @Inject constructor(
         val helper = authHelper
         val username = storage.get(SecureStorage.KEY_USERNAME) ?: ""
         val password = storage.get(SecureStorage.KEY_PASSWORD) ?: ""
-        return helper.buildStreamUrl(base, trackId, username, password)
+        return helper.buildStreamUrl(
+            base,
+            trackId,
+            username,
+            password,
+        )
     }
 
     /** Play a single track using the playback manager. */

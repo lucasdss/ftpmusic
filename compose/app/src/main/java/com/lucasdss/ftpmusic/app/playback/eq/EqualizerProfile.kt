@@ -3,12 +3,14 @@ package com.lucasdss.ftpmusic.app.playback.eq
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Serializable EQ curve (GEQ-0.5). */
+/** Serializable EQ curve (GEQ + optional PEQ). */
 data class EqualizerProfile(
     val enabled: Boolean = false,
     val preampDb: Float = 0f,
     val bandsDb: FloatArray = FloatArray(EqualizerAudioProcessor.BAND_COUNT),
     val name: String? = null,
+    val mode: EqualizerAudioProcessor.Mode = EqualizerAudioProcessor.Mode.GEQ,
+    val peqBands: List<ParametricBand> = emptyList(),
 ) {
     fun copyBands(): FloatArray = bandsDb.copyOf()
 
@@ -16,6 +18,10 @@ data class EqualizerProfile(
         put("enabled", enabled)
         put("preampDb", preampDb.toDouble())
         put("bands", JSONArray().apply { bandsDb.forEach { put(it.toDouble()) } })
+        put("mode", if (mode == EqualizerAudioProcessor.Mode.PEQ) "peq" else "geq")
+        if (peqBands.isNotEmpty()) {
+            put("peq", JSONArray().apply { peqBands.forEach { put(it.toJson()) } })
+        }
         if (name != null) put("name", name)
     }
 
@@ -25,7 +31,20 @@ data class EqualizerProfile(
         fun fromJson(raw: String?): EqualizerProfile? {
             if (raw.isNullOrBlank()) return null
             return try {
-                val o = JSONObject(raw)
+                val o = if (raw.trimStart().startsWith("{")) {
+                    JSONObject(raw)
+                } else {
+                    // Caller may pass an already-parsed object stringified.
+                    JSONObject(raw)
+                }
+                fromJsonObject(o)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun fromJsonObject(o: JSONObject): EqualizerProfile? {
+            return try {
                 val bands = FloatArray(EqualizerAudioProcessor.BAND_COUNT)
                 val arr = o.optJSONArray("bands")
                 if (arr != null) {
@@ -38,11 +57,24 @@ data class EqualizerProfile(
                 } else {
                     null
                 }
+                val mode = when (o.optString("mode", "geq").lowercase()) {
+                    "peq" -> EqualizerAudioProcessor.Mode.PEQ
+                    else -> EqualizerAudioProcessor.Mode.GEQ
+                }
+                val peq = ArrayList<ParametricBand>()
+                val peqArr = o.optJSONArray("peq")
+                if (peqArr != null) {
+                    for (i in 0 until peqArr.length()) {
+                        ParametricBand.fromJson(peqArr.getJSONObject(i))?.let { peq.add(it) }
+                    }
+                }
                 EqualizerProfile(
                     enabled = o.optBoolean("enabled", false),
                     preampDb = o.optDouble("preampDb", 0.0).toFloat(),
                     bandsDb = bands,
                     name = name,
+                    mode = mode,
+                    peqBands = peq,
                 )
             } catch (_: Exception) {
                 null
@@ -56,7 +88,9 @@ data class EqualizerProfile(
         return enabled == other.enabled &&
             preampDb == other.preampDb &&
             bandsDb.contentEquals(other.bandsDb) &&
-            name == other.name
+            name == other.name &&
+            mode == other.mode &&
+            peqBands == other.peqBands
     }
 
     override fun hashCode(): Int {
@@ -64,6 +98,8 @@ data class EqualizerProfile(
         result = 31 * result + preampDb.hashCode()
         result = 31 * result + bandsDb.contentHashCode()
         result = 31 * result + (name?.hashCode() ?: 0)
+        result = 31 * result + mode.hashCode()
+        result = 31 * result + peqBands.hashCode()
         return result
     }
 }

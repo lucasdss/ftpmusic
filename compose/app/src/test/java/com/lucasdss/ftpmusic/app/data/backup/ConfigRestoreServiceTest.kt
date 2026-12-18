@@ -20,6 +20,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -236,6 +237,33 @@ class ConfigRestoreServiceTest {
     }
 
     @Test
+    fun `failed restore after EQ apply rolls back equalizer prefs`() = runBlocking {
+        val eqPrefs = context.getSharedPreferences(
+            BackupKeys.EQUALIZER_PREFS_NAME,
+            android.content.Context.MODE_PRIVATE,
+        )
+        eqPrefs.edit().clear().putFloat("preamp", -4f).putBoolean("enabled", true).commit()
+        every { serverConfigStore.initialize(any()) } throws
+            IllegalStateException("server init failed")
+        val zip = writeZip(
+            includeSecrets = false,
+            secretsEnc = null,
+            prefs = """{"server_url":"https://restored"}""",
+            extraEntries = mapOf(
+                BackupKeys.ENTRY_EQUALIZER to
+                    """{"enabled":true,"preamp":6.0,"bands":"1,0,0,0,0,0,0,0,0,0"}"""
+                        .toByteArray(),
+            ),
+        )
+
+        val result = service.restoreFromUri(Uri.fromFile(zip), null)
+        assertTrue(result is BackupRestoreResult.Failed)
+        verify(exactly = 0) { restarter.restart(any()) }
+        assertEquals(-4f, eqPrefs.getFloat("preamp", 0f), 0.001f)
+        assertTrue(eqPrefs.getBoolean("enabled", false))
+    }
+
+    @Test
     fun `restart failure after swap forces process exit`() = runBlocking {
         every { restarter.restart(any()) } returns "startActivity blocked"
         every { db.close() } just Runs
@@ -299,6 +327,7 @@ class ConfigRestoreServiceTest {
         secretsEnc: String?,
         prefs: String,
         downloadIds: List<String> = emptyList(),
+        extraEntries: Map<String, ByteArray> = emptyMap(),
     ): File {
         val file = File(context.cacheDir, "ut-backup-${System.currentTimeMillis()}.zip")
         return BackupTestFixtures.writeBackupZip(
@@ -308,6 +337,7 @@ class ConfigRestoreServiceTest {
             prefs = prefs,
             downloadIds = downloadIds,
             roomDbVersion = 1,
+            extraEntries = extraEntries,
         )
     }
 }

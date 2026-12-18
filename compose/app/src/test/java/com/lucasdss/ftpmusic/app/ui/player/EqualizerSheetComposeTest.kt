@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -207,5 +208,43 @@ class EqualizerSheetComposeTest {
         composeRule.onNodeWithTag("equalizer_delete_Desk").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(EqualizerController.namedPresetNames().contains("Desk"))
+    }
+
+    @Test
+    fun `autoeq paste works while EQ is off and apply imports`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.setEnabled(ctx, false)
+
+        setContentBody(scrollable = true)
+        composeRule.onNodeWithTag("equalizer_advanced").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("equalizer_autoeq_field")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performTextInput("Filter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.4")
+        composeRule.onNodeWithTag("equalizer_autoeq_apply").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(EqualizerController.enabled)
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.eq.EqualizerAudioProcessor.Mode.PEQ,
+            EqualizerController.mode,
+        )
+    }
+
+    @Test
+    fun `advanced PEQ chip switches mode`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.setEnabled(ctx, true)
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
+
+        setContentBody(scrollable = true)
+        composeRule.onNodeWithTag("equalizer_advanced").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("equalizer_mode_peq").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            com.lucasdss.ftpmusic.app.playback.eq.EqualizerAudioProcessor.Mode.PEQ,
+            EqualizerController.mode,
+        )
     }
 }

@@ -96,8 +96,11 @@ fun EqualizerSheetContent(modifier: Modifier = Modifier) {
     var enabled by remember { mutableStateOf(EqualizerController.enabled) }
     var preamp by remember { mutableFloatStateOf(EqualizerController.preampDb) }
     var bands by remember { mutableStateOf(EqualizerController.bandsSnapshot()) }
+    var peqBands by remember { mutableStateOf(EqualizerController.peqSnapshot()) }
+    var eqMode by remember { mutableStateOf(EqualizerController.mode) }
     var named by remember { mutableStateOf(EqualizerController.namedPresetNames()) }
     var draftName by remember { mutableStateOf("") }
+    var apoDraft by remember { mutableStateOf("") }
     var presetMenuExpanded by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
     val outputLabel = EqualizerController.outputDisplayName(context)
@@ -111,6 +114,8 @@ fun EqualizerSheetContent(modifier: Modifier = Modifier) {
         enabled = EqualizerController.enabled
         preamp = EqualizerController.preampDb
         bands = EqualizerController.bandsSnapshot()
+        peqBands = EqualizerController.peqSnapshot()
+        eqMode = EqualizerController.mode
     }
 
     Column(modifier) {
@@ -163,7 +168,7 @@ fun EqualizerSheetContent(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(12.dp))
 
-        val curveKey = bands.contentHashCode() to preamp
+        val curveKey = Triple(bands.contentHashCode(), preamp, eqMode)
         val matchedBuiltin = remember(curveKey) {
             EqualizerController.Preset.entries.firstOrNull { EqualizerController.matchesPreset(it) }
         }
@@ -279,6 +284,45 @@ fun EqualizerSheetContent(modifier: Modifier = Modifier) {
                         .testTag("equalizer_bands"),
                 ) {
                     Text(
+                        stringResource(R.string.player_equalizer_mode),
+                        color = onVariant,
+                        fontSize = textLabelS(),
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag("equalizer_mode_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = eqMode == EqualizerAudioProcessor.Mode.GEQ,
+                            onClick = {
+                                EqualizerController.setMode(
+                                    context,
+                                    EqualizerAudioProcessor.Mode.GEQ,
+                                )
+                                syncFromController()
+                            },
+                            label = { Text(stringResource(R.string.player_equalizer_mode_geq)) },
+                            enabled = enabled,
+                            modifier = Modifier.testTag("equalizer_mode_geq"),
+                        )
+                        FilterChip(
+                            selected = eqMode == EqualizerAudioProcessor.Mode.PEQ,
+                            onClick = {
+                                EqualizerController.setMode(
+                                    context,
+                                    EqualizerAudioProcessor.Mode.PEQ,
+                                )
+                                syncFromController()
+                            },
+                            label = { Text(stringResource(R.string.player_equalizer_mode_peq)) },
+                            enabled = enabled,
+                            modifier = Modifier.testTag("equalizer_mode_peq"),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
                         stringResource(R.string.player_equalizer_zones),
                         color = onVariant,
                         fontSize = textLabelS(),
@@ -310,38 +354,150 @@ fun EqualizerSheetContent(modifier: Modifier = Modifier) {
                                 stateDescription = preampState
                             },
                     )
-                    EqualizerAudioProcessor.BAND_HZ.forEachIndexed { index, hz ->
-                        val hzLabel = if (hz >= 1000f) "${(hz / 1000f).toInt()}k" else "${hz.toInt()}"
-                        val role = stringResource(equalizerBandRoleRes(index))
-                        val gain = bands.getOrElse(index) { 0f }
-                        val bandA11y = stringResource(R.string.player_equalizer_band_a11y, hzLabel, role)
-                        val bandState = stringResource(
-                            R.string.player_equalizer_db_state,
-                            "%.1f".format(gain),
-                        )
-                        Text(
-                            stringResource(R.string.player_equalizer_band_label, hzLabel, role) +
-                                "  ${"%.1f".format(gain)} dB",
-                            color = onSurface,
-                            fontSize = textLabelS(),
-                        )
-                        Slider(
-                            value = gain,
-                            onValueChange = { v ->
-                                val next = bands.copyOf()
-                                next[index] = v
-                                bands = next
-                                EqualizerController.setBand(context, index, v)
-                            },
-                            valueRange = -12f..12f,
-                            enabled = enabled,
-                            modifier = Modifier
-                                .testTag("equalizer_band_$index")
-                                .semantics {
-                                    contentDescription = bandA11y
-                                    stateDescription = bandState
+                    if (eqMode == EqualizerAudioProcessor.Mode.GEQ) {
+                        EqualizerAudioProcessor.BAND_HZ.forEachIndexed { index, hz ->
+                            val hzLabel = if (hz >= 1000f) "${(hz / 1000f).toInt()}k" else "${hz.toInt()}"
+                            val role = stringResource(equalizerBandRoleRes(index))
+                            val gain = bands.getOrElse(index) { 0f }
+                            val bandA11y = stringResource(R.string.player_equalizer_band_a11y, hzLabel, role)
+                            val bandState = stringResource(
+                                R.string.player_equalizer_db_state,
+                                "%.1f".format(gain),
+                            )
+                            Text(
+                                stringResource(R.string.player_equalizer_band_label, hzLabel, role) +
+                                    "  ${"%.1f".format(gain)} dB",
+                                color = onSurface,
+                                fontSize = textLabelS(),
+                            )
+                            Slider(
+                                value = gain,
+                                onValueChange = { v ->
+                                    val next = bands.copyOf()
+                                    next[index] = v
+                                    bands = next
+                                    EqualizerController.setBand(context, index, v)
                                 },
-                        )
+                                valueRange = -12f..12f,
+                                enabled = enabled,
+                                modifier = Modifier
+                                    .testTag("equalizer_band_$index")
+                                    .semantics {
+                                        contentDescription = bandA11y
+                                        stateDescription = bandState
+                                    },
+                            )
+                        }
+                    } else {
+                        peqBands.forEachIndexed { index, band ->
+                            Text(
+                                stringResource(
+                                    R.string.player_equalizer_peq_freq,
+                                    "%.0f".format(band.freqHz),
+                                ),
+                                color = onSurface,
+                                fontSize = textLabelS(),
+                            )
+                            Slider(
+                                value = band.freqHz,
+                                onValueChange = { f ->
+                                    EqualizerController.setPeqBand(
+                                        context,
+                                        index,
+                                        band.copy(freqHz = f),
+                                    )
+                                    peqBands = EqualizerController.peqSnapshot()
+                                },
+                                valueRange = 20f..16_000f,
+                                enabled = enabled,
+                                modifier = Modifier.testTag("equalizer_peq_freq_$index"),
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.player_equalizer_peq_gain,
+                                    "%.1f".format(band.gainDb),
+                                ),
+                                color = onSurface,
+                                fontSize = textLabelS(),
+                            )
+                            Slider(
+                                value = band.gainDb,
+                                onValueChange = { g ->
+                                    EqualizerController.setPeqBand(
+                                        context,
+                                        index,
+                                        band.copy(gainDb = g),
+                                    )
+                                    peqBands = EqualizerController.peqSnapshot()
+                                },
+                                valueRange = -12f..12f,
+                                enabled = enabled,
+                                modifier = Modifier.testTag("equalizer_peq_gain_$index"),
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.player_equalizer_peq_q,
+                                    "%.2f".format(band.q),
+                                ),
+                                color = onSurface,
+                                fontSize = textLabelS(),
+                            )
+                            Slider(
+                                value = band.q,
+                                onValueChange = { q ->
+                                    EqualizerController.setPeqBand(
+                                        context,
+                                        index,
+                                        band.copy(q = q),
+                                    )
+                                    peqBands = EqualizerController.peqSnapshot()
+                                },
+                                valueRange = 0.3f..8f,
+                                enabled = enabled,
+                                modifier = Modifier.testTag("equalizer_peq_q_$index"),
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                EqualizerController.addPeqBand(context)
+                                peqBands = EqualizerController.peqSnapshot()
+                            },
+                            enabled = enabled && peqBands.size < 10,
+                            modifier = Modifier.testTag("equalizer_peq_add"),
+                        ) {
+                            Text(stringResource(R.string.player_equalizer_peq_add))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        stringResource(R.string.player_equalizer_autoeq),
+                        color = onSurface,
+                        fontSize = textLabelS(),
+                    )
+                    OutlinedTextField(
+                        value = apoDraft,
+                        onValueChange = { apoDraft = it.take(8_000) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("equalizer_autoeq_field"),
+                        // importAutoEq turns EQ on — allow paste while the switch is off.
+                        enabled = true,
+                        minLines = 3,
+                        maxLines = 6,
+                        label = { Text(stringResource(R.string.player_equalizer_autoeq_hint)) },
+                    )
+                    TextButton(
+                        onClick = {
+                            if (EqualizerController.importAutoEq(context, apoDraft)) {
+                                syncFromController()
+                                apoDraft = ""
+                            }
+                        },
+                        // importAutoEq turns EQ on — do not require the switch first.
+                        enabled = apoDraft.isNotBlank(),
+                        modifier = Modifier.testTag("equalizer_autoeq_apply"),
+                    ) {
+                        Text(stringResource(R.string.player_equalizer_autoeq_apply))
                     }
                 }
                 Spacer(Modifier.height(16.dp))

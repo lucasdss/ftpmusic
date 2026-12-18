@@ -669,7 +669,8 @@ class MediaService : MediaLibraryService() {
                     CastButtonState.connectedDeviceName.value = null
                     CastButtonState.connectingDeviceName.value = null
                     sessionWasResumed = CastSessionResumePolicy.onSessionEnded()
-                    exoPlayer?.volume = 1f
+                    // Restore slider intent — never blast to 1.0 after Cast mute.
+                    exoPlayer?.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
                     switchToLocalPlayback()
                     notificationProvider?.notifyChanged()
                 }
@@ -847,7 +848,8 @@ class MediaService : MediaLibraryService() {
                     CastButtonState.isCasting.value = false
                     CastButtonState.connectedDeviceName.value = null
                     CastButtonState.connectingDeviceName.value = null
-                    exoPlayer?.volume = 1f
+                    // Restore slider intent — never blast to 1.0 after Cast mute.
+                    exoPlayer?.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
                     switchToLocalPlayback()
                     notificationProvider?.notifyChanged()
                 }
@@ -1684,7 +1686,8 @@ class MediaService : MediaLibraryService() {
                     CastButtonState.isCasting.value = false
                     CastButtonState.connectedDeviceName.value = null
                     CastButtonState.connectingDeviceName.value = null
-                    exoPlayer?.volume = 1f
+                    // Restore slider intent — never blast to 1.0 after Cast mute.
+                    exoPlayer?.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
                     // Sole restore path: switchToLocalPlayback → applySwitchToLocalRestore
                     switchToLocalPlayback()
                     notificationProvider?.notifyChanged()
@@ -2602,9 +2605,17 @@ class MediaService : MediaLibraryService() {
 
             @OptIn(UnstableApi::class)
             val eqProcessor = EqualizerAudioProcessor()
+            val gainProcessor =
+                com.lucasdss.ftpmusic.app.playback.loudness.LoudnessGainAudioProcessor()
+            val limiterProcessor =
+                com.lucasdss.ftpmusic.app.playback.loudness.SoftLimiterAudioProcessor()
             EqualizerController.attach(eqProcessor, this)
-            // Mid-song EQ enable: Media3 only re-reads isActive() on sink flush.
-            EqualizerController.requestPipelineFlush = flush@{
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.attach(
+                gainProcessor,
+                limiterProcessor,
+            )
+            // Mid-song EQ/gain enable: Media3 only re-reads isActive() on sink flush.
+            val pipelineFlush = flush@{
                 if (PlayerHolder.isCasting) return@flush
                 val exo = PlayerHolder.exoPlayer ?: return@flush
                 try {
@@ -2612,6 +2623,9 @@ class MediaService : MediaLibraryService() {
                 } catch (_: Exception) {
                 }
             }
+            EqualizerController.requestPipelineFlush = pipelineFlush
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.requestPipelineFlush =
+                pipelineFlush
             if (eqOutputMonitor == null) {
                 eqOutputMonitor = EqualizerOutputMonitor(this, audioManager).also { it.start() }
             } else {
@@ -2623,12 +2637,15 @@ class MediaService : MediaLibraryService() {
                     enableFloatOutput: Boolean,
                     enableAudioTrackPlaybackParams: Boolean,
                 ): androidx.media3.exoplayer.audio.AudioSink {
-                    // EQ processor is PCM_16BIT-only — never enable float output here
+                    // EQ/gain/limiter are PCM_16BIT-only — never enable float output here
                     // or onConfigure throws UnhandledAudioFormatException.
+                    // Chain: EQ → RG gain → soft limiter (then Exo user volume).
                     return DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(arrayOf(eqProcessor))
+                        .setAudioProcessors(
+                            arrayOf(eqProcessor, gainProcessor, limiterProcessor),
+                        )
                         .build()
                 }
             }
@@ -2652,7 +2669,7 @@ class MediaService : MediaLibraryService() {
             // Wire CastPlayer for seamless local↔remote playback.
             val castContext = castCtx
             if (castContext != null) {
-                val converter = SubsonicMediaItemConverter(castPreferences)
+                val converter = SubsonicMediaItemConverter(castPreferences, secureStorage)
                 val remotePlayer = RemoteCastPlayer.Builder(this)
                     .setMediaItemConverter(converter)
                     .setSeekBackIncrementMs(10_000L)
@@ -2878,7 +2895,8 @@ class MediaService : MediaLibraryService() {
                 PlayerHolder.castDeviceMuted = false
                 CastButtonState.isCasting.value = false
                 CastButtonState.connectedDeviceName.value = null
-                exoPlayer?.volume = 1f
+                // Restore slider intent — never blast to 1.0 after Cast mute.
+                exoPlayer?.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
                 // 4. Switch to local playback (awaits position save, then async restore)
                 switchToLocalPlayback()
                 // 5. Tell the Cast SDK to tear down the session so its SessionManager
@@ -3082,6 +3100,7 @@ class MediaService : MediaLibraryService() {
         eqOutputMonitor?.stop()
         eqOutputMonitor = null
         EqualizerController.requestPipelineFlush = null
+        com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.requestPipelineFlush = null
         // Persist state BEFORE any cleanup. State is snapshotted synchronously
         // here; the Room writes drain async on persistenceScope (never parking
         // main — an idle-stop teardown blocking main on Room was the 09-07
@@ -4020,7 +4039,14 @@ class MediaService : MediaLibraryService() {
                             )
                         }
                         if (similar.isNotEmpty()) {
-                            val urls = similar.map { auth.buildStreamUrl(base, it.id, user, pass) }
+                            val urls = similar.map {
+                                auth.buildStreamUrl(
+                                    base,
+                                    it.id,
+                                    user,
+                                    pass,
+                                )
+                            }
                             withContext(Dispatchers.Main) {
                                 if (!canCommitContinuousPlay(loadEpoch)) return@withContext
                                 val firstNew = playbackManager.appendToContext(
@@ -4087,7 +4113,15 @@ class MediaService : MediaLibraryService() {
                     selectedIds = selected,
                     localOnly = localOnly,
                     loadTrack = { hydrated[it] },
-                    buildStreamUrl = { id -> auth.buildStreamUrl(base, id, user, pass) },
+                    buildStreamUrl = { id ->
+                        auth.buildStreamUrl(
+                            base,
+                            id,
+                            user,
+                            pass,
+                        )
+                    },
+                
                     excludedTrackIds = dislikedTrackIds,
                     excludedAlbumIds = dislikedAlbumIds,
                     excludedArtistIds = dislikedArtistIds,
@@ -4139,7 +4173,15 @@ class MediaService : MediaLibraryService() {
                     localOnly = localOnly,
                     dislikedAlbumIds = dislikedAlbumIds,
                     dislikedArtistIds = dislikedArtistIds,
-                    buildStreamUrl = { id -> auth.buildStreamUrl(base, id, user, pass) },
+                    buildStreamUrl = { id ->
+                        auth.buildStreamUrl(
+                            base,
+                            id,
+                            user,
+                            pass,
+                        )
+                    },
+                
                     maxTracks = CONTINUOUS_PLAY_FALLBACK_TARGET,
                 )
                 if (fallback != null) {
@@ -4669,7 +4711,8 @@ class MediaService : MediaLibraryService() {
         PlayerHolder.castDeviceMuted = false
         CastButtonState.isCasting.value = false
         CastButtonState.connectedDeviceName.value = null
-        exoPlayer?.volume = 1f
+        // Restore slider intent — never blast to 1.0 after Cast mute.
+        exoPlayer?.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
         switchToLocalPlayback()
         notificationProvider?.notifyChanged()
     }
@@ -4721,6 +4764,16 @@ class MediaService : MediaLibraryService() {
      */
     @VisibleForTesting
     internal fun applySwitchToLocalRestore(ep: androidx.media3.common.Player, saved: SavedQueueState?) {
+        try {
+            applySwitchToLocalRestoreInner(ep, saved)
+        } finally {
+            // While casting, applyPlaybackVolume resets DSP to identity. Seek-only
+            // restore does not fire onMediaItemTransition, so re-level here.
+            reapplyLocalLoudnessAfterCast(ep)
+        }
+    }
+
+    private fun applySwitchToLocalRestoreInner(ep: androidx.media3.common.Player, saved: SavedQueueState?) {
         val snap = castDisconnectSnapshot
         castDisconnectSnapshot = null
         if (saved == null && snap == null) return
@@ -4795,6 +4848,22 @@ class MediaService : MediaLibraryService() {
                 hasLoadedContinuation = true
             }
         }
+    }
+
+    private fun reapplyLocalLoudnessAfterCast(ep: androidx.media3.common.Player) {
+        val item = try {
+            ep.currentMediaItem
+        } catch (_: Exception) {
+            null
+        }
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = ep,
+            userVolume = PlayerHolder.userVolume,
+            item = item,
+            levelingOn = PlayerHolder.loudnessLevelingEnabled,
+            casting = PlayerHolder.isCasting,
+            allowLocalFill = PlayerHolder.loudnessOfflineLufsEnabled,
+        )
     }
 
     /**
@@ -5558,7 +5627,7 @@ class MediaService : MediaLibraryService() {
                 "ftpmusic-cast",
                 "loadFullQueue count=${allItems.size} startIdx=$startIdx pos=$position via=queueLoad",
             )
-            val converter = SubsonicMediaItemConverter(castPreferences)
+            val converter = SubsonicMediaItemConverter(castPreferences, secureStorage)
             val queueItems = allItems.map { converter.toMediaQueueItem(it) }.toTypedArray()
             val pending = rmc.queueLoad(
                 queueItems,
@@ -6562,7 +6631,7 @@ class MediaService : MediaLibraryService() {
     private fun syncRemoteQueueToLocal(rmc: RemoteMediaClient) {
         val mq = castMediaQueue ?: return
         val ep = PlayerHolder.exoPlayer ?: return
-        val converter = SubsonicMediaItemConverter(castPreferences)
+        val converter = SubsonicMediaItemConverter(castPreferences, secureStorage)
         val itemIds = mq.getItemIds() ?: return
         if (itemIds.isEmpty()) return
 
@@ -6606,7 +6675,7 @@ class MediaService : MediaLibraryService() {
             // cannot overwrite this ClearAndPlay seating.
             castDisconnectGen++
         }
-        val converter = SubsonicMediaItemConverter(castPreferences)
+        val converter = SubsonicMediaItemConverter(castPreferences, secureStorage)
         val revision = playbackManager.getLastQueueSnapshot()?.revision ?: 0L
         // CP-7: prune+append must share one optimistic revision — chain remove
         // then insert and emit a single final castAck. Running both through the

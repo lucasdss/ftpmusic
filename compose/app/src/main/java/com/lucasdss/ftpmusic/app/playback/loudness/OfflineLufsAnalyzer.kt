@@ -94,7 +94,9 @@ object OfflineLufsAnalyzer {
                 val lufs = measured[0]
                 if (!lufs.isFinite()) return null
                 val peak = measured.getOrElse(1) { 1f }.coerceAtLeast(0.001f)
-                val gain = LibEbur128.gainDbFromLufs(lufs)
+                // Always store vs ReplayGain 2.0 (−18). Apply-path remapGainDb
+                // handles −23 EBU; baking the live target here double-offsets.
+                val gain = LibEbur128.gainDbFromLufs(lufs, LibEbur128.TARGET_LUFS)
                 Result(integratedLufs = lufs, truePeakLinear = peak, gainDb = gain)
             } finally {
                 runCatching { codec.stop() }

@@ -27,10 +27,12 @@ class SubsonicAuthHelper @Inject constructor() {
         username: String,
         password: String,
         maxBitRate: Int = 320,
+        format: String? = null,
     ): String {
         val auth = buildAuthParams(username, password)
         val params = auth.entries.joinToString("&") { "${it.key}=${it.value}" }
-        return "$serverUrl/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate"
+        val formatPart = format?.takeIf { it.isNotBlank() }?.let { "&format=$it" }.orEmpty()
+        return "$serverUrl/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate$formatPart"
     }
 
     /**
@@ -43,6 +45,7 @@ class SubsonicAuthHelper @Inject constructor() {
         username: String,
         password: String,
         maxBitRate: Int = 320,
+        format: String? = null,
     ): String {
         val salt = (trackId.hashCode() and 0x7fffffff).toString()
         val token = md5("$password$salt")
@@ -54,7 +57,8 @@ class SubsonicAuthHelper @Inject constructor() {
             "c" to "ftpmusic",
             "f" to "json",
         ).joinToString("&") { "${it.first}=${it.second}" }
-        return "${serverUrl.trimEnd('/')}/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate"
+        val formatPart = format?.takeIf { it.isNotBlank() }?.let { "&format=$it" }.orEmpty()
+        return "${serverUrl.trimEnd('/')}/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate$formatPart"
     }
 
     /**

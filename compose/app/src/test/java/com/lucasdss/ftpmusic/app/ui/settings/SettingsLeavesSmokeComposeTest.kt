@@ -1,8 +1,10 @@
 package com.lucasdss.ftpmusic.app.ui.settings
 
 import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,6 +49,19 @@ class SettingsLeavesSmokeComposeTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_page_playback)).assertIsDisplayed()
         composeRule.onNodeWithTag("settings_toggle_continuous_play").performScrollTo().performClick()
         verify { vm.setContinuousPlayEnabled(false) }
+    }
+
+    @Test
+    fun `playback leaf shows Cast RG toggle while loudness is Off`() {
+        val vm = mockViewModel(SettingsUiState())
+        composeRule.setContent { PlaybackSettingsScreen(viewModel = vm) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_toggle_cast_rg_transcode")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        verify { vm.setCastRgTranscode(true) }
+        composeRule.onAllNodesWithTag("settings_toggle_loudness_cached_only").assertCountEquals(0)
     }
 
     @Test

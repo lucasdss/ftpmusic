@@ -21,19 +21,26 @@ Mixed playlists jump in loudness. Navidrome can expose OpenSubsonic
    never measures remote streams; never writes MUSIC_DIR.
 7. Automatic: album journal context → album gain; else track gain.
 8. Peak-clamp boosts; missing peak → max +6 dB boost.
+9. Reference remap −18 (RG 2.0) / −23 (EBU) — remap only, no re-scan.
+10. Positive RG via PCM **LoudnessGainAudioProcessor** (Exo volume stays user
+    intent); **SoftLimiterAudioProcessor** after EQ+gain.
+11. Mid-queue OpenSubsonic tag sync patches live Exo extras.
+12. Optional Cast RG bake-in via Navidrome `format=opus_rg` (server profiles).
 
 ## Non-goals
 
 - Client LUFS of remote streams.
-- Cast / party web leveling.
+- Party web leveling.
 - Writing tags into the music library from the app.
 - Spotify Loud/Quiet LUFS presets.
 - Mix/Genre EQ binding (EQ is separate; Symfonium per-output).
+- Symfonium-style phone-proxy Cast DSP (prefer server bake-in).
 
 ## Apply
 
-`ReplayGainUtil.applyPlaybackVolume` considers mode, album context, cached-only,
-and optional local fill. Tags win over local fill.
+`ReplayGainUtil.applyPlaybackVolume` sets `Player.volume = userVolume`, pushes
+RG linear gain into `LoudnessDsp`, and considers mode, album context,
+cached-only, target LUFS remap, and optional local fill. Tags win over local fill.
 
 ## Persistence
 
@@ -67,7 +74,16 @@ and optional local fill. Tags win over local fill.
 | Malformed OpenSubsonic RG | Non-finite gain/peak dropped at parse; clamp treats NaN as 0 dB |
 | Local PlaybackState.volume | Report `PlayerHolder.userVolume`, not Exo effective gain (avoids slider×RG compounding) |
 | Party SSE setPartyVolume | Local: set userVolume then `applyPlaybackVolume` (same as SET_VOLUME); Cast stays absolute |
+| Casting + applyPlaybackVolume | Do not write Exo volume (preserves Cast mute); reset RG DSP to identity only |
+| Cast disconnect restore | Restore Exo volume to `userVolume`, never hardcode 1.0 |
+| Offline LUFS store | Always vs −18 LUFS; apply-path `remapGainDb` handles −23 (no double offset) |
+| Soft limiter + positive RG | Soft-limit in gain stage before PCM16 write; limiter arms on boost or EQ |
+| EQ preset / AutoEQ / named load / output enable | Same limiter arm as the EQ switch; applying a preset while EQ was off must not leave boosts unlimited |
 | Auto search3 Room-empty synthesize | Parse `replayGain` into thin TrackEntity so browse extras carry tags |
+| Cast RG transcode | Toggle is visible even when local loudness is Off. Receiver URLs get `format=opus_rg` at Cast convert time; local/download URLs stay original. Changing the toggle while already casting applies on the next Cast queue convert |
+| Failed config restore | Prefs snapshot includes `ftpmusic_equalizer`; rollback restores EQ curves |
+| Cast RG MIME | Receiver contentType follows the bake-in format (`opus_rg` → ogg/opus, `mp3_rg` → mpeg), not the original file MIME |
+| Cast disconnect restore | After local seat, re-apply ReplayGain DSP; seek-only restore may not fire `onMediaItemTransition` |
 
 ## Success
 

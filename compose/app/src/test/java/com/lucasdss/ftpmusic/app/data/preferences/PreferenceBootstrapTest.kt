@@ -4,6 +4,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.network.CustomHeadersInterceptor
 import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import com.lucasdss.ftpmusic.app.playback.LoudnessMode
+import com.lucasdss.ftpmusic.app.playback.LoudnessReference
 import com.lucasdss.ftpmusic.app.playback.PlaybackManager
 import com.lucasdss.ftpmusic.app.playback.PlayerHolder
 import io.mockk.every
@@ -39,6 +40,7 @@ class PreferenceBootstrapTest {
         PlayerHolder.loudnessCachedOnly = false
         PlayerHolder.loudnessOfflineLufsEnabled = false
         PlayerHolder.loudnessAlbumContext = false
+        PlayerHolder.loudnessTargetLufs = LoudnessReference.RG18.lufs
     }
 
     private fun bootstrap() = PreferenceBootstrap(storage, playbackManager, coverArtFallback)
@@ -105,6 +107,28 @@ class PreferenceBootstrapTest {
         assertFalse(PlayerHolder.loudnessCachedOnly)
         assertFalse(PlayerHolder.loudnessOfflineLufsEnabled)
         assertFalse(PlayerHolder.loudnessAlbumContext)
+    }
+
+    @Test
+    fun `hydrateLoudnessLeveling defaults missing target to minus 18`() {
+        every { storage.get(SecureStorage.KEY_LOUDNESS_LEVELING) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_TARGET) } returns null
+        bootstrap().hydrateLoudnessLeveling()
+        assertEquals(-18f, PlayerHolder.loudnessTargetLufs, 0.001f)
+    }
+
+    @Test
+    fun `hydrateLoudnessLeveling restores ebu23 target`() {
+        every { storage.get(SecureStorage.KEY_LOUDNESS_LEVELING) } returns "track"
+        every { storage.get(SecureStorage.KEY_LOUDNESS_CACHED_ONLY) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT) } returns null
+        every { storage.get(SecureStorage.KEY_LOUDNESS_TARGET) } returns "ebu23"
+        bootstrap().hydrateLoudnessLeveling()
+        assertEquals(-23f, PlayerHolder.loudnessTargetLufs, 0.001f)
     }
 
     @Test

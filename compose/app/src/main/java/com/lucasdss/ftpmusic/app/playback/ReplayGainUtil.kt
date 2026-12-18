@@ -5,6 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.lucasdss.ftpmusic.app.data.model.Track
+import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -69,11 +70,16 @@ object ReplayGainUtil {
         return g.coerceIn(-20f, 20f)
     }
 
+    /**
+     * @param targetLufs Reference loudness for remapping RG 2.0 (−18) tags/fill.
+     *   Symfonium-style: −18 keeps tags as-is; −23 subtracts 5 dB (EBU R128).
+     */
     fun multiplierFromExtras(
         extras: Bundle?,
         mode: LoudnessMode = LoudnessMode.TRACK,
         albumContext: Boolean = false,
         allowLocalFill: Boolean = false,
+        targetLufs: Float = PlayerHolder.loudnessTargetLufs,
     ): Float {
         if (extras == null || mode == LoudnessMode.OFF) return 1f
         val trackGain = extras.getFloatOrNull(EXTRA_TRACK_GAIN)
@@ -97,7 +103,23 @@ object ReplayGainUtil {
             peak = extras.getFloatOrNull(EXTRA_LOCAL_PEAK)
         }
         if (gain == null) return 1f
-        return dbToLinear(clampReplayGainDb(gain, peak))
+        val remapped = remapGainDb(gain, targetLufs)
+        return dbToLinear(clampReplayGainDb(remapped, peak))
+    }
+
+    /**
+     * OpenSubsonic / ReplayGain 2.0 tags are relative to −18 LUFS.
+     * Remap to [targetLufs]: −18 → identity; −23 → gain − 5 dB (EBU).
+     */
+    fun remapGainDb(gainDb: Float, targetLufs: Float): Float {
+        if (!gainDb.isFinite()) return 0f
+        val target = when {
+            !targetLufs.isFinite() -> LoudnessReference.RG18.lufs
+            abs(targetLufs - LoudnessReference.EBU23.lufs) < 0.5f -> LoudnessReference.EBU23.lufs
+            else -> LoudnessReference.RG18.lufs
+        }
+        val delta = target - LoudnessReference.RG18.lufs
+        return gainDb + delta
     }
 
     fun Bundle.putReplayGainExtras(
@@ -156,7 +178,9 @@ object ReplayGainUtil {
         cachedOnly && !hasLocalAudio(extras)
 
     /**
-     * Single volume apply: [userVolume] × RG multiplier when leveling is on and not casting.
+     * Single volume apply: Exo [Player.volume] stays at [userVolume] (slider intent).
+     * ReplayGain lives in [com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp]
+     * so positive boosts can exceed the Exo 0..1 ceiling; soft limiter follows EQ+gain.
      */
     fun applyPlaybackVolume(
         exo: Player?,
@@ -168,6 +192,7 @@ object ReplayGainUtil {
         albumContext: Boolean = PlayerHolder.loudnessAlbumContext,
         cachedOnly: Boolean = PlayerHolder.loudnessCachedOnly,
         allowLocalFill: Boolean = PlayerHolder.loudnessOfflineLufsEnabled,
+        targetLufs: Float = PlayerHolder.loudnessTargetLufs,
     ) {
         // Volume apply works on any Player (ExoPlayer in production; mocks in tests).
         val player = exo ?: return
@@ -178,15 +203,24 @@ object ReplayGainUtil {
             } else {
                 mode
             }
-        if (casting || effectiveMode == LoudnessMode.OFF) {
-            player.volume = user
+        // While casting, local Exo is muted for route isolation — never restore
+        // userVolume here or phone audio leaks under Cast.
+        if (casting) {
             PlayerHolder.rgMultiplier = 1f
+            applyDspGain(1f)
+            return
+        }
+        // Slider always reports user intent; RG never compounds into Exo volume.
+        player.volume = user
+        if (effectiveMode == LoudnessMode.OFF) {
+            PlayerHolder.rgMultiplier = 1f
+            applyDspGain(1f)
             return
         }
         val extras = item?.mediaMetadata?.extras
         if (cachedOnly && !hasLocalAudio(extras)) {
-            player.volume = user
             PlayerHolder.rgMultiplier = 1f
+            applyDspGain(1f)
             return
         }
         val mult = multiplierFromExtras(
@@ -194,9 +228,18 @@ object ReplayGainUtil {
             mode = effectiveMode,
             albumContext = albumContext,
             allowLocalFill = allowLocalFill,
+            targetLufs = targetLufs,
         )
         PlayerHolder.rgMultiplier = mult
-        player.volume = (user * mult).coerceIn(0f, 1f)
+        applyDspGain(mult)
+    }
+
+    private fun applyDspGain(mult: Float) {
+        try {
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.setRgLinear(mult)
+        } catch (_: Throwable) {
+            // Unit tests / early boot may lack UnstableApi processors.
+        }
     }
 
     /**
@@ -252,17 +295,86 @@ object ReplayGainUtil {
         }
     }
 
+    /**
+     * Patch OpenSubsonic tag gains onto every Exo queue row matching [trackId],
+     * then re-apply volume if that row is current. Mirrors [refreshLocalGainOnPlayer]
+     * for mid-queue catalog sync.
+     */
+    fun refreshServerGainOnPlayer(
+        player: Player?,
+        trackId: String,
+        trackGain: Float?,
+        albumGain: Float?,
+        trackPeak: Float?,
+        albumPeak: Float?,
+    ) {
+        val p = player ?: return
+        if (trackId.isBlank()) return
+        val count = try {
+            p.mediaItemCount
+        } catch (_: Exception) {
+            return
+        }
+        var touchedCurrent = false
+        for (i in 0 until count) {
+            val item = try {
+                p.getMediaItemAt(i)
+            } catch (_: Exception) {
+                continue
+            }
+            if (item.mediaId != trackId) continue
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle())
+            fun putOrRemove(key: String, value: Float?) {
+                if (value != null) extras.putFloat(key, value) else extras.remove(key)
+            }
+            putOrRemove(EXTRA_TRACK_GAIN, trackGain)
+            putOrRemove(EXTRA_ALBUM_GAIN, albumGain)
+            if (trackPeak != null && trackPeak > 0f) {
+                extras.putFloat(EXTRA_TRACK_PEAK, trackPeak)
+            } else {
+                extras.remove(EXTRA_TRACK_PEAK)
+            }
+            if (albumPeak != null && albumPeak > 0f) {
+                extras.putFloat(EXTRA_ALBUM_PEAK, albumPeak)
+            } else {
+                extras.remove(EXTRA_ALBUM_PEAK)
+            }
+            // Tags supersede local fill on the live item.
+            extras.remove(EXTRA_LOCAL_GAIN)
+            extras.remove(EXTRA_LOCAL_PEAK)
+            val meta = item.mediaMetadata.buildUpon().setExtras(extras).build()
+            val updated = item.buildUpon().setMediaMetadata(meta).build()
+            try {
+                p.replaceMediaItem(i, updated)
+            } catch (_: Exception) {
+                continue
+            }
+            if (i == p.currentMediaItemIndex) touchedCurrent = true
+        }
+        if (touchedCurrent) {
+            applyPlaybackVolume(
+                exo = p,
+                userVolume = PlayerHolder.userVolume,
+                item = p.currentMediaItem,
+                levelingOn = PlayerHolder.loudnessLevelingEnabled,
+                casting = PlayerHolder.isCasting,
+            )
+        }
+    }
+
     /** @deprecated Use [applyPlaybackVolume]. Kept for older call sites/tests. */
     fun applyReplayGain(player: Player?, trackGain: Float?, albumGain: Float?) {
         val exo = player as? ExoPlayer ?: return
+        val user = PlayerHolder.userVolume.coerceIn(0f, 1f)
+        exo.volume = user
         val gain = selectGain(trackGain, albumGain) ?: run {
-            exo.volume = PlayerHolder.userVolume.coerceIn(0f, 1f)
             PlayerHolder.rgMultiplier = 1f
+            applyDspGain(1f)
             return
         }
         val mult = dbToLinear(clampReplayGainDb(gain, null))
         PlayerHolder.rgMultiplier = mult
-        exo.volume = (PlayerHolder.userVolume.coerceIn(0f, 1f) * mult).coerceIn(0f, 1f)
+        applyDspGain(mult)
     }
 
     private fun Bundle.getFloatOrNull(key: String): Float? {

@@ -1,6 +1,9 @@
 package com.lucasdss.ftpmusic.app.playback.eq
 
 import androidx.media3.common.util.UnstableApi
+import com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp
+import com.lucasdss.ftpmusic.app.playback.loudness.LoudnessGainAudioProcessor
+import com.lucasdss.ftpmusic.app.playback.loudness.SoftLimiterAudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,6 +22,7 @@ class EqualizerControllerTest {
     @Before
     fun resetEq() {
         EqualizerController.resetForTests(RuntimeEnvironment.getApplication())
+        LoudnessDsp.resetForTests()
     }
 
     @Test
@@ -32,6 +36,86 @@ class EqualizerControllerTest {
         assertEquals(1, flushes)
         EqualizerController.setEnabled(ctx, true)
         assertEquals(1, flushes)
+    }
+
+    @Test
+    fun `setEnabled off to on flushes even when RG boost already armed limiter`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(2f)
+        assertTrue(limiter.isEnabled())
+        var eqFlushes = 0
+        var dspFlushes = 0
+        EqualizerController.requestPipelineFlush = { eqFlushes++ }
+        LoudnessDsp.requestPipelineFlush = { dspFlushes++ }
+        EqualizerController.setEnabled(ctx, false)
+        EqualizerController.setEnabled(ctx, true)
+        assertEquals(1, eqFlushes)
+        assertEquals(0, dspFlushes)
+    }
+
+    @Test
+    fun `applyPreset arms limiter when EQ was off`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        assertFalse(limiter.isEnabled())
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        assertTrue(EqualizerController.enabled)
+        assertTrue(limiter.isEnabled())
+    }
+
+    @Test
+    fun `importAutoEq arms limiter when EQ was off`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        val ok = EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.4",
+        )
+        assertTrue(ok)
+        assertTrue(limiter.isEnabled())
+    }
+
+    @Test
+    fun `loadNamedPreset arms limiter when EQ was off`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        EqualizerController.saveNamedPreset(ctx, "BassSave")
+        EqualizerController.setEnabled(ctx, false)
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(1f)
+        assertFalse(limiter.isEnabled())
+        EqualizerController.loadNamedPreset(ctx, "BassSave")
+        assertTrue(EqualizerController.enabled)
+        assertTrue(limiter.isEnabled())
+        EqualizerController.deleteNamedPreset(ctx, "BassSave")
+    }
+
+    @Test
+    fun `output switch that enables EQ arms limiter`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
+        EqualizerController.setEnabled(ctx, false)
+        EqualizerController.onOutputChanged(ctx, "bt:eq-on")
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
+        EqualizerController.setEnabled(ctx, false)
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(1f)
+        assertFalse(limiter.isEnabled())
+        EqualizerController.onOutputChanged(ctx, "bt:eq-on")
+        assertTrue(EqualizerController.enabled)
+        assertTrue(limiter.isEnabled())
     }
 
     @Test
@@ -216,6 +300,123 @@ class EqualizerControllerTest {
         assertTrue(EqualizerController.isActiveCurve())
         EqualizerController.setEnabled(ctx, false)
         assertFalse(EqualizerController.isActiveCurve())
+    }
+
+    @Test
+    fun `PEQ import is active even when GEQ bands are flat`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val ok = EqualizerController.importAutoEq(
+            ctx,
+            "Preamp: -2.0 dB\nFilter: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.4",
+        )
+        assertTrue(ok)
+        assertEquals(EqualizerAudioProcessor.Mode.PEQ, EqualizerController.mode)
+        assertTrue(EqualizerController.isActiveCurve())
+        assertFalse(EqualizerController.isFlat())
+    }
+
+    @Test
+    fun `loadNamedPreset forces GEQ profile over live PEQ filters`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        EqualizerController.saveNamedPreset(ctx, "BassSave")
+        EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 80 Hz Gain 6.0 dB Q 1.2",
+        )
+        assertEquals(EqualizerAudioProcessor.Mode.PEQ, EqualizerController.mode)
+        EqualizerController.loadNamedPreset(ctx, "BassSave")
+        assertEquals(EqualizerAudioProcessor.Mode.GEQ, EqualizerController.mode)
+        assertTrue(EqualizerController.bandsSnapshot()[0] > 0f)
+        EqualizerController.deleteNamedPreset(ctx, "BassSave")
+    }
+
+    @Test
+    fun `saveNamedPreset in PEQ persists mode and peq bands`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 500 Hz Gain 3.0 dB Q 1.0",
+        )
+        EqualizerController.saveNamedPreset(ctx, "PeqSave")
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
+        EqualizerController.loadNamedPreset(ctx, "PeqSave")
+        assertEquals(EqualizerAudioProcessor.Mode.PEQ, EqualizerController.mode)
+        assertTrue(EqualizerController.peqSnapshot().any { it.gainDb > 0f })
+        EqualizerController.deleteNamedPreset(ctx, "PeqSave")
+    }
+
+    @Test
+    fun `flat preset clears stale PEQ bands`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 80 Hz Gain 6.0 dB Q 1.2",
+        )
+        assertTrue(EqualizerController.peqSnapshot().any { it.gainDb > 1f })
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
+        assertEquals(EqualizerAudioProcessor.Mode.GEQ, EqualizerController.mode)
+        assertTrue(EqualizerController.peqSnapshot().all { kotlin.math.abs(it.gainDb) < 0.01f })
+        EqualizerController.setMode(ctx, EqualizerAudioProcessor.Mode.PEQ)
+        assertTrue(EqualizerController.isFlat())
+    }
+
+    @Test
+    fun `builtin preset does not match while in PEQ mode`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.applyPreset(ctx, EqualizerController.Preset.BASS_BOOST)
+        assertTrue(EqualizerController.matchesPreset(EqualizerController.Preset.BASS_BOOST))
+        EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.4",
+        )
+        assertEquals(EqualizerAudioProcessor.Mode.PEQ, EqualizerController.mode)
+        assertFalse(EqualizerController.matchesPreset(EqualizerController.Preset.BASS_BOOST))
+    }
+
+    @Test
+    fun `graphicEQ import clears stale PEQ bands`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.importAutoEq(
+            ctx,
+            "Filter: ON PK Fc 80 Hz Gain 6.0 dB Q 1.2",
+        )
+        assertTrue(EqualizerController.peqSnapshot().any { it.gainDb > 1f })
+        val ok = EqualizerController.importAutoEq(
+            ctx,
+            "GraphicEQ: 31 2.0; 62 1.0; 125 0.0; 250 -1.0; 500 0; 1000 1; 2000 2; 4000 1; 8000 0; 16000 -1",
+        )
+        assertTrue(ok)
+        assertEquals(EqualizerAudioProcessor.Mode.GEQ, EqualizerController.mode)
+        EqualizerController.setMode(ctx, EqualizerAudioProcessor.Mode.PEQ)
+        assertTrue(EqualizerController.peqSnapshot().all { kotlin.math.abs(it.gainDb) < 0.01f })
+    }
+
+    @Test
+    fun `attach loads legacy flat prefs onto processor`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        EqualizerController.resetForTests(ctx)
+        ctx.getSharedPreferences("ftpmusic_equalizer", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("enabled", true)
+            .putFloat("preamp", -2f)
+            .putString("bands", "3,0,0,0,0,0,0,0,0,-1")
+            .commit()
+        val processor = EqualizerAudioProcessor()
+        EqualizerController.attach(processor, ctx)
+        assertTrue(EqualizerController.enabled)
+        assertEquals(-2f, EqualizerController.preampDb, 0.01f)
+        assertEquals(3f, EqualizerController.bandsSnapshot()[0], 0.01f)
+        assertEquals(-1f, EqualizerController.bandsSnapshot()[9], 0.01f)
+        processor.configure(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                44_100,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_16BIT,
+            ),
+        )
+        processor.flush()
+        assertTrue(processor.isActive)
     }
 }
 

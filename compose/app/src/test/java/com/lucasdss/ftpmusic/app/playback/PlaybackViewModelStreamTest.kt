@@ -51,9 +51,11 @@ class PlaybackViewModelStreamTest {
                 mockk(relaxed = true), // playlistRepository
 
             )
+        every { storage.get(SecureStorage.KEY_CAST_RG_TRANSCODE) } returns "true"
         val url = viewModel.buildStreamUrl("track123")
 
         assertTrue(url.isNotEmpty())
+        assertFalse(url.contains("format="))
     }
 
     @Test

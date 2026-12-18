@@ -57,6 +57,13 @@ object PlayerHolder {
     var loudnessOfflineLufsEnabled: Boolean = false
 
     /**
+     * Target LUFS for RG remap (−18 RG 2.0 or −23 EBU). Tags and offline LUFS
+     * fill stay relative to −18; apply path remaps (no re-scan on target change).
+     */
+    @Volatile
+    var loudnessTargetLufs: Float = LoudnessReference.RG18.lufs
+
+    /**
      * True while the active queue context is an album (journal type `album`).
      * Drives [LoudnessMode.AUTOMATIC] track vs album selection.
      */

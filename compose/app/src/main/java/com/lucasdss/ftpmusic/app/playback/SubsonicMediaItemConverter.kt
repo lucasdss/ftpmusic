@@ -7,6 +7,7 @@ import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaQueueItem
 import com.google.android.gms.cast.MediaTrack
+import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,8 +26,10 @@ import javax.inject.Singleton
  */
 @Singleton
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class SubsonicMediaItemConverter @Inject constructor(private val castPreferences: CastPreferences) :
-    MediaItemConverter {
+class SubsonicMediaItemConverter @Inject constructor(
+    private val castPreferences: CastPreferences,
+    private val secureStorage: SecureStorage? = null,
+) : MediaItemConverter {
 
     override fun toMediaQueueItem(item: MediaItem): MediaQueueItem =
         toMediaQueueItem(item, assignItemId = true)
@@ -41,14 +44,7 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
      */
     fun toMediaQueueItem(item: MediaItem, assignItemId: Boolean): MediaQueueItem {
         val mediaId = item.mediaId
-        val uriStr = item.localConfiguration?.uri?.toString() ?: ""
-        val mimeType = resolveMimeType(item)
-
-        // Extract the remote Subsonic URL from legacy proxy URLs (direct URLs pass through)
-        val remoteUrl = extractRemoteUrl(uriStr) ?: uriStr
-
-        // Resolve the final Cast URL based on preferences
-        val castUrl = resolveCastUrl(mediaId, remoteUrl)
+        val (castUrl, mimeType) = resolveReceiverPlayback(item)
 
         // Cast receiver uses streamDuration to calculate remaining time,
         // which drives preload (preloadTime fires when remaining ≤ preloadTime).
@@ -101,11 +97,7 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
 
         // Tier 3 LAN proxy URLs die when the Cast session ends — unwrap the embedded
         // remote URL so local playback doesn't point at a dead proxy.
-        val localUrl = if (castUrl.contains(":9000/stream") && castUrl.contains("url=")) {
-            extractRemoteUrl(castUrl) ?: castUrl
-        } else {
-            castUrl
-        }
+        val localUrl = localUrlFromCastContentId(castUrl)
 
         // Extract track ID — prefer customData (set by CastQueueWindow), fall back to URL
         val trackId = queueItem.customData?.let { cd ->
@@ -169,6 +161,38 @@ class SubsonicMediaItemConverter @Inject constructor(private val castPreferences
     internal fun resolveCastUrlFromProxy(proxyUrl: String, mediaId: String): String {
         val remoteUrl = extractRemoteUrl(proxyUrl) ?: proxyUrl
         return resolveCastUrl(mediaId, remoteUrl)
+    }
+
+    /**
+     * Receiver URL + MIME for [item]. Cast SDK [MediaInfo.contentId] is empty
+     * in plain JVM unit tests, so tests assert this path instead.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun resolveReceiverPlayback(item: MediaItem): Pair<String, String> {
+        val uriStr = item.localConfiguration?.uri?.toString() ?: ""
+        val remoteUrl = extractRemoteUrl(uriStr) ?: uriStr
+        val format = CastRgStreamPolicy.streamFormat(secureStorage)
+        val remoteForCast = CastRgStreamPolicy.withStreamFormat(remoteUrl, format)
+        val castUrl = resolveCastUrl(item.mediaId, remoteForCast)
+        val formatApplied = format != null &&
+            (remoteForCast.contains("format=$format") || castUrl.contains("format=$format"))
+        val mimeType = if (formatApplied) {
+            CastRgStreamPolicy.mimeTypeForFormat(format) ?: resolveMimeType(item)
+        } else {
+            resolveMimeType(item)
+        }
+        return castUrl to mimeType
+    }
+
+    /** Unwrap Tier-3 proxy URLs and strip Cast RG `format=` for Dual/Exo restore. */
+    @androidx.annotation.VisibleForTesting
+    internal fun localUrlFromCastContentId(castUrl: String): String {
+        val unwrapped = if (castUrl.contains(":9000/stream") && castUrl.contains("url=")) {
+            extractRemoteUrl(castUrl) ?: castUrl
+        } else {
+            castUrl
+        }
+        return CastRgStreamPolicy.stripStreamFormat(unwrapped)
     }
 
     /**

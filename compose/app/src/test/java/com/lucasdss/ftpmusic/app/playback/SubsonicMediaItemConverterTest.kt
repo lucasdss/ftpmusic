@@ -10,7 +10,12 @@ import java.net.URLEncoder
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SubsonicMediaItemConverterTest {
 
     private lateinit var prefs: SharedPreferences
@@ -189,6 +194,67 @@ class SubsonicMediaItemConverterTest {
         )
         assertTrue(forInsert.autoplay)
         assertEquals(45.0, forInsert.preloadTime, 0.01)
+    }
+
+    @Test
+    fun `cast queue item appends opus_rg while casting and restore strips format`() {
+        PlayerHolder.isCasting = true
+        try {
+            val storage = mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>()
+            every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_TRANSCODE) } returns "true"
+            every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_FORMAT) } returns null
+            val rgConverter = SubsonicMediaItemConverter(castPreferences, storage)
+            val original = "https://music.example.com/rest/stream?id=track-rg&u=user&t=tok"
+            val item = androidx.media3.common.MediaItem.Builder()
+                .setMediaId("track-rg")
+                .setUri(original)
+                .setMimeType("audio/flac")
+                .build()
+            // Cast SDK MediaInfo.contentId is empty on the JVM; assert the
+            // converter URL path that production feeds into MediaInfo.Builder.
+            val (castUrl, mime) = rgConverter.resolveReceiverPlayback(item)
+            assertTrue("expected format=opus_rg in $castUrl", castUrl.contains("format=opus_rg"))
+            assertEquals("audio/ogg;codecs=opus", mime)
+            assertEquals(
+                "Dual/Exo URI must stay original so disconnect cannot double-apply RG",
+                original,
+                item.localConfiguration?.uri?.toString(),
+            )
+            val restored = rgConverter.localUrlFromCastContentId(castUrl)
+            assertFalse(restored.contains("format="))
+            assertTrue(restored.contains("id=track-rg"))
+        } finally {
+            PlayerHolder.isCasting = false
+        }
+    }
+
+    @Test
+    fun `cast RG format is skipped for local cache files and when not casting`() {
+        val storage = mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>()
+        every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_TRANSCODE) } returns "true"
+        every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_CAST_RG_FORMAT) } returns "mp3_rg"
+        val rgConverter = SubsonicMediaItemConverter(castPreferences, storage)
+        val cached = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("cached")
+            .setUri("file:///data/cache/cached.flac")
+            .setMimeType("audio/flac")
+            .build()
+        PlayerHolder.isCasting = true
+        try {
+            val (castUrl, mime) = rgConverter.resolveReceiverPlayback(cached)
+            assertFalse(castUrl.contains("format="))
+            assertEquals("audio/flac", mime)
+        } finally {
+            PlayerHolder.isCasting = false
+        }
+        val remote = androidx.media3.common.MediaItem.Builder()
+            .setMediaId("remote")
+            .setUri("https://music.example.com/rest/stream?id=remote&u=user")
+            .setMimeType("audio/flac")
+            .build()
+        val (localCastUrl, localMime) = rgConverter.resolveReceiverPlayback(remote)
+        assertFalse(localCastUrl.contains("format="))
+        assertEquals("audio/flac", localMime)
     }
 
     @Test

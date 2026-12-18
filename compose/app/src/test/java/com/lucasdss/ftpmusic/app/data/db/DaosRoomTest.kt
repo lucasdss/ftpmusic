@@ -1129,6 +1129,37 @@ class DaosRoomTest {
     }
 
     @Test
+    fun `clearFailedLocalReplayGainSentinels requeues 0 dB peak-null untagged rows`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(
+            TrackEntity(
+                id = "failed",
+                title = "F",
+                cachedFilePath = "/c/f",
+                isDownloaded = true,
+                rgLocalGain = 0f,
+                rgLocalPeak = null,
+            ),
+        )
+        tracks.upsert(
+            TrackEntity(
+                id = "ok-fill",
+                title = "O",
+                cachedFilePath = "/c/o",
+                isDownloaded = true,
+                rgLocalGain = 0f,
+                rgLocalPeak = 0.8f,
+            ),
+        )
+        assertTrue(tracks.getTracksNeedingLocalLufs(10).isEmpty())
+        val cleared = tracks.clearFailedLocalReplayGainSentinels()
+        assertEquals(1, cleared)
+        assertNull(tracks.getTrack("failed")!!.rgLocalGain)
+        assertEquals(0.8f, tracks.getTrack("ok-fill")!!.rgLocalPeak)
+        assertEquals(listOf("failed"), tracks.getTracksNeedingLocalLufs(10).map { it.id })
+    }
+
+    @Test
     fun `starred paging page0 and page1 are disjoint and short page clears hasMore`() = runBlocking {
         val tracks = db.trackDao()
         val base = 1_700_000_000_000L

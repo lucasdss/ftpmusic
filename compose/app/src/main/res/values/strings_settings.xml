@@ -267,7 +267,14 @@
     <string name="settings_playback_loudness_cached_only">Cached and downloads only</string>
     <string name="settings_playback_loudness_cached_only_sub">Apply leveling only when the track is cached or downloaded on this device</string>
     <string name="settings_playback_loudness_offline_lufs">Estimate loudness for downloads missing ReplayGain</string>
-    <string name="settings_playback_loudness_offline_lufs_sub">Optional on-device scan of local files without tags. Does not upload audio or rewrite the library.</string>
+    <string name="settings_playback_loudness_offline_lufs_sub">Optional on-device scan of local files without tags. Does not upload audio or rewrite the library. Turning on retries failed estimates.</string>
+    <string name="settings_playback_loudness_reference">Loudness reference</string>
+    <string name="settings_playback_loudness_reference_rg18">ReplayGain (−18 LUFS)</string>
+    <string name="settings_playback_loudness_reference_rg18_sub">Standard ReplayGain 2.0 / OpenSubsonic tags as written</string>
+    <string name="settings_playback_loudness_reference_ebu23">EBU R128 (−23 LUFS)</string>
+    <string name="settings_playback_loudness_reference_ebu23_sub">5 dB quieter remap of the same tags (broadcast reference)</string>
+    <string name="settings_playback_cast_rg">Cast ReplayGain transcode</string>
+    <string name="settings_playback_cast_rg_sub">When casting, request a Navidrome player format that bakes ReplayGain into the stream (requires server opus_rg / mp3_rg profiles)</string>
     <string name="settings_playback_dislike_skip">Skip on dislike</string>
     <string name="settings_playback_dislike_skip_sub">Disliking the song that is playing skips to the next one.</string>
     <string name="settings_playback_overwrite">Queue Overwrite</string>

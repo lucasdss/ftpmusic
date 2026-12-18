@@ -57,6 +57,20 @@ interface TrackDao {
     )
     suspend fun setLocalReplayGain(trackId: String, gain: Float, peak: Float?)
 
+    /**
+     * Clear 0 dB failure sentinels (gain=0, peak NULL, still untagged) so offline
+     * LUFS can re-enter the workset after a corrupt decode or user retry.
+     */
+    @Query(
+        """
+        UPDATE tracks SET rg_local_gain = NULL, rg_local_peak = NULL
+        WHERE rg_track_gain IS NULL AND rg_album_gain IS NULL
+          AND rg_local_gain = 0 AND rg_local_peak IS NULL
+          AND cached_file_path IS NOT NULL AND cached_file_path != ''
+        """,
+    )
+    suspend fun clearFailedLocalReplayGainSentinels(): Int
+
     /** Genre-only projection — waveform scrubber avoids SELECT * on track change. */
     @Query("SELECT genre FROM tracks WHERE id = :trackId")
     suspend fun getGenre(trackId: String): String?
@@ -358,17 +372,22 @@ interface TrackDao {
     suspend fun upsertTracksPreserveCache(incoming: List<TrackEntity>) {
         if (incoming.isEmpty()) return
         val merged = ArrayList<TrackEntity>(incoming.size)
+        val tagArrivals = ArrayList<TrackEntity>()
         for (chunk in incoming.chunked(SQLITE_IN_CHUNK)) {
             val existing = getTracksByIds(chunk.map { it.id }).associateBy { it.id }
             for (row in chunk) {
                 val old = existing[row.id]
                 merged.add(
                     if (old == null) {
+                        if (row.rgTrackGain != null || row.rgAlbumGain != null) {
+                            tagArrivals.add(row)
+                        }
                         row
                     } else {
                         val tagsArrived =
                             row.rgTrackGain != null || row.rgAlbumGain != null
-                        old.copy(
+                        val hadTags = old.rgTrackGain != null || old.rgAlbumGain != null
+                        val mergedRow = old.copy(
                             title = row.title.ifBlank { old.title },
                             artist = row.artist ?: old.artist,
                             album = row.album ?: old.album,
@@ -393,11 +412,25 @@ interface TrackDao {
                             rgLocalGain = if (tagsArrived) null else old.rgLocalGain,
                             rgLocalPeak = if (tagsArrived) null else old.rgLocalPeak,
                         )
+                        // Patch live queue when tags newly appear or change.
+                        if (tagsArrived && (
+                                !hadTags ||
+                                    row.rgTrackGain != old.rgTrackGain ||
+                                    row.rgAlbumGain != old.rgAlbumGain
+                                )
+                        ) {
+                            tagArrivals.add(mergedRow)
+                        }
+                        mergedRow
                     },
                 )
             }
         }
         upsertAll(merged)
+        if (tagArrivals.isNotEmpty()) {
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessQueuePatcher
+                .onServerTagsMerged(tagArrivals)
+        }
     }
 
     @Query("SELECT * FROM tracks WHERE musicbrainz_id = :mbid LIMIT 1")

@@ -82,6 +82,9 @@ object BackupKeys {
         SecureStorage.KEY_LOUDNESS_CACHED_ONLY,
         SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS,
         SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT,
+        SecureStorage.KEY_LOUDNESS_TARGET,
+        SecureStorage.KEY_CAST_RG_TRANSCODE,
+        SecureStorage.KEY_CAST_RG_FORMAT,
         SecureStorage.KEY_AA_CONNECT_ALERT_ENABLED,
         SecureStorage.KEY_AA_SEEN_CONTROLLERS,
         SecureStorage.KEY_LISTEN_HISTORY_SEEDED,
@@ -89,4 +92,10 @@ object BackupKeys {
 
     const val CAST_FROM_PHONE = "cast.cast_from_phone"
     const val CAST_USE_HTTP = "cast.cast_use_http"
+
+    /** SharedPreferences name for local EQ curves (exported as equalizer.json). */
+    const val EQUALIZER_PREFS_NAME = "ftpmusic_equalizer"
+
+    /** Zip entry for EQ SharedPreferences dump. */
+    const val ENTRY_EQUALIZER = "equalizer.json"
 }

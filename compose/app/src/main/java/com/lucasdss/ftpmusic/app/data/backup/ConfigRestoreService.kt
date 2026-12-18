@@ -94,6 +94,7 @@ class ConfigRestoreService @Inject constructor(
             snapshot = snapshotPrefs()
             try {
                 applyPrefs(ready.prefsJson)
+                EqualizerPrefsBackup.apply(context, ready.equalizerJson)
                 if (ready.secretsJson != null) {
                     applySecrets(ready.secretsJson)
                 } else {
@@ -194,6 +195,7 @@ class ConfigRestoreService @Inject constructor(
             val prefsJson: JSONObject,
             val secretsJson: JSONObject?,
             val dbFile: File,
+            val equalizerJson: JSONObject? = null,
         ) : PrepareResult()
 
         data class Failed(val message: String) : PrepareResult()
@@ -264,7 +266,17 @@ class ConfigRestoreService @Inject constructor(
                 return PrepareResult.Failed(dbCheck.message)
             is BackupDatabaseValidator.Result.Ok -> Unit
         }
-        return PrepareResult.Ready(manifest, prefsJson, secretsJson, dbFile)
+        val eqFile = File(extracted, BackupKeys.ENTRY_EQUALIZER)
+        val equalizerJson = if (eqFile.isFile) {
+            try {
+                JSONObject(eqFile.readText(Charsets.UTF_8))
+            } catch (e: Exception) {
+                return PrepareResult.Failed("Invalid equalizer.json: ${e.message}")
+            }
+        } else {
+            null
+        }
+        return PrepareResult.Ready(manifest, prefsJson, secretsJson, dbFile, equalizerJson)
     }
 
     private data class PrefsSnapshot(
@@ -272,6 +284,7 @@ class ConfigRestoreService @Inject constructor(
         val secrets: Map<String, String?>,
         val castFromPhone: Boolean,
         val castUseHttp: Boolean,
+        val equalizer: JSONObject,
     )
 
     private fun snapshotPrefs(): PrefsSnapshot {
@@ -282,6 +295,7 @@ class ConfigRestoreService @Inject constructor(
             secrets = secrets,
             castFromPhone = castPreferences.castFromPhone,
             castUseHttp = castPreferences.useHttpForCast,
+            equalizer = EqualizerPrefsBackup.snapshot(context),
         )
     }
 
@@ -307,6 +321,7 @@ class ConfigRestoreService @Inject constructor(
 
             castPreferences.castFromPhone = snapshot.castFromPhone
             castPreferences.useHttpForCast = snapshot.castUseHttp
+            EqualizerPrefsBackup.restoreSnapshot(context, snapshot.equalizer)
             serverConfigStore.initialize(force = true)
         } catch (e: Exception) {
             Log.w(TAG, "snapshot restore failed: ${e.message}")

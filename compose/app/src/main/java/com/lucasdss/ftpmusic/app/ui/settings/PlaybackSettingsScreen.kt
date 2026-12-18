@@ -250,7 +250,43 @@ fun PlaybackSettingsScreen(
                         onToggle = { viewModel.setLoudnessOfflineLufs(it) },
                         testTagId = "settings_toggle_loudness_offline_lufs",
                     )
+                    Text(
+                        stringResource(R.string.settings_playback_loudness_reference),
+                        color = Color(0xFF888888),
+                        fontSize = textLabelS(),
+                        modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
+                    )
+                    OverwriteBehaviorOption(
+                        label = stringResource(R.string.settings_playback_loudness_reference_rg18),
+                        subtitle = stringResource(R.string.settings_playback_loudness_reference_rg18_sub),
+                        selected = state.loudnessReference ==
+                            com.lucasdss.ftpmusic.app.playback.LoudnessReference.RG18,
+                        onClick = {
+                            viewModel.setLoudnessReference(
+                                com.lucasdss.ftpmusic.app.playback.LoudnessReference.RG18,
+                            )
+                        },
+                    )
+                    OverwriteBehaviorOption(
+                        label = stringResource(R.string.settings_playback_loudness_reference_ebu23),
+                        subtitle = stringResource(R.string.settings_playback_loudness_reference_ebu23_sub),
+                        selected = state.loudnessReference ==
+                            com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23,
+                        onClick = {
+                            viewModel.setLoudnessReference(
+                                com.lucasdss.ftpmusic.app.playback.LoudnessReference.EBU23,
+                            )
+                        },
+                    )
                 }
+                // Cast bake-in is independent of local loudness mode (default Off).
+                SectionToggleRow(
+                    label = stringResource(R.string.settings_playback_cast_rg),
+                    subtitle = stringResource(R.string.settings_playback_cast_rg_sub),
+                    checked = state.castRgTranscode,
+                    onToggle = { viewModel.setCastRgTranscode(it) },
+                    testTagId = "settings_toggle_cast_rg_transcode",
+                )
                 SectionToggleRow(
                     label = stringResource(R.string.settings_playback_dislike_skip),
                     subtitle = stringResource(R.string.settings_playback_dislike_skip_sub),

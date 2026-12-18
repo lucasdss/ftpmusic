@@ -39,6 +39,10 @@ class PreferenceBootstrap @Inject constructor(
             storage.get(SecureStorage.KEY_LOUDNESS_OFFLINE_LUFS)?.toBooleanStrictOrNull() ?: false
         PlayerHolder.loudnessAlbumContext =
             storage.get(SecureStorage.KEY_LOUDNESS_ALBUM_CONTEXT)?.toBooleanStrictOrNull() ?: false
+        PlayerHolder.loudnessTargetLufs =
+            com.lucasdss.ftpmusic.app.playback.LoudnessReference.fromStorage(
+                storage.get(SecureStorage.KEY_LOUDNESS_TARGET),
+            ).lufs
     }
 
     fun hydrateCustomHeaders() {

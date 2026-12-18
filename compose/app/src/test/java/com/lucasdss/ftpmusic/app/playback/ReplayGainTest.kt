@@ -33,6 +33,8 @@ class ReplayGainTest {
         PlayerHolder.loudnessOfflineLufsEnabled = false
         PlayerHolder.loudnessAlbumContext = false
         PlayerHolder.isCasting = false
+        PlayerHolder.loudnessTargetLufs = LoudnessReference.RG18.lufs
+        com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.resetForTests()
     }
 
     private fun mediaItem(id: String, extras: Bundle?): MediaItem {
@@ -293,7 +295,7 @@ class ReplayGainTest {
     }
 
     @Test
-    fun `applyPlaybackVolume casting resets multiplier to identity`() {
+    fun `applyPlaybackVolume casting resets multiplier without touching Exo mute`() {
         val player = mockk<Player>(relaxed = true)
         val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
         ReplayGainUtil.applyPlaybackVolume(
@@ -304,8 +306,44 @@ class ReplayGainTest {
             casting = true,
             mode = LoudnessMode.TRACK,
         )
-        verify { player.volume = 0.8f }
+        // Cast path must not undo MediaService's local Exo mute.
+        verify(exactly = 0) { player.volume = match { true } }
         assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+        assertEquals(
+            1f,
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.currentRgLinear(),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `leaving cast reapply restores multiplier and user volume`() {
+        val player = mockk<Player>(relaxed = true)
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
+        val item = mediaItem("t1", extras)
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 0.8f,
+            item = item,
+            levelingOn = true,
+            casting = true,
+            mode = LoudnessMode.TRACK,
+        )
+        assertEquals(1f, PlayerHolder.rgMultiplier, 0.001f)
+        ReplayGainUtil.applyPlaybackVolume(
+            exo = player,
+            userVolume = 0.8f,
+            item = item,
+            levelingOn = true,
+            casting = false,
+            mode = LoudnessMode.TRACK,
+        )
+        verify { player.volume = 0.8f }
+        assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
+        assertTrue(
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.currentRgLinear()
+                in 0.49f..0.51f,
+        )
     }
 
     @Test
@@ -341,9 +379,8 @@ class ReplayGainTest {
             mode = LoudnessMode.TRACK,
             cachedOnly = true,
         )
-        verify {
-            player.volume = match { it in 0.49f..0.51f }
-        }
+        // Exo volume stays at user intent; RG lives in LoudnessDsp.
+        verify { player.volume = 1f }
         assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
     }
 
@@ -389,7 +426,7 @@ class ReplayGainTest {
     }
 
     @Test
-    fun `applyPlaybackVolume applies track gain within 0 to 1`() {
+    fun `applyPlaybackVolume applies track gain via DSP not Exo ceiling`() {
         val player = mockk<Player>(relaxed = true)
         val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, -6f) }
         ReplayGainUtil.applyPlaybackVolume(
@@ -400,10 +437,47 @@ class ReplayGainTest {
             casting = false,
             mode = LoudnessMode.TRACK,
         )
-        verify {
-            player.volume = match { it in 0.49f..0.51f }
-        }
+        verify { player.volume = 1f }
         assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
+        assertTrue(
+            com.lucasdss.ftpmusic.app.playback.loudness.LoudnessDsp.currentRgLinear()
+                in 0.49f..0.51f,
+        )
+    }
+
+    @Test
+    fun `positive track gain exceeds unity via multiplier`() {
+        val extras = Bundle().apply { putFloat(ReplayGainUtil.EXTRA_TRACK_GAIN, 6f) }
+        val mult = ReplayGainUtil.multiplierFromExtras(extras, mode = LoudnessMode.TRACK)
+        assertTrue(mult in 1.9f..2.1f)
+    }
+
+    @Test
+    fun `remapGainDb ebu23 subtracts five dB`() {
+        assertEquals(-5f, ReplayGainUtil.remapGainDb(0f, -23f), 0.01f)
+        assertEquals(0f, ReplayGainUtil.remapGainDb(0f, -18f), 0.01f)
+    }
+
+    @Test
+    fun `local fill remapped once at apply not double offset`() {
+        // Analyzer stores vs −18; apply remaps to −23 → −5 dB from a 0 dB local fill.
+        val extras = Bundle().apply {
+            putFloat(ReplayGainUtil.EXTRA_LOCAL_GAIN, 0f)
+        }
+        val at18 = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+            targetLufs = -18f,
+        )
+        val at23 = ReplayGainUtil.multiplierFromExtras(
+            extras,
+            mode = LoudnessMode.TRACK,
+            allowLocalFill = true,
+            targetLufs = -23f,
+        )
+        assertEquals(1f, at18, 0.01f)
+        assertTrue(at23 in 0.55f..0.58f) // 10^(-5/20) ≈ 0.562
     }
 
     @Test

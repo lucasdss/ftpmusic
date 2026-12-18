@@ -118,6 +118,10 @@ class ConfigBackupService @Inject constructor(
                 ZipOutputStream(BufferedOutputStream(stream)).use { zip ->
                     putBytes(zip, ENTRY_MANIFEST, manifest.toJson().toString())
                     putBytes(zip, ENTRY_PREFS, prefsJson.toString())
+                    val eqJson = buildEqualizerJson()
+                    if (eqJson != null) {
+                        putBytes(zip, BackupKeys.ENTRY_EQUALIZER, eqJson.toString())
+                    }
                     if (secretsBlob != null) {
                         putBytes(zip, ENTRY_SECRETS, secretsBlob)
                     }
@@ -144,6 +148,29 @@ class ConfigBackupService @Inject constructor(
         }
         json.put(BackupKeys.CAST_FROM_PHONE, castPreferences.castFromPhone.toString())
         json.put(BackupKeys.CAST_USE_HTTP, castPreferences.useHttpForCast.toString())
+        return json
+    }
+
+    /** Dump [BackupKeys.EQUALIZER_PREFS_NAME] SharedPreferences into JSON (all string/bool/float). */
+    private fun buildEqualizerJson(): JSONObject? {
+        val prefs = context.getSharedPreferences(
+            BackupKeys.EQUALIZER_PREFS_NAME,
+            Context.MODE_PRIVATE,
+        )
+        val all = prefs.all
+        if (all.isEmpty()) return null
+        val json = JSONObject()
+        for ((key, value) in all) {
+            when (value) {
+                null -> Unit
+                is String -> json.put(key, value)
+                is Boolean -> json.put(key, value)
+                is Int -> json.put(key, value)
+                is Long -> json.put(key, value)
+                is Float -> json.put(key, value.toDouble())
+                else -> json.put(key, value.toString())
+            }
+        }
         return json
     }
 

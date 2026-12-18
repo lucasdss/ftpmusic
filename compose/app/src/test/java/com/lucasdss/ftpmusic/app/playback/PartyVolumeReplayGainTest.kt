@@ -87,7 +87,8 @@ class PartyVolumeReplayGainTest {
 
         assertEquals(1f, PlayerHolder.userVolume, 0.001f)
         assertTrue(PlayerHolder.rgMultiplier in 0.49f..0.51f)
-        verify { mockPlayer.volume = match { it in 0.49f..0.51f } }
+        // Exo volume stays at user intent; RG applies in LoudnessDsp.
+        verify { mockPlayer.volume = 1f }
     }
 
     @Test

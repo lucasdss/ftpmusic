@@ -173,4 +173,29 @@ class EqualizerAudioProcessorTest {
         p.queueInput(input)
         assertTrue(p.getOutput().remaining() > 0)
     }
+
+    @Test
+    fun `PEQ mode processes pcm and changes boosted samples`() {
+        val p = EqualizerAudioProcessor()
+        p.setEnabled(true)
+        p.setMode(EqualizerAudioProcessor.Mode.PEQ)
+        p.applyParametric(
+            preampDb = 0f,
+            bands = listOf(ParametricBand(freqHz = 1000f, gainDb = 12f, q = 1.4f)),
+        )
+        p.configure(pcm16Format())
+        p.flush()
+        val frames = 64
+        val input = ByteBuffer.allocateDirect(frames * 2 * 2).order(ByteOrder.nativeOrder())
+        repeat(frames * 2) { input.putShort(4000) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertTrue(out.remaining() > 0)
+        var changed = false
+        while (out.remaining() >= 2) {
+            if (out.short.toInt() != 4000) changed = true
+        }
+        assertTrue("PEQ boost should alter PCM samples", changed)
+    }
 }

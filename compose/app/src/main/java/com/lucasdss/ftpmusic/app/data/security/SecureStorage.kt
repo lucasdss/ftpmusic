@@ -232,6 +232,21 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         const val KEY_LOUDNESS_ALBUM_CONTEXT = "playback_loudness_album_context"
 
         /**
+         * Loudness reference remap: `rg18` (−18 LUFS ReplayGain 2.0) or `ebu23` (−23 EBU).
+         * Remap only — does not re-scan. Default rg18.
+         */
+        const val KEY_LOUDNESS_TARGET = "playback_loudness_target"
+
+        /**
+         * When true and casting, request Navidrome `format=opus_rg` (or configured
+         * cast RG format) so the server bakes ReplayGain into the stream.
+         */
+        const val KEY_CAST_RG_TRANSCODE = "playback_cast_rg_transcode"
+
+        /** OpenSubsonic stream `format` for Cast RG bake-in (default opus_rg). */
+        const val KEY_CAST_RG_FORMAT = "playback_cast_rg_format"
+
+        /**
          * Session Autoplay for the current queue (Queue kill switch).
          * Re-inits from [KEY_CONTINUOUS_PLAY_ENABLED] on each new context start.
          */
