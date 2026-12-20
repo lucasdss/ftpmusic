@@ -89,6 +89,33 @@ class LoudnessDspTest {
     }
 
     @Test
+    fun `attach chain-arms disabled limiter on the local sink`() {
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(1f)
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+            44_100,
+            2,
+            androidx.media3.common.C.ENCODING_PCM_16BIT,
+        )
+        limiter.configure(format)
+        limiter.flush()
+        assertFalse(limiter.isEnabled())
+        assertTrue(limiter.isActive)
+        var flushes = 0
+        LoudnessDsp.requestPipelineFlush = { flushes++ }
+        EqualizerController.setEnabled(RuntimeEnvironment.getApplication(), true)
+        assertTrue(limiter.isEnabled())
+        assertTrue(limiter.isActive)
+        assertEquals(0, flushes)
+        EqualizerController.setEnabled(RuntimeEnvironment.getApplication(), false)
+        assertFalse(limiter.isEnabled())
+        assertTrue(limiter.isActive)
+        assertEquals(0, flushes)
+    }
+
+    @Test
     fun `invalid rg linear falls back to unity`() {
         val gain = LoudnessGainAudioProcessor()
         val limiter = SoftLimiterAudioProcessor()

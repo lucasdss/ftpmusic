@@ -26,20 +26,22 @@ class EqualizerControllerTest {
     }
 
     @Test
-    fun `setEnabled off to on requests pipeline flush`() {
+    fun `setEnabled off to on and on to off do not flush`() {
         val ctx = RuntimeEnvironment.getApplication()
         var flushes = 0
         EqualizerController.requestPipelineFlush = { flushes++ }
         EqualizerController.setEnabled(ctx, false)
         assertEquals(0, flushes)
         EqualizerController.setEnabled(ctx, true)
-        assertEquals(1, flushes)
+        assertEquals(0, flushes)
+        EqualizerController.setEnabled(ctx, false)
+        assertEquals(0, flushes)
         EqualizerController.setEnabled(ctx, true)
-        assertEquals(1, flushes)
+        assertEquals(0, flushes)
     }
 
     @Test
-    fun `setEnabled off to on flushes even when RG boost already armed limiter`() {
+    fun `setEnabled toggle does not flush even when RG boost already enabled limiter`() {
         val ctx = RuntimeEnvironment.getApplication()
         val gain = LoudnessGainAudioProcessor()
         val limiter = SoftLimiterAudioProcessor()
@@ -52,8 +54,45 @@ class EqualizerControllerTest {
         LoudnessDsp.requestPipelineFlush = { dspFlushes++ }
         EqualizerController.setEnabled(ctx, false)
         EqualizerController.setEnabled(ctx, true)
-        assertEquals(1, eqFlushes)
+        EqualizerController.setEnabled(ctx, false)
+        assertEquals(0, eqFlushes)
         assertEquals(0, dspFlushes)
+    }
+
+    @Test
+    fun `limiter stays armed across EQ off when local chain is attached`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val gain = LoudnessGainAudioProcessor()
+        val limiter = SoftLimiterAudioProcessor()
+        LoudnessDsp.attach(gain, limiter)
+        LoudnessDsp.setRgLinear(1f)
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+            44_100,
+            2,
+            androidx.media3.common.C.ENCODING_PCM_16BIT,
+        )
+        limiter.configure(format)
+        limiter.flush()
+        EqualizerController.setEnabled(ctx, true)
+        assertTrue(limiter.isEnabled())
+        EqualizerController.setEnabled(ctx, false)
+        assertFalse(limiter.isEnabled())
+        assertTrue(limiter.isActive)
+    }
+
+    @Test
+    fun `toggle logs enabled and flush false`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+        EqualizerController.setEnabled(ctx, true)
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            ctx,
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(snap.contains("ftpmusic-eq"))
+        assertTrue(snap.contains("enabled=true flush=false action=toggle"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test
@@ -119,14 +158,31 @@ class EqualizerControllerTest {
     }
 
     @Test
-    fun `applyPreset from disabled requests pipeline flush`() {
+    fun `preset load import and mode from disabled do not flush`() {
         val ctx = RuntimeEnvironment.getApplication()
         var flushes = 0
         EqualizerController.requestPipelineFlush = { flushes++ }
         EqualizerController.setEnabled(ctx, false)
         EqualizerController.applyPreset(ctx, EqualizerController.Preset.FLAT)
-        assertEquals(1, flushes)
+        assertEquals(0, flushes)
         assertTrue(EqualizerController.enabled)
+        EqualizerController.setEnabled(ctx, false)
+        EqualizerController.saveNamedPreset(ctx, "FlatSave")
+        EqualizerController.loadNamedPreset(ctx, "FlatSave")
+        assertEquals(0, flushes)
+        EqualizerController.setEnabled(ctx, false)
+        assertTrue(
+            EqualizerController.importAutoEq(
+                ctx,
+                "Filter: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.4",
+            ),
+        )
+        assertEquals(0, flushes)
+        EqualizerController.setMode(ctx, EqualizerAudioProcessor.Mode.GEQ)
+        assertEquals(0, flushes)
+        EqualizerController.onOutputChanged(ctx, EqualizerController.OUTPUT_SPEAKER)
+        assertEquals(0, flushes)
+        EqualizerController.deleteNamedPreset(ctx, "FlatSave")
     }
 
     @Test

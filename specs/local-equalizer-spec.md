@@ -108,8 +108,9 @@ SharedPreferences `ftpmusic_equalizer`: legacy flat keys + JSON maps for
 | Same output callback | No-op (do not clobber in-flight edits) |
 | Named preset Load | Writes into the active output profile |
 | Built-in preset Apply | Writes curve + enables EQ; clears stale PEQ bands |
-| Mid-song EQ enable | Always sink-flushes, including when RG boost already armed the limiter |
-| Preset / AutoEQ / named Load / output enable | Arms the post-EQ soft limiter the same way as the EQ switch |
+| Mid-song EQ enable and disable | Stay gapless. The configured EQ processor and the post-EQ limiter stay chain-armed on the local sink; disabled `queueInput` copies PCM. Toggle, preset, mode, and output apply do not seek the sink |
+| EMPTY_BUFFER while EQ is off | Early-return when the input has no remaining bytes; `put` only when the output buffer is not the same instance. Chain-arm keeps this path live after prepare |
+| Preset / AutoEQ / named Load / output enable | Enables the post-EQ soft limiter the same way as the EQ switch; applying a preset while EQ was off must not leave boosts unlimited |
 | GraphicEQ AutoEQ import | Switches to GEQ and clears stale PEQ bands |
 | Cast | Processor still installed on local Exo; remote path unaffected |
 | Curve edited off preset | Dropdown shows Custom; description clears |

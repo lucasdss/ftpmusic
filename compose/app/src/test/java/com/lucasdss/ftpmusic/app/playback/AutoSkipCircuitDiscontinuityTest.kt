@@ -50,6 +50,7 @@ class AutoSkipCircuitDiscontinuityTest {
         PlayerHolder.player = player
         PlayerHolder.isCasting = false
         PlayerHolder.playbackErrorAutoSkipInFlight = false
+        PlayerHolder.pipelineFlushSeekInFlight = false
         PlayerHolder.dismissPlaybackError()
         listener = playerListener(service)
         seedCircuit(consecutive = 2)
@@ -60,7 +61,9 @@ class AutoSkipCircuitDiscontinuityTest {
         PlayerHolder.player = null
         PlayerHolder.isCasting = false
         PlayerHolder.playbackErrorAutoSkipInFlight = false
+        PlayerHolder.pipelineFlushSeekInFlight = false
         PlayerHolder.dismissPlaybackError()
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test
@@ -139,6 +142,32 @@ class AutoSkipCircuitDiscontinuityTest {
                 circuitConsecutive(),
             )
         }
+    }
+
+    @Test
+    fun `pipelineFlushSeekInFlight SEEK does not reset circuit and logs flush intent`() {
+        PlayerHolder.pipelineFlushSeekInFlight = true
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+        val pos = mockk<Player.PositionInfo>(relaxed = true)
+        listener.onPositionDiscontinuity(
+            pos,
+            pos,
+            Player.DISCONTINUITY_REASON_SEEK,
+        )
+        assertEquals(2, circuitConsecutive())
+        assertFalse(PlayerHolder.pipelineFlushSeekInFlight)
+        listener.onPositionDiscontinuity(
+            pos,
+            pos,
+            Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
+        )
+        assertEquals(2, circuitConsecutive())
+        val snap = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(snap.contains("intent=PIPELINE_FLUSH"))
     }
 
     @Test

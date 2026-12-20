@@ -3,24 +3,22 @@ package com.lucasdss.ftpmusic.app.playback.eq
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
-import org.junit.Assert.assertFalse
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class EqualizerAudioProcessorTest {
 
-    private fun pcm16Format(
-        sampleRate: Int = 44_100,
-        channelCount: Int = 2,
-    ) = AudioProcessor.AudioFormat(sampleRate, channelCount, C.ENCODING_PCM_16BIT)
+    private fun pcm16Format(sampleRate: Int = 44_100, channelCount: Int = 2): AudioProcessor.AudioFormat =
+        AudioProcessor.AudioFormat(sampleRate, channelCount, C.ENCODING_PCM_16BIT)
 
     private fun configuredDisabled(): EqualizerAudioProcessor {
         val p = EqualizerAudioProcessor()
@@ -31,9 +29,22 @@ class EqualizerAudioProcessorTest {
     }
 
     @Test
-    fun `disabled isActive is false after configure`() {
+    fun `disabled isActive stays true after configure`() {
         val p = configuredDisabled()
-        assertFalse(p.isActive)
+        assertTrue(p.isActive)
+    }
+
+    @Test
+    fun `disabled PCM copies unchanged`() {
+        val p = configuredDisabled()
+        val input = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        input.putShort(1234)
+        input.putShort((-4321).toShort())
+        input.flip()
+        p.queueInput(input)
+        val out = p.getOutput()
+        assertEquals(1234, out.short.toInt())
+        assertEquals(-4321, out.short.toInt())
     }
 
     @Test
@@ -66,23 +77,23 @@ class EqualizerAudioProcessorTest {
      * Old disabled pass-through did replaceOutputBuffer(0).put(EMPTY) → self-put crash.
      */
     @Test
-    fun `restore prepare cycle disabled stays inactive and tolerates empty poll`() {
+    fun `restore prepare cycle disabled stays active and tolerates empty poll`() {
         val p = EqualizerAudioProcessor()
         p.setEnabled(false)
         p.configure(pcm16Format())
         p.flush()
-        assertFalse(p.isActive)
+        assertTrue(p.isActive)
 
         // ExoPlayer.prepare / track advance resets the processor chain.
         p.reset()
         p.configure(pcm16Format())
         p.flush()
-        assertFalse(
-            "EQ off must stay inactive after prepare/reset or sink will call queueInput",
+        assertTrue(
+            "EQ off must stay chain-armed after prepare/reset so mid-song enable is live",
             p.isActive,
         )
 
-        // Even if the sink still polls (defense in depth), EMPTY must not throw.
+        // Sink polls EMPTY_BUFFER on this live path; self-put must not throw.
         repeat(3) {
             p.queueInput(AudioProcessor.EMPTY_BUFFER)
             p.getOutput()
@@ -110,18 +121,18 @@ class EqualizerAudioProcessorTest {
     }
 
     @Test
-    fun `toggling enabled off after reset keeps isActive false`() {
+    fun `toggling enabled off after reset keeps isActive true`() {
         val p = EqualizerAudioProcessor()
         p.setEnabled(true)
         p.configure(pcm16Format())
         p.flush()
         assertTrue(p.isActive)
         p.setEnabled(false)
-        assertFalse(p.isActive)
+        assertTrue(p.isActive)
         p.reset()
         p.configure(pcm16Format())
         p.flush()
-        assertFalse(p.isActive)
+        assertTrue(p.isActive)
         p.queueInput(AudioProcessor.EMPTY_BUFFER)
     }
 

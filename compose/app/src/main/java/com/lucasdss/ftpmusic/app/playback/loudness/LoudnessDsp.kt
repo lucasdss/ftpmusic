@@ -57,29 +57,25 @@ object LoudnessDsp {
     }
 
     /**
-     * Apply ReplayGain linear multiplier. Flush only when a processor becomes
-     * newly active and the leveling chain is not already holding it in the sink.
+     * Apply ReplayGain linear multiplier. Flush only when gain becomes newly
+     * active and the leveling chain is not already holding it in the sink.
+     * The limiter stays chain-armed on the local sink, so enable flips do
+     * not seek.
      */
     fun setRgLinear(mult: Float) {
         val next = if (mult.isFinite() && mult > 0f) mult else 1f
         val gainWasActive = chainArmed || abs(rgLinear - 1f) > GAIN_EPS
-        val limiterWas = limiterProcessor?.isEnabled() == true ||
-            chainArmed ||
-            EqualizerController.enabled
         rgLinear = next
         push()
         val gainNowActive = chainArmed || abs(rgLinear - 1f) > GAIN_EPS
-        val needLimit = rgLinear > 1f + GAIN_EPS || EqualizerController.enabled
-        val limiterNow = chainArmed || needLimit
-        if ((!gainWasActive && gainNowActive) || (!limiterWas && limiterNow)) {
+        if (!gainWasActive && gainNowActive) {
             requestPipelineFlush?.invoke()
         }
     }
 
     /**
-     * Re-evaluate limiter when EQ enable flips. Flush is owned by
-     * [EqualizerController.setEnabled] because EQ isActive can change while
-     * gain/limiter activity stays the same.
+     * Re-evaluate limiter when EQ enable flips. EQ and limiter stay
+     * chain-armed, so this is a live [push] with no DSP flush.
      */
     fun onEqualizerEnabledChanged() {
         push()
@@ -88,10 +84,14 @@ object LoudnessDsp {
     private fun push() {
         gainProcessor?.setChainArmed(chainArmed)
         gainProcessor?.setGainLinear(rgLinear)
-        // Arm soft limiter for boosts or EQ; attenuation alone does not need it.
+        // Enable soft limiter for boosts or EQ; attenuation alone does not need it.
         val needLimit = rgLinear > 1f + GAIN_EPS || EqualizerController.enabled
         limiterProcessor?.setEnabled(needLimit)
-        limiterProcessor?.setChainArmed(chainArmed || EqualizerController.enabled)
+        // Keep the limiter on the local sink so EQ enable can turn limiting on
+        // without a seek. Disabled queueInput still passthroughs PCM.
+        if (limiterProcessor != null) {
+            limiterProcessor?.setChainArmed(true)
+        }
     }
 
     @VisibleForTesting

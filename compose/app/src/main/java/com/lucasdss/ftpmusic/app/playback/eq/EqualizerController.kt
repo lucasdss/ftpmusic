@@ -34,9 +34,9 @@ object EqualizerController {
         private set
 
     /**
-     * Media3 only copies processors into the active list at pipeline flush /
-     * configure time. Enabling EQ mid-song must trigger a sink flush (e.g.
-     * seek-to-current) so [EqualizerAudioProcessor.isActive] is re-read.
+     * Retained so MediaService can still wire a sink flush callback. The EQ
+     * processor stays chain-armed, so enable/disable/preset/mode/output apply
+     * update live processor state and do not invoke this.
      */
     @Volatile
     var requestPipelineFlush: (() -> Unit)? = null
@@ -177,21 +177,17 @@ object EqualizerController {
         pushToProcessor()
         processor?.setEnabled(enabled)
         syncLoudnessLimiter()
-        if (enabled) requestActivePipelineFlush()
+        logEqApply("output")
     }
 
     fun setEnabled(context: Context, on: Boolean) {
-        val wasEnabled = enabled
         enabled = on
         processor?.setEnabled(on)
         persistActive(context)
-        // Soft limiter arms when EQ boosts risk headroom. DSP flush is activity-
-        // gated and skips when the limiter is already armed (RG boost), so EQ
-        // isActive flips must always request their own sink flush.
+        // Soft limiter enables when EQ boosts risk headroom. The processor and
+        // limiter stay chain-armed, so the on/off flag is live without a seek.
         syncLoudnessLimiter()
-        if (on != wasEnabled) {
-            requestActivePipelineFlush()
-        }
+        logEqApply("toggle")
     }
 
     fun setPreamp(context: Context, db: Float) {
@@ -212,7 +208,7 @@ object EqualizerController {
         processor?.setMode(next)
         pushToProcessor()
         persistActive(context)
-        if (enabled) requestActivePipelineFlush()
+        logEqApply("mode")
     }
 
     fun setPeqBand(context: Context, index: Int, band: ParametricBand) {
@@ -248,7 +244,6 @@ object EqualizerController {
      */
     fun importAutoEq(context: Context, text: String): Boolean {
         val parsed = AutoEqApoParser.parse(text)
-        val wasEnabled = enabled
         preampDb = parsed.preampDb
         when {
             parsed.peqBands.isNotEmpty() -> {
@@ -270,12 +265,11 @@ object EqualizerController {
         processor?.setEnabled(true)
         persistActive(context)
         syncLoudnessLimiter()
-        if (!wasEnabled) requestActivePipelineFlush()
+        logEqApply("import")
         return true
     }
 
     fun applyPreset(context: Context, preset: Preset) {
-        val wasEnabled = enabled
         mode = EqualizerAudioProcessor.Mode.GEQ
         processor?.setMode(mode)
         bandsDb = preset.bands.copyOf()
@@ -288,7 +282,7 @@ object EqualizerController {
         processor?.setEnabled(true)
         persistActive(context)
         syncLoudnessLimiter()
-        if (!wasEnabled) requestActivePipelineFlush()
+        logEqApply("preset")
     }
 
     fun saveNamedPreset(context: Context, name: String) {
@@ -300,20 +294,18 @@ object EqualizerController {
 
     fun loadNamedPreset(context: Context, name: String) {
         val profile = namedPresets[name] ?: return
-        val wasEnabled = enabled
         applyProfileInternal(profile.copy(enabled = true), persistActive = true)
         persistActive(context)
         processor?.setEnabled(true)
         syncLoudnessLimiter()
-        if (!wasEnabled) requestActivePipelineFlush()
+        logEqApply("named")
     }
 
-    private fun requestActivePipelineFlush() {
-        try {
-            requestPipelineFlush?.invoke()
-        } catch (_: Exception) {
-            // Seek/flush is best-effort; EQ still applies on the next track change.
-        }
+    private fun logEqApply(action: String) {
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-eq",
+            "enabled=$enabled flush=false action=$action",
+        )
     }
 
     /** Arm/disarm the post-EQ limiter whenever EQ enable can change off [setEnabled]. */

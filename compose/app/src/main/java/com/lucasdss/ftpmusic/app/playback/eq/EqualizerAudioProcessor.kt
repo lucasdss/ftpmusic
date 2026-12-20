@@ -81,11 +81,13 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     }
 
     /**
-     * When EQ is off the sink must bypass this processor. Leaving it active and
-     * copying through [queueInput] self-puts Media3's [AudioProcessor.EMPTY_BUFFER]
-     * after [reset]/prepare (IllegalArgumentException: The source buffer is this buffer).
+     * Stay on the live Media3 chain once configured. Media3 copies [isActive]
+     * only at pipeline flush/configure, so following the on/off flag would
+     * force a sink seek on every mid-song toggle. Disabled [queueInput]
+     * passthroughs PCM. EMPTY_BUFFER guards in [queueInput] are the crash
+     * fix after [reset]/prepare — inactivity is not.
      */
-    override fun isActive(): Boolean = enabled && super.isActive()
+    override fun isActive(): Boolean = super.isActive()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         // Media3 polls the chain with EMPTY_BUFFER; never put that into itself.

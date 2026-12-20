@@ -1289,10 +1289,21 @@ class MediaService : MediaLibraryService() {
             if (!PlayerHolder.isCasting) {
                 val player = PlayerHolder.player
                 if (player != null && player.mediaItemCount > 0) {
-                    val (tracks, urls) = playbackManager.buildQueueStateFromDual()
-                    if (tracks.isNotEmpty()) {
-                        val idx = player.currentMediaItemIndex.coerceIn(0, tracks.lastIndex)
-                        playbackManager.enqueuePlayQueue(tracks, urls, idx, src = "transition")
+                    // TransferCallback seats the receiver window on Exo. That
+                    // window index is not Dual, so skip the warm pass until
+                    // restore expands the queue.
+                    if (CastDisconnectHandoff.isHandoffActive(switchingToLocal, disconnectingManually)) {
+                        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                            "ftpmusic-download",
+                            "enqueue-pass skip src=transition handoff=1 " +
+                                "idx=${player.currentMediaItemIndex} count=${player.mediaItemCount}",
+                        )
+                    } else {
+                        val (tracks, urls) = playbackManager.buildQueueStateFromDual()
+                        if (tracks.isNotEmpty()) {
+                            val idx = player.currentMediaItemIndex.coerceIn(0, tracks.lastIndex)
+                            playbackManager.enqueuePlayQueue(tracks, urls, idx, src = "transition")
+                        }
                     }
                 }
             }
@@ -1462,13 +1473,17 @@ class MediaService : MediaLibraryService() {
         ) {
             // D3: was Logcat-silent; needed to classify the 18:52:56 position jump.
             // Consume lastTransportAction on SEEK so Share can attribute jumps.
-            val intent = if (
+            val seekReason =
                 reason == Player.DISCONTINUITY_REASON_SEEK ||
-                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
-            ) {
-                PlayerHolder.lastTransportAction.also { PlayerHolder.lastTransportAction = null }
-            } else {
-                null
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            val intent = when {
+                seekReason && PlayerHolder.pipelineFlushSeekInFlight -> {
+                    PlayerHolder.lastTransportAction = null
+                    "PIPELINE_FLUSH"
+                }
+                seekReason ->
+                    PlayerHolder.lastTransportAction.also { PlayerHolder.lastTransportAction = null }
+                else -> null
             }
             val intentSuffix = intent?.let { " intent=$it" }.orEmpty()
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
@@ -2616,7 +2631,8 @@ class MediaService : MediaLibraryService() {
                 gainProcessor,
                 limiterProcessor,
             )
-            // Mid-song EQ/gain enable: Media3 only re-reads isActive() on sink flush.
+            // Gain can still become active without a leveling session. EQ and
+            // the limiter stay chain-armed, so mid-song EQ toggles do not seek.
             val pipelineFlush = flush@{
                 if (PlayerHolder.isCasting) return@flush
                 val exo = PlayerHolder.exoPlayer ?: return@flush
@@ -4786,7 +4802,15 @@ class MediaService : MediaLibraryService() {
     private fun applySwitchToLocalRestoreInner(ep: androidx.media3.common.Player, saved: SavedQueueState?) {
         val snap = castDisconnectSnapshot
         castDisconnectSnapshot = null
-        if (saved == null && snap == null) return
+        if (saved == null && snap == null) {
+            logCastRestoreOutcome(
+                saved = 0,
+                local = ep.mediaItemCount,
+                snap = false,
+                outcome = "none",
+            )
+            return
+        }
         val savedIndex = saved?.currentIndex
         val savedPos = saved?.positionMs
         android.util.Log.d(
@@ -4798,9 +4822,24 @@ class MediaService : MediaLibraryService() {
             // Snapshot-only: seek truncated/local Exo if possible.
             val seat = CastDisconnectHandoff.resolveRestoreSeat(
                 snap, null, null, ep.mediaItemCount,
-            ) ?: return
+            )
+            if (seat == null) {
+                logCastRestoreOutcome(
+                    saved = 0,
+                    local = ep.mediaItemCount,
+                    snap = true,
+                    outcome = "snap-miss",
+                )
+                return
+            }
             ep.seekTo(seat.first, seat.second)
             ep.playWhenReady = false
+            logCastRestoreOutcome(
+                saved = 0,
+                local = ep.mediaItemCount,
+                snap = true,
+                outcome = "snap-seek",
+            )
             return
         }
         val queueTruncated = saved.tracks.size != ep.mediaItemCount
@@ -4837,10 +4876,25 @@ class MediaService : MediaLibraryService() {
                 if (ep.mediaItemCount > 0) {
                     val seat = CastDisconnectHandoff.resolveRestoreSeat(
                         snap, saved.currentIndex, restorePos, ep.mediaItemCount,
-                    ) ?: return
-                    ep.seekTo(seat.first, seat.second)
-                    ep.playWhenReady = false
+                    )
+                    if (seat != null) {
+                        ep.seekTo(seat.first, seat.second)
+                        ep.playWhenReady = false
+                    }
                 }
+                logCastRestoreOutcome(
+                    saved = saved.tracks.size,
+                    local = ep.mediaItemCount,
+                    snap = snap != null,
+                    outcome = "truncated-fallback",
+                )
+            } else {
+                logCastRestoreOutcome(
+                    saved = saved.tracks.size,
+                    local = ep.mediaItemCount,
+                    snap = snap != null,
+                    outcome = "restored",
+                )
             }
         } else {
             if (restoreIndex !in 0 until ep.mediaItemCount) {
@@ -4851,13 +4905,40 @@ class MediaService : MediaLibraryService() {
             }
             val seat = CastDisconnectHandoff.resolveRestoreSeat(
                 snap, saved.currentIndex, restorePos, ep.mediaItemCount,
-            ) ?: return
+            )
+            if (seat == null) {
+                logCastRestoreOutcome(
+                    saved = saved.tracks.size,
+                    local = ep.mediaItemCount,
+                    snap = snap != null,
+                    outcome = "seek-miss",
+                )
+                return
+            }
             ep.seekTo(seat.first, seat.second)
             ep.playWhenReady = false
             if (saved.isAutoplayFlags?.any { it } == true) {
                 hasLoadedContinuation = true
             }
+            logCastRestoreOutcome(
+                saved = saved.tracks.size,
+                local = ep.mediaItemCount,
+                snap = snap != null,
+                outcome = "seek",
+            )
         }
+    }
+
+    private fun logCastRestoreOutcome(
+        saved: Int,
+        local: Int,
+        snap: Boolean,
+        outcome: String,
+    ) {
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-cast",
+            "restore outcome saved=$saved local=$local snap=$snap result=$outcome",
+        )
     }
 
     private fun reapplyLocalLoudnessAfterCast(ep: androidx.media3.common.Player) {
@@ -4897,7 +4978,11 @@ class MediaService : MediaLibraryService() {
     internal fun captureCastDisconnectSnapshot(armManual: Boolean) {
         if (armManual) disconnectingManually = true
         try {
-            val exo = PlayerHolder.exoPlayer ?: return
+            val exo = PlayerHolder.exoPlayer
+            if (exo == null) {
+                logCastHandoffSnap(mapped = false, idx = -1, pos = 0L, itemId = null)
+                return
+            }
             val rmc = castCtx?.sessionManager?.currentCastSession?.remoteMediaClient
             val itemId = rmc?.mediaStatus?.currentItemId
             val mapped = itemId?.let { mapReceiverItemToDualIndex(exo, it) }
@@ -4906,6 +4991,7 @@ class MediaService : MediaLibraryService() {
                     "ftpmusic-cast",
                     "[switchToLocal] prepare handoff: currentItemId=$itemId not mapped — no snapshot",
                 )
+                logCastHandoffSnap(mapped = false, idx = -1, pos = 0L, itemId = itemId)
                 return
             }
             val pos = rmc?.approximateStreamPosition?.coerceAtLeast(0L) ?: 0L
@@ -4925,12 +5011,27 @@ class MediaService : MediaLibraryService() {
                 "ftpmusic-cast",
                 "[switchToLocal] prepare handoff snap idx=$mapped pos=$pos itemId=$itemId armManual=$armManual",
             )
+            logCastHandoffSnap(mapped = true, idx = mapped, pos = pos, itemId = itemId)
         } catch (e: Exception) {
             android.util.Log.w(
                 "ftpmusic-cast",
                 "[switchToLocal] prepare handoff failed: ${e.message}",
             )
+            logCastHandoffSnap(mapped = false, idx = -1, pos = 0L, itemId = null)
         }
+    }
+
+    private fun logCastHandoffSnap(
+        mapped: Boolean,
+        idx: Int,
+        pos: Long,
+        itemId: Int?,
+    ) {
+        val map = if (mapped) "mapped" else "miss"
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+            "ftpmusic-cast",
+            "handoff snap $map idx=$idx pos=$pos itemId=${itemId ?: -1}",
+        )
     }
 
     /**

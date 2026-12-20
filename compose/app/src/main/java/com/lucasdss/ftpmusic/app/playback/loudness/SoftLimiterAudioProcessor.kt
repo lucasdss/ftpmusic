@@ -18,7 +18,7 @@ class SoftLimiterAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var enabled: Boolean = false
 
-    /** Keep the processor in the chain while leveling or EQ can still need it. */
+    /** Keep the processor in the local sink so EQ/gain enable do not seek. */
     @Volatile
     private var chainArmed: Boolean = false
 

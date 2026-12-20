@@ -1728,12 +1728,20 @@ class MediaServiceCastQueueTest {
             currentItemId = 19,
         )
 
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
         service.applySwitchToLocalRestore(mockExoPlayer, saved)
 
         assertEquals(18, startIndexSlot.captured)
         assertEquals(120_000L, posSlot.captured)
         assertEquals(false, playSlot.captured)
         assertNull(service.castDisconnectSnapshot)
+        val diag = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(diag.contains("restore outcome saved=46 local=4 snap=true result=restored"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test
@@ -1743,6 +1751,7 @@ class MediaServiceCastQueueTest {
         PlayerHolder.isCasting = true
         PlayerHolder.exoPlayer = mockExoPlayer
 
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
         service.prepareCastDisconnectHandoff()
 
         val snap = service.castDisconnectSnapshot
@@ -1751,6 +1760,33 @@ class MediaServiceCastQueueTest {
         assertEquals(120_000L, snap.positionMs)
         assertEquals(4, snap.currentItemId)
         assertTrue(service.isCastHandoffActiveForTest())
+        val diag = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(diag.contains("handoff snap mapped idx=3 pos=120000 itemId=4"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+    }
+
+    @Test
+    fun `captureCastDisconnectSnapshot logs map miss`() {
+        every { mockMediaStatus.currentItemId } returns 999
+        PlayerHolder.isCasting = true
+        PlayerHolder.exoPlayer = mockExoPlayer
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
+
+        service.captureCastDisconnectSnapshot(armManual = false)
+
+        assertNull(service.castDisconnectSnapshot)
+        val diag = com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.snapshot(
+            mockk(relaxed = true),
+            offline = false,
+            reachable = true,
+        )
+        assertTrue(diag.contains("handoff snap miss"))
+        assertTrue(diag.contains("itemId=999"))
+        com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.clear()
     }
 
     @Test
