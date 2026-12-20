@@ -63,6 +63,7 @@ class LibraryViewModelTest {
         DailyMixGenerationCoordinator.resetForTest()
         every { storage.get(SecureStorage.KEY_USERNAME) } returns null
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns null
+        every { dailyMixRepository.observeAll() } returns kotlinx.coroutines.flow.emptyFlow()
     }
 
     @After
@@ -2676,6 +2677,53 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { dailyMixRepository.generateAll(any(), true, any()) }
+    }
+
+    @Test
+    fun `recipe cover Flow patches mix card fixed cover without dropping cards`() = runTest(testDispatcher) {
+        coEvery { metadataDao.albumCount() } returns 1
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        coEvery { dailyMixRepository.anyMixNeedsRegeneration() } returns false
+        val today = java.time.LocalDate.now().toString()
+        coEvery { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.DailyMixEntity(
+                id = 10,
+                date = today,
+                mixId = 1L,
+                version = 1,
+            ),
+        )
+        coEvery { genreMixDao.getDailyMixTrackCounts(listOf(10)) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.DailyMixTrackCount(mixId = 10, trackCount = 2),
+        )
+        coEvery { genreMixDao.getDailyMixCovers(10) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.CoverArtProjection("ca-1"),
+        )
+        coEvery { genreMixDao.getDailyMixPrimaryCoverMeta(10) } returns null
+        val vm = mixVm(dailyMixRepository)
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+        assertEquals(1, vm.state.value.mixCards.size)
+        assertEquals(null, vm.state.value.mixCards[0].fixedCoverValue)
+
+        recipes.value = listOf(
+            rockMix().copy(
+                fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+                fixedCoverValue = "al-picked",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.mixCards.size)
+        assertEquals("Rock Mix", vm.state.value.mixCards[0].name)
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+            vm.state.value.mixCards[0].fixedCoverKind,
+        )
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
     }
 
     // ── Surprise Me offline fallback ───────────────────────────────────

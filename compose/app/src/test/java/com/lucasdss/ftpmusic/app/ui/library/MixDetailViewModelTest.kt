@@ -421,4 +421,28 @@ class MixDetailViewModelTest {
         viewModel.rateTrack("t1", 7)
         assertEquals(5, viewModel.getTrackRating("t1"))
     }
+
+    @Test fun `setFixedCoverFromLibrary persists navidrome id and updates state`() = runTest(testDispatcher) {
+        coEvery { dailyMixRepository.getActiveDailyMix(5L) } returns activeRow()
+        coEvery { genreMixDao.getDailyMixTrackIds(1) } returns listOf("t1")
+        coEvery { trackDao.getTracksByIds(listOf("t1")) } returns listOf(te("t1"))
+        viewModel.loadMix(5L)
+        advanceUntilIdle()
+
+        viewModel.setFixedCoverFromLibrary("al-picked")
+        advanceUntilIdle()
+
+        coVerify {
+            dailyMixRepository.setFixedCover(
+                5L,
+                com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+                "al-picked",
+            )
+        }
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+            viewModel.state.value.fixedCoverKind,
+        )
+        assertEquals("al-picked", viewModel.state.value.fixedCoverValue)
+    }
 }

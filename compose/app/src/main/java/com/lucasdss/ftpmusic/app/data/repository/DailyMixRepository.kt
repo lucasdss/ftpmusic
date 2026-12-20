@@ -25,6 +25,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -178,6 +180,9 @@ class DailyMixRepository @Inject constructor(
     private val generationMutex = Mutex()
 
     suspend fun getAll(): List<CustomMix> = customMixDao.getAll().map { it.toDomain() }
+
+    /** Recipe rows including fixed-cover fields; Home patches cards from this. */
+    fun observeAll(): Flow<List<CustomMix>> = customMixDao.getAllFlow().map { rows -> rows.map { it.toDomain() } }
 
     suspend fun getMix(id: Long): CustomMix? = customMixDao.getById(id)?.toDomain()
 

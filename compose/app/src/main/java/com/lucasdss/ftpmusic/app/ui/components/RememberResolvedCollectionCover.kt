@@ -110,11 +110,15 @@ fun rememberResolvedCollectionCover(
         is CollectionCoverResolver.Resolved.Derived -> r.primary
         else -> null
     }
+    // Pinned Navidrome ids must not inherit artist-only / artist|album disk
+    // files from the collection's first track — those names are unrelated to
+    // the album the user picked. Derived montage may still use name fallback.
+    val nameFallback = resolved is CollectionCoverResolver.Resolved.Derived
     val preferredUrl = if (coverArtIdForUrl != null) {
         rememberPreferredCoverArt(
             coverArtId = coverArtIdForUrl,
-            artist = primaryArtist,
-            album = primaryAlbum,
+            artist = if (nameFallback) primaryArtist else null,
+            album = if (nameFallback) primaryAlbum else null,
             size = decodeSizePx.coerceAtLeast(100),
             fallbackService = fallback,
         )

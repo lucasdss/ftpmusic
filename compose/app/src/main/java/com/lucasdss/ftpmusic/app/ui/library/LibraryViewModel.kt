@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -416,6 +417,7 @@ class LibraryViewModel @Inject constructor(
         observeFavorites()
         observeLocalOnly()
         observeHomeRecentRevision()
+        observeMixRecipeCovers()
     }
 
     /**
@@ -3006,6 +3008,28 @@ class LibraryViewModel @Inject constructor(
             }
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-library", "refreshMixCardsAfterCoverChange: ${e.message}")
+        }
+    }
+
+    /**
+     * Mix detail and Custom Mix editor persist covers on the recipe row.
+     * Patch existing Home cards so the shelf updates without a full reload.
+     */
+    private fun observeMixRecipeCovers() {
+        viewModelScope.launch {
+            try {
+                dailyMixRepository.observeAll()
+                    .map { recipes ->
+                        recipes.map { Triple(it.id, it.fixedCoverKind, it.fixedCoverValue) }
+                    }
+                    .distinctUntilChanged()
+                    .collect {
+                        refreshMixCardsAfterCoverChange()
+                    }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("ftpmusic-library", "observeMixRecipeCovers: ${e.message}")
+            }
         }
     }
 }

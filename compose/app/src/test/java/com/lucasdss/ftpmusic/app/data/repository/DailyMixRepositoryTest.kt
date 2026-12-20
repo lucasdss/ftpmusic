@@ -23,6 +23,8 @@ import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -1169,6 +1171,19 @@ class DailyMixRepositoryTest {
                 },
             )
         }
+    }
+
+    @Test
+    fun `observeAll maps recipe cover fields`() = runTest {
+        val row = mixEntity(id = 3L).copy(
+            fixedCoverKind = CollectionCoverKind.NAVIDROME,
+            fixedCoverValue = "al-9",
+        )
+        every { customMixDao.getAllFlow() } returns flowOf(listOf(row))
+        val mixes = repository.observeAll().first()
+        assertEquals(1, mixes.size)
+        assertEquals(CollectionCoverKind.NAVIDROME, mixes[0].fixedCoverKind)
+        assertEquals("al-9", mixes[0].fixedCoverValue)
     }
 
     @Test
