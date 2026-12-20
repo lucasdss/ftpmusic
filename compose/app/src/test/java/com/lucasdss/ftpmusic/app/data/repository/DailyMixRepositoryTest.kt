@@ -22,9 +22,15 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -1184,6 +1190,21 @@ class DailyMixRepositoryTest {
         assertEquals(1, mixes.size)
         assertEquals(CollectionCoverKind.NAVIDROME, mixes[0].fixedCoverKind)
         assertEquals("al-9", mixes[0].fixedCoverValue)
+    }
+
+    @Test
+    fun `observeAll maps later recipe cover writes`() = runTest {
+        val pinned = mixEntity(id = 3L).copy(
+            fixedCoverKind = CollectionCoverKind.NAVIDROME,
+            fixedCoverValue = "al-9",
+        )
+        val rows = MutableStateFlow(listOf(pinned))
+        every { customMixDao.getAllFlow() } returns rows
+        val emissions = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeAll().map { it.single().fixedCoverValue }.take(2).toList()
+        }
+        rows.value = listOf(pinned.copy(fixedCoverKind = null, fixedCoverValue = null))
+        assertEquals(listOf("al-9", null), emissions.await())
     }
 
     @Test

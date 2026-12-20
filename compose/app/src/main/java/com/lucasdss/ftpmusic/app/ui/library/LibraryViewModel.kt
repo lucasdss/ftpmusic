@@ -58,6 +58,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -237,6 +239,9 @@ data class MixCard(
 /** Tuned In chip cap. The shelf stays a bounded FlowRow. */
 internal const val HOME_TUNED_IN_LIMIT = 8
 
+/** Retry delay after a transient Daily Mix recipe Flow failure. */
+internal const val MIX_RECIPE_OBSERVE_RETRY_MS = 1_000L
+
 /**
  * Recently played genres first, then popularity, blanks dropped, names unique.
  * A one-genre listening session no longer replaces the rest of the shelf.
@@ -396,6 +401,9 @@ class LibraryViewModel @Inject constructor(
 
     /** Resume and pull-to-refresh both call [loadGenresInternal]; the later call waits. */
     private val genresLoadMutex = Mutex()
+
+    /** Serializes Home mixCards publish against recipe cover patches. */
+    private val mixCardsMutex = Mutex()
 
     /** True while Home owns an in-flight / pending first-login FULL sync. */
     @Volatile
@@ -1138,8 +1146,34 @@ class LibraryViewModel @Inject constructor(
                     cards = readMixCards(mixes)
                 }
             }
-            _state.value = _state.value.copy(mixCards = cards, hasLoadedOnce = true)
-        } catch (_: Exception) { /* silent — generation failures log inside */ }
+            mixCardsMutex.withLock {
+                // A cover write may land after the recipe snapshot above.
+                // Overlay the latest recipe fields so an in-flight load cannot
+                // republish a stale Home cover, name, or AUTO genre pack.
+                val published = overlayRecipeShelfFields(cards, dailyMixRepository.getAll())
+                _state.value = _state.value.copy(mixCards = published, hasLoadedOnce = true)
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            /* silent — generation failures log inside */
+        }
+    }
+
+    private fun overlayRecipeShelfFields(
+        cards: List<MixCard>,
+        recipes: List<com.lucasdss.ftpmusic.app.data.repository.CustomMix>,
+    ): List<MixCard> {
+        if (cards.isEmpty() || recipes.isEmpty()) return cards
+        val byId = recipes.associateBy { it.id }
+        return cards.map { card ->
+            val recipe = byId[card.id] ?: return@map card
+            card.copy(
+                name = recipe.name,
+                recipeGenres = recipe.filters.genres,
+                fixedCoverKind = recipe.fixedCoverKind,
+                fixedCoverValue = recipe.fixedCoverValue,
+            )
+        }
     }
 
     /** Read Home cards from each recipe's **active** daily_mix pointer (DM-16). */
@@ -2992,21 +3026,26 @@ class LibraryViewModel @Inject constructor(
     }
 
     private suspend fun refreshMixCardsAfterCoverChange() {
-        // Reload mix card metadata from recipes so fixed cover fields update.
+        // Reload mix card metadata from recipes so Home shelf fields update.
         try {
-            val recipes = dailyMixRepository.getAll()
-            val cards = _state.value.mixCards.associateBy { it.id }
-            val updated = recipes.mapNotNull { recipe ->
-                val existing = cards[recipe.id] ?: return@mapNotNull null
-                existing.copy(
-                    fixedCoverKind = recipe.fixedCoverKind,
-                    fixedCoverValue = recipe.fixedCoverValue,
-                )
-            }
-            if (updated.isNotEmpty()) {
-                _state.value = _state.value.copy(mixCards = updated)
+            mixCardsMutex.withLock {
+                val recipes = dailyMixRepository.getAll()
+                val cards = _state.value.mixCards.associateBy { it.id }
+                val updated = recipes.mapNotNull { recipe ->
+                    val existing = cards[recipe.id] ?: return@mapNotNull null
+                    existing.copy(
+                        name = recipe.name,
+                        recipeGenres = recipe.filters.genres,
+                        fixedCoverKind = recipe.fixedCoverKind,
+                        fixedCoverValue = recipe.fixedCoverValue,
+                    )
+                }
+                if (updated.isNotEmpty()) {
+                    _state.value = _state.value.copy(mixCards = updated)
+                }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.w("ftpmusic-library", "refreshMixCardsAfterCoverChange: ${e.message}")
         }
     }
@@ -3017,19 +3056,40 @@ class LibraryViewModel @Inject constructor(
      */
     private fun observeMixRecipeCovers() {
         viewModelScope.launch {
-            try {
-                dailyMixRepository.observeAll()
-                    .map { recipes ->
-                        recipes.map { Triple(it.id, it.fixedCoverKind, it.fixedCoverValue) }
-                    }
-                    .distinctUntilChanged()
-                    .collect {
-                        refreshMixCardsAfterCoverChange()
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                android.util.Log.w("ftpmusic-library", "observeMixRecipeCovers: ${e.message}")
+            while (isActive) {
+                try {
+                    dailyMixRepository.observeAll()
+                        .map { recipes ->
+                            recipes.map { recipe ->
+                                RecipeShelfFields(
+                                    id = recipe.id,
+                                    name = recipe.name,
+                                    genres = recipe.filters.genres,
+                                    fixedCoverKind = recipe.fixedCoverKind,
+                                    fixedCoverValue = recipe.fixedCoverValue,
+                                )
+                            }
+                        }
+                        .distinctUntilChanged()
+                        .collect {
+                            refreshMixCardsAfterCoverChange()
+                        }
+                    break
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    android.util.Log.w("ftpmusic-library", "observeMixRecipeCovers: ${e.message}")
+                    delay(MIX_RECIPE_OBSERVE_RETRY_MS)
+                }
             }
         }
     }
 }
+
+/** Recipe identity for Home shelf patches: cover, name, and AUTO genres. */
+private data class RecipeShelfFields(
+    val id: Long,
+    val name: String,
+    val genres: List<String>,
+    val fixedCoverKind: String?,
+    val fixedCoverValue: String?,
+)

@@ -27,15 +27,20 @@ reload, Home shows the selected album cover.
    editor save), Home mix cards show the new `fixedCoverKind` /
    `fixedCoverValue` without requiring pull-to-refresh.
 4. Cover refresh patches existing cards. It does not wipe the shelf or
-   regenerate mixes.
+   regenerate mixes. An in-flight Home load overlays the latest recipe
+   cover, name, and genres before publishing cards.
 5. Mix detail hero and ArtBackdrop show the same pinned cover. No layout
    change.
 
 ## Edges
 
 - Clearing a fixed cover restores AUTO pack/lettermark on Home and detail.
+  A combined clear plus genre save uses the new recipe genres for AUTO.
 - Bundled, local, and derived pins still update Home cards.
 - Empty Home shelf: recipe Flow emissions are a no-op until cards exist.
+  The next load still publishes the latest recipe cover.
+- A transient recipe Flow error retries observation so later cover writes
+  still patch Home.
 - Album tiles keep preferring matching `artist|album` disk files; this spec
   only changes collection-cover resolution.
 

@@ -26,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -2412,6 +2413,27 @@ class LibraryViewModelTest {
         ioDispatcher = testDispatcher,
     )
 
+    private fun stubVisibleRockShelf() {
+        coEvery { metadataDao.albumCount() } returns 1
+        coEvery { dailyMixRepository.anyMixNeedsRegeneration() } returns false
+        val today = java.time.LocalDate.now().toString()
+        coEvery { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.DailyMixEntity(
+                id = 10,
+                date = today,
+                mixId = 1L,
+                version = 1,
+            ),
+        )
+        coEvery { genreMixDao.getDailyMixTrackCounts(listOf(10)) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.DailyMixTrackCount(mixId = 10, trackCount = 2),
+        )
+        coEvery { genreMixDao.getDailyMixCovers(10) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.CoverArtProjection("ca-1"),
+        )
+        coEvery { genreMixDao.getDailyMixPrimaryCoverMeta(10) } returns null
+    }
+
     private fun rockMix(id: Long = 1L) = com.lucasdss.ftpmusic.app.data.repository.CustomMix(
         id = id,
         name = "Rock Mix",
@@ -2458,7 +2480,7 @@ class LibraryViewModelTest {
         vm.loadDailyMixes()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { dailyMixRepository.getAll() }
+        coVerify(exactly = 2) { dailyMixRepository.getAll() }
         assertEquals(1, vm.state.value.mixCards.size)
     }
 
@@ -2719,10 +2741,233 @@ class LibraryViewModelTest {
 
         assertEquals(1, vm.state.value.mixCards.size)
         assertEquals("Rock Mix", vm.state.value.mixCards[0].name)
+        assertEquals(listOf("ca-1"), vm.state.value.mixCards[0].coverArts)
+        assertEquals(2, vm.state.value.mixCards[0].songCount)
         assertEquals(
             com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
             vm.state.value.mixCards[0].fixedCoverKind,
         )
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
+        coVerify(exactly = 1) { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) }
+        coVerify(exactly = 0) {
+            dailyMixRepository.generateAllOutcome(any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `recipe cover Flow clear restores auto cover on existing cards`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val pinned = rockMix().copy(
+            fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+            fixedCoverValue = "al-picked",
+        )
+        val recipes = MutableStateFlow(listOf(pinned))
+        every { dailyMixRepository.observeAll() } returns recipes
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        val vm = mixVm(dailyMixRepository)
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
+
+        recipes.value = listOf(rockMix())
+        advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.mixCards.size)
+        assertEquals(null, vm.state.value.mixCards[0].fixedCoverKind)
+        assertEquals(null, vm.state.value.mixCards[0].fixedCoverValue)
+        assertEquals(listOf("Rock"), vm.state.value.mixCards[0].recipeGenres)
+        assertEquals(listOf("ca-1"), vm.state.value.mixCards[0].coverArts)
+        coVerify(exactly = 1) { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) }
+    }
+
+    @Test
+    fun `recipe Flow patches name and genres used by auto covers`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        val vm = mixVm(dailyMixRepository)
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+
+        recipes.value = listOf(
+            rockMix().copy(
+                name = "Late Night",
+                filters = com.lucasdss.ftpmusic.app.data.repository.MixFilters(genres = listOf("Jazz")),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals("Late Night", vm.state.value.mixCards[0].name)
+        assertEquals(listOf("Jazz"), vm.state.value.mixCards[0].recipeGenres)
+        assertEquals(null, vm.state.value.mixCards[0].fixedCoverValue)
+        assertEquals(listOf("ca-1"), vm.state.value.mixCards[0].coverArts)
+        coVerify(exactly = 1) { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) }
+    }
+
+    @Test
+    fun `recipe cover Flow is a no-op while the home shelf is empty`() = runTest(testDispatcher) {
+        coEvery { metadataDao.albumCount() } returns 1
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        coEvery { dailyMixRepository.anyMixNeedsRegeneration() } returns false
+        coEvery { genreMixDao.getActiveDailyMixesForRecipes(any()) } returns emptyList()
+        val vm = mixVm(dailyMixRepository)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.mixCards.isEmpty())
+
+        recipes.value = listOf(
+            rockMix().copy(
+                fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.BUNDLED,
+                fixedCoverValue = "packs/default/mix.jpg",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.mixCards.isEmpty())
+        coVerify(exactly = 0) { dailyMixRepository.generateAllOutcome(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `recipe cover Flow patches bundled local and derived pins`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        val vm = mixVm(dailyMixRepository)
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+
+        val pins = listOf(
+            com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.BUNDLED to "packs/rock.jpg",
+            com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.LOCAL to "library/mix.jpg",
+            com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.DERIVED to null,
+        )
+        for ((kind, value) in pins) {
+            recipes.value = listOf(rockMix().copy(fixedCoverKind = kind, fixedCoverValue = value))
+            advanceUntilIdle()
+            assertEquals(kind, vm.state.value.mixCards[0].fixedCoverKind)
+            assertEquals(value, vm.state.value.mixCards[0].fixedCoverValue)
+            assertEquals(listOf("ca-1"), vm.state.value.mixCards[0].coverArts)
+            assertEquals(2, vm.state.value.mixCards[0].songCount)
+        }
+        coVerify(exactly = 1) { genreMixDao.getActiveDailyMixesForRecipes(listOf(1L)) }
+    }
+
+    @Test
+    fun `in-flight mix load keeps a cover written after the recipe snapshot`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        val snapshotGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var blockLoadSnapshot = false
+        coEvery { dailyMixRepository.getAll() } coAnswers {
+            val snapshot = recipes.value
+            if (blockLoadSnapshot) {
+                blockLoadSnapshot = false
+                snapshotGate.await()
+            }
+            snapshot
+        }
+        val vm = mixVm(dailyMixRepository)
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.mixCards[0].fixedCoverValue)
+
+        blockLoadSnapshot = true
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+
+        recipes.value = listOf(
+            rockMix().copy(
+                fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+                fixedCoverValue = "al-picked",
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
+
+        snapshotGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.mixCards.size)
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
+        assertEquals(listOf("ca-1"), vm.state.value.mixCards[0].coverArts)
+        assertEquals(2, vm.state.value.mixCards[0].songCount)
+    }
+
+    @Test
+    fun `empty shelf load overlays a cover written while the recipe snapshot waited`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        every { dailyMixRepository.observeAll() } returns recipes
+        val snapshotGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var blockLoadSnapshot = false
+        coEvery { dailyMixRepository.getAll() } coAnswers {
+            val snapshot = recipes.value
+            if (blockLoadSnapshot) {
+                blockLoadSnapshot = false
+                snapshotGate.await()
+            }
+            snapshot
+        }
+        val vm = mixVm(dailyMixRepository)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.mixCards.isEmpty())
+
+        blockLoadSnapshot = true
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+
+        recipes.value = listOf(
+            rockMix().copy(
+                fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+                fixedCoverValue = "al-picked",
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(vm.state.value.mixCards.isEmpty())
+
+        snapshotGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.mixCards.size)
+        assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
+    }
+
+    @Test
+    fun `recipe cover observer retries after a transient flow error`() = runTest(testDispatcher) {
+        stubVisibleRockShelf()
+        val recipes = MutableStateFlow(listOf(rockMix()))
+        var observeCalls = 0
+        every { dailyMixRepository.observeAll() } answers {
+            observeCalls += 1
+            if (observeCalls == 1) {
+                flow { throw IllegalStateException("recipe flow failed") }
+            } else {
+                recipes
+            }
+        }
+        coEvery { dailyMixRepository.getAll() } answers { recipes.value }
+        val vm = mixVm(dailyMixRepository)
+        advanceUntilIdle()
+
+        vm.loadDailyMixes()
+        advanceUntilIdle()
+        recipes.value = listOf(
+            rockMix().copy(
+                fixedCoverKind = com.lucasdss.ftpmusic.app.data.cover.CollectionCoverKind.NAVIDROME,
+                fixedCoverValue = "al-picked",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(observeCalls >= 2)
         assertEquals("al-picked", vm.state.value.mixCards[0].fixedCoverValue)
     }
 
