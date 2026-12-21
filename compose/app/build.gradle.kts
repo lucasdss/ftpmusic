@@ -8,7 +8,6 @@ import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 plugins {
     id("com.android.application")
     id("io.gitlab.arturbosch.detekt")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
@@ -20,7 +19,7 @@ plugins {
 
 android {
     namespace = "com.lucasdss.ftpmusic.app"
-    compileSdk = 36
+    compileSdk = 37
 
     // Release signing — Play App Signing uses an upload key. The keystore and
     // credentials live in compose/keystore.properties (gitignored); when absent
@@ -48,8 +47,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Play Console requires monotonically increasing versionCode per upload.
-        versionCode = 53
-        versionName = "2.10.1"
+        versionCode = 54
+        versionName = "2.10.2"
         // Release-safe Log.w tracing for image/config diagnostics. Keep false in
         // shipped builds; flip to true for a local diagnostic build when needed.
         buildConfigField("boolean", "IMAGE_DIAGNOSTICS", "false")
@@ -122,14 +121,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-opt-in=kotlin.ExperimentalStdlibApi",
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
-        )
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -157,6 +148,17 @@ android {
                 }
             }
         }
+    }
+}
+
+// AGP 9 built-in Kotlin: replace android.kotlinOptions with kotlin.compilerOptions.
+// jvmTarget defaults to compileOptions.targetCompatibility (17).
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.addAll(
+            "-opt-in=kotlin.ExperimentalStdlibApi",
+            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
+        )
     }
 }
 
@@ -191,10 +193,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
-    // 1.17+ exposes WindowCompat.enableEdgeToEdge (replaces activity helper that
-    // still calls deprecated Window.setStatusBarColor / setNavigationBarColor).
-    // Cap at 1.17.x: 1.18+ bumps compileSdk; 1.20 requires AGP 9.1 + compileSdk 37.
-    implementation("androidx.core:core-ktx:1.17.0")
+    // WindowCompat.enableEdgeToEdge (replaces activity helper that still called
+    // deprecated Window.setStatusBarColor / setNavigationBarColor).
+    // 1.20 requires AGP ≥9.1 + compileSdk 37 (now met).
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
@@ -204,8 +206,8 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Hilt DI
-    val hiltVersion = "2.52"
+    // Hilt DI (2.59.2+ required for AGP 9; 2.60.1 is current stable)
+    val hiltVersion = "2.60.1"
     implementation("com.google.dagger:hilt-android:$hiltVersion")
     ksp("com.google.dagger:hilt-android-compiler:$hiltVersion")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
@@ -220,8 +222,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
 
     // Room 2.7 → FTS5/bm25 on framework SQLite (ADR 0084).
-    // Stay on 2.7.x: Room 2.8.x pulls kotlinx-serialization 1.8 (Kotlin 2.1+)
-    // which ICE's KSP against this project's Kotlin 2.0.21.
+    // Stay on 2.7.x for this cut; Room 2.8+ can follow once migrations are dual-override ready.
     // BundledSQLiteDriver deferred until migrations dual-override SQLiteConnection.
     val roomVersion = "2.7.2"
     implementation("androidx.room:room-runtime:$roomVersion")

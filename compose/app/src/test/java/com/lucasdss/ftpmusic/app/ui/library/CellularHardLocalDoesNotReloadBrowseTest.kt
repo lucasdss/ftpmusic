@@ -71,7 +71,13 @@ class CellularHardLocalDoesNotReloadBrowseTest {
     }
 
     private fun clearViewModel(viewModel: ViewModel) {
-        val clear = ViewModel::class.java.getDeclaredMethod("clear\$lifecycle_viewmodel_release")
+        // lifecycle-viewmodel 2.10+ renamed clear$lifecycle_viewmodel_release → clear$lifecycle_viewmodel
+        val clear = listOf(
+            "clear\$lifecycle_viewmodel",
+            "clear\$lifecycle_viewmodel_release",
+        ).firstNotNullOf { name ->
+            runCatching { ViewModel::class.java.getDeclaredMethod(name) }.getOrNull()
+        }
         clear.isAccessible = true
         clear.invoke(viewModel)
     }
