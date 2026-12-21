@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -16,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.cast.framework.CastContext
@@ -45,9 +45,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        // Edge-to-edge is enforced on Android 15+ (targetSdk 36); opt in
-        // explicitly so insets flow through the Compose Scaffolds.
-        enableEdgeToEdge()
+        // Prefer WindowCompat over activity.enableEdgeToEdge(): the latter still
+        // calls deprecated Window.setStatusBarColor / setNavigationBarColor for
+        // pre-35 back-compat (Play Console flags those after R8 as d.o.b / d.q.b).
+        // core 1.17+ WindowCompat.enableEdgeToEdge draws behind bars without
+        // those setters. App chrome is always darkColorScheme → light system icons.
+        WindowCompat.enableEdgeToEdge(window)
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = false
+        // NavigationBar draws its own color behind gesture/3-button bars; drop the
+        // platform contrast scrim so tab chrome reaches the bottom edge (SDK 29+).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         // Pre-warm playback without claiming foreground-service status. Media
         // playback promotes the service only after a user playback request.
         // ADR-0088: mark warm-start so MediaService skips early FGS (MediaButton

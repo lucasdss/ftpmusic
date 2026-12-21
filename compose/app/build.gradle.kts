@@ -48,8 +48,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Play Console requires monotonically increasing versionCode per upload.
-        versionCode = 52
-        versionName = "2.10.0"
+        versionCode = 53
+        versionName = "2.10.1"
         // Release-safe Log.w tracing for image/config diagnostics. Keep false in
         // shipped builds; flip to true for a local diagnostic build when needed.
         buildConfigField("boolean", "IMAGE_DIAGNOSTICS", "false")
@@ -84,6 +84,8 @@ android {
         }
         release {
             isMinifyEnabled = true
+            // Play Console R8 recommendation: shrink unused resources with minify.
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -189,6 +191,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    // 1.17+ exposes WindowCompat.enableEdgeToEdge (replaces activity helper that
+    // still calls deprecated Window.setStatusBarColor / setNavigationBarColor).
+    // Cap at 1.17.x: 1.18+ bumps compileSdk; 1.20 requires AGP 9.1 + compileSdk 37.
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
