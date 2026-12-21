@@ -231,10 +231,12 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Netty HTTP/2 server for local proxy
-    val nettyVersion = "4.1.115.Final"
+    // 4.1.142.Final + tcnative 2.0.87.Final: clear OSV advisories on 4.1.115 / 2.0.65
+    // (4.1.137+ required for residual handler/codec GHSAs still present on 4.1.135).
+    val nettyVersion = "4.1.142.Final"
     implementation("io.netty:netty-codec-http2:$nettyVersion")
     implementation("io.netty:netty-handler:$nettyVersion")
-    implementation("io.netty:netty-tcnative-boringssl-static:2.0.65.Final")
+    implementation("io.netty:netty-tcnative-boringssl-static:2.0.87.Final")
 
     // Images
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -262,6 +264,8 @@ dependencies {
         resolutionStrategy {
             force("com.google.android.gms:play-services-cast-framework:21.5.0")
             force("com.google.android.gms:play-services-cast:21.5.0")
+            // Transitive via kotlinx-coroutines-guava / AndroidX; clears GHSA-xxph-c9ww-hj94.
+            force("com.google.guava:guava:33.7.2-android")
         }
     }
 
