@@ -15,6 +15,7 @@ import (
 
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/buildinfo"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/cloud"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/config"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/metrics"
@@ -33,6 +34,12 @@ type Server struct {
 	log          *slog.Logger
 	mux          *http.ServeMux
 	allowOrigins []string
+	cloud        *cloud.Service
+}
+
+// SetCloud attaches the cloud ingest service. Nil keeps cloud routes disabled.
+func (s *Server) SetCloud(svc *cloud.Service) {
+	s.cloud = svc
 }
 
 // New builds the HTTP server.
@@ -104,6 +111,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /rest/ext/library/sessions", s.handleLibraryStartSession)
 	s.mux.HandleFunc("DELETE /rest/ext/library/sessions", s.handleLibraryDeleteSessions)
 	s.mux.HandleFunc("DELETE /rest/ext/library/sessions/{id}", s.handleLibraryDeleteSession)
+	s.mux.HandleFunc("GET /rest/ext/library/cloud", s.handleLibraryCloudList)
+	s.mux.HandleFunc("GET /rest/ext/library/cloud/{provider}/start", s.handleLibraryCloudStart)
+	s.mux.HandleFunc("GET /rest/ext/library/cloud/{provider}/callback", s.handleLibraryCloudCallback)
+	s.mux.HandleFunc("GET /rest/ext/library/cloud/{provider}/folders", s.handleLibraryCloudFolders)
+	s.mux.HandleFunc("POST /rest/ext/library/cloud/{provider}/folder", s.handleLibraryCloudFolder)
+	s.mux.HandleFunc("POST /rest/ext/library/cloud/{provider}/disconnect", s.handleLibraryCloudDisconnect)
 
 	// Transparent Subsonic pass-through for everything else under /rest/
 	s.mux.HandleFunc("/rest/", s.handlePassThrough)

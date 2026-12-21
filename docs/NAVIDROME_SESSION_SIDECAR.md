@@ -844,6 +844,23 @@ Operator runbook: [WEB_JAM §3.6](WEB_JAM_NAVIDROME_INTEGRATION.md#36-private-up
 | Web | `/library` SPA ([ADR-0192](adr/0192-serve-library-upload-spa.md) + [ADR-0193](adr/0193-library-upload-pairing.md)). `LIBRARY_STATIC_DIR` default `./web/library/dist`. `PUBLIC_BASE_URL` feeds `pageUrl`. |
 | Off by default | Empty `MUSIC_UPLOAD_ROOT` → `501` `{"error":"uploadDisabled"}` before the body is read |
 
+### 10.2 Private-library cloud ingest (ADR-0196)
+
+Design: [ADR-0196](adr/0196-private-library-cloud-ingest.md),
+[cloud-library-ingest-spec.md](../specs/cloud-library-ingest-spec.md).
+Deploy and security runbook:
+[WEB_JAM §3.7](WEB_JAM_NAVIDROME_INTEGRATION.md#37-private-library-cloud-ingest-adr-0196).
+
+| Item | Rule |
+|------|------|
+| Routes | `GET /rest/ext/library/cloud`, `GET …/cloud/{provider}/start`, `GET …/callback`, `GET …/folders`, `POST …/folder`, `POST …/disconnect`. Gateway only. |
+| Auth | Same library session as upload. Party `memberToken` alone is `401`. |
+| OAuth | Code + PKCE. State single-use, bound to username and provider. Callback username must match. Tokens AES-GCM sealed with `CLOUD_TOKEN_KEY` in `cloud.db` beside `KV_PATH`. |
+| CSRF | POST folder and disconnect use `requireOriginUnlessSubsonic`. Start rejects `Sec-Fetch-Site: cross-site` and a non-allowlisted Origin. Callback must accept the provider redirect and still bind `state` to the signed-in user. |
+| Enable | `MUSIC_UPLOAD_ROOT`, 32-byte `CLOUD_TOKEN_KEY`, and at least one complete client pair. Otherwise routes return `501` `cloudDisabled`. |
+| Files | Worker copies through `library.Upload` into `private/{username}/`. Share stays the ADR-0190 hard link. |
+| Residual | No aggregate quota beyond `UPLOAD_MAX_BYTES`. One worker. OneDrive disconnect does not revoke the provider grant. Proxy access logs must not keep the callback query. |
+
 ---
 
 ## 11. Migration: sidecar → Navidrome plugin

@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { copy, mapLibraryMessage } from './copy'
+import { copy, mapCloudMessage, mapLibraryMessage } from './copy'
 import {
+  cloudStartHref,
+  disconnectCloud,
   filterAudioFiles,
   isAudioFile,
+  listCloud,
+  listCloudFolders,
   listSessions,
+  pickCloudFolder,
   redeemCode,
   resetUploadBusy,
   revokeSession,
@@ -276,5 +281,100 @@ describe('revoke and signOut', () => {
     expect(got.ok).toBe(false)
     if (got.ok) throw new Error('expected failure')
     expect(got.status).toBe(500)
+  })
+})
+
+describe('cloud helpers', () => {
+  it('treats 501 list as cloud off and keeps start same-origin', async () => {
+    expect(cloudStartHref('google')).toBe('/rest/ext/library/cloud/google/start')
+    const off = await listCloud(async () => new Response(JSON.stringify({ error: 'cloudDisabled' }), { status: 501 }))
+    expect(off).toEqual({ ok: false, message: copy.cloudOff, status: 501 })
+    const ended = await listCloud(async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }))
+    expect(ended).toEqual({ ok: false, message: copy.sessionEnded, status: 401 })
+    const listed = await listCloud(async (_input, init) => {
+      expect(init?.credentials).toBe('same-origin')
+      return jsonResponse(200, {
+        providers: ['google', 'dropbox'],
+        connections: [
+          {
+            provider: 'google',
+            status: 'connected',
+            folderId: 'fold1',
+            folderName: 'Music',
+            imported: 1,
+            skipped: 0,
+            failed: 0,
+            updatedAt: '2026-12-21T00:00:00Z',
+          },
+        ],
+      })
+    })
+    expect(listed).toEqual({
+      ok: true,
+      value: {
+        providers: ['google'],
+        connections: [
+          {
+            provider: 'google',
+            status: 'connected',
+            folderId: 'fold1',
+            folderName: 'Music',
+            imported: 1,
+            skipped: 0,
+            failed: 0,
+            updatedAt: '2026-12-21T00:00:00Z',
+          },
+        ],
+      },
+    })
+  })
+
+  it('lists folders and maps reconnect', async () => {
+    const root: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe('/rest/ext/library/cloud/google/folders')
+      expect(init?.credentials).toBe('same-origin')
+      return jsonResponse(200, [{ id: 'fold1', name: 'Music' }])
+    }
+    expect(await listCloudFolders('google', '', root)).toEqual({ ok: true, value: [{ id: 'fold1', name: 'Music' }] })
+    const fetchImpl: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe('/rest/ext/library/cloud/google/folders?parent=fold1')
+      expect(init?.credentials).toBe('same-origin')
+      return jsonResponse(200, [{ id: 'child', name: 'Albums' }])
+    }
+    const got = await listCloudFolders('google', 'fold1', fetchImpl)
+    expect(got).toEqual({ ok: true, value: [{ id: 'child', name: 'Albums' }] })
+    expect(mapCloudMessage(409, 'reconnectRequired')).toBe(copy.cloudReconnect)
+    expect(mapCloudMessage(409, 'cloudNotConnected')).toBe(copy.cloudNotConnected)
+    expect(mapCloudMessage(400, 'invalidCloudFolder')).toBe(copy.cloudBadFolder)
+    expect(mapCloudMessage(409, 'crossDeviceLink')).toBe(copy.crossDevice)
+  })
+
+  it('picks a folder and disconnects', async () => {
+    const pick: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe('/rest/ext/library/cloud/onedrive/folder')
+      expect(init?.method).toBe('POST')
+      expect(init?.credentials).toBe('same-origin')
+      expect(JSON.parse(String(init?.body))).toEqual({ id: 'fold1', name: 'Music' })
+      return new Response(null, { status: 202 })
+    }
+    expect(await pickCloudFolder('onedrive', 'fold1', 'Music', pick)).toEqual({ ok: true, value: true })
+    const missing: typeof fetch = async () => jsonResponse(409, { error: 'cloudNotConnected' })
+    expect(await pickCloudFolder('google', 'fold1', 'Music', missing)).toEqual({
+      ok: false,
+      message: copy.cloudNotConnected,
+      status: 409,
+    })
+    const drop: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe('/rest/ext/library/cloud/google/disconnect')
+      expect(init?.method).toBe('POST')
+      expect(init?.credentials).toBe('same-origin')
+      return new Response(null, { status: 204 })
+    }
+    expect(await disconnectCloud('google', drop)).toEqual({ ok: true, value: true })
+  })
+
+  it('rejects the old array list shape', async () => {
+    const listed = await listCloud(async () => jsonResponse(200, [{ provider: 'google', status: 'connected' }]))
+    expect(listed.ok).toBe(false)
   })
 })

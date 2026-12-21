@@ -32,6 +32,35 @@ export const copy = {
     return `${ok} queued, ${failed} failed`
   },
   sharePartial: (filename: string, err: string) => `${filename} stored; publish failed: ${err}`,
+  cloudOff: 'Cloud import is turned off on this server',
+  cloudConnectGoogle: 'Connect Google Drive',
+  cloudConnectOneDrive: 'Connect OneDrive',
+  cloudImport: 'Import this folder',
+  cloudDisconnect: 'Disconnect',
+  cloudUp: 'Back',
+  cloudRoot: 'Drive',
+  cloudEmpty: 'No folders here',
+  cloudReconnect: 'Reconnect this cloud account',
+  cloudNotConnected: 'Connect the cloud account first',
+  cloudBadFolder: 'That folder cannot be imported',
+  cloudCounts: (imported: number, skipped: number, failed: number) =>
+    `${imported} imported, ${skipped} skipped, ${failed} failed`,
+}
+
+export function mapCloudMessage(status: number, error?: string): string {
+  if (status === 501 || error === 'cloudDisabled') {
+    return copy.cloudOff
+  }
+  if (status === 409 && error === 'cloudNotConnected') {
+    return copy.cloudNotConnected
+  }
+  if (status === 409 && error === 'reconnectRequired') {
+    return copy.cloudReconnect
+  }
+  if (status === 400 && error === 'invalidCloudFolder') {
+    return copy.cloudBadFolder
+  }
+  return mapLibraryMessage(status, error)
 }
 
 export function mapLibraryMessage(status: number, error?: string): string {

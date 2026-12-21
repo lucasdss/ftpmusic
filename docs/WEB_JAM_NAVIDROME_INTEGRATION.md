@@ -396,6 +396,109 @@ Upload / share ([ADR-0190](adr/0190-private-upload-hardlink-share.md)):
    catalog row for listeners of the public library.
 5. Idle: stop using the page for >15m → next call `401` → code form again.
 
+### 3.7 Private-library cloud ingest (ADR-0196)
+
+Optional. Enable only after §3.6. Contracts:
+[ADR-0196](adr/0196-private-library-cloud-ingest.md),
+[cloud-library-ingest-spec.md](../specs/cloud-library-ingest-spec.md),
+[openapi.yaml](../ftpmusic-session/api/openapi.yaml).
+
+A paired `/library` user connects Google Drive or OneDrive, picks one folder,
+and the session copies audio through the existing upload pipeline into
+`private/{username}/`. The Android app does not change. Live FUSE or rclone
+mounts stay rejected. Provider tokens never go to the browser or the app.
+
+#### Enable
+
+Leave every cloud variable unset to keep the feature off. Cloud routes then
+return `501` `cloudDisabled`. Manual upload still works when
+`MUSIC_UPLOAD_ROOT` is set.
+
+1. Finish the §3.6 music volume, `MUSIC_UPLOAD_ROOT`, and
+   `private/{username}/` provision. A missing private directory returns
+   `503` `privateLibraryNotProvisioned` on start and folder pick.
+2. Set `PUBLIC_BASE_URL` to the public HTTPS origin. Redirect URIs are built
+   from that value, not from the request Host.
+3. Create one confidential OAuth client per provider you want to offer.
+   Register these exact redirect URIs:
+   - `{PUBLIC_BASE_URL}/rest/ext/library/cloud/google/callback`
+   - `{PUBLIC_BASE_URL}/rest/ext/library/cloud/onedrive/callback`
+4. Set `CLOUD_TOKEN_KEY` to 32 random bytes, as 64 hex characters or standard
+   base64. Keep the key in the process environment. Do not put it in the
+   image, in `cloud.db`, or in the same backup bundle as that database
+   unless the backup itself is encrypted.
+5. Set a complete client pair: `GOOGLE_DRIVE_CLIENT_ID` with
+   `GOOGLE_DRIVE_CLIENT_SECRET`, and/or `ONEDRIVE_CLIENT_ID` with
+   `ONEDRIVE_CLIENT_SECRET`. A half pair, or a client id with a missing or
+   short key, fails process start.
+6. Google scope is `drive.readonly`. OneDrive scopes are `offline_access`
+   and `Files.Read`. Those scopes can read the connected account. The worker
+   walks only the folder the user picked.
+7. `cloud.db` is created beside `KV_PATH` (Compose: `/data/cloud.db` on the
+   session volume). Restrict that volume to the session process. Sealed
+   tokens still need `CLOUD_TOKEN_KEY` to open.
+
+#### What the session enforces
+
+| Control | Rule |
+| --- | --- |
+| Auth | Every cloud route uses the library session: `libraryToken` cookie or Subsonic `u` with `t`+`s` or `p`. A party `memberToken` alone is `401`. |
+| Cookie | `libraryToken` is HttpOnly, `Path=/rest/ext/library`, `SameSite=Lax`, and `Secure` on HTTPS. |
+| OAuth | Authorization code with PKCE. `state` is random, stored server-side, single-use, 10 minute TTL, and bound to username and provider. The callback username must match `state`. The PKCE verifier never leaves the server. |
+| Start | `GET .../start` rejects `Sec-Fetch-Site: cross-site` and a present Origin that is not allowlisted. The `/library` connect link is a same-origin navigation. A ninth outstanding start for one user returns `429` `rateLimited`. |
+| Mutations | Folder pick and disconnect are POST and require an allowlisted Origin unless the caller uses Subsonic query credentials. |
+| Tokens | Refresh and access tokens are AES-GCM sealed in `cloud.db`. `GET .../cloud` returns providers and connection status only. The success redirect is `/library` with no tokens. |
+| Folder ids | User-supplied ids must be opaque. URLs, paths, spaces, and `..` return `400` `invalidCloudFolder`. |
+| Download | The session builds the provider download URL from the file id. Redirects may follow only the provider host allowlist in `internal/cloud/provider.go`, and at most five hops. |
+| Files | Each download streams into `library.Upload`. The basename jail, `UPLOAD_MAX_BYTES`, magic-byte sniff, and publish path are the same as manual upload. |
+| Logs | Session request logs record method, route pattern, and status. They do not record the query string. |
+
+#### Operator duties the code does not cover
+
+- Terminate TLS in front of the gateway. Use an HTTPS `PUBLIC_BASE_URL`.
+- At the reverse proxy, do not retain callback query strings. The callback
+  URL carries the OAuth `code` and `state`. `Referrer-Policy: no-referrer`
+  keeps those values out of the next `Referer`, and it does not redact an
+  access log.
+- Size and monitor the shared music volume. There is no per-user import
+  quota beyond `UPLOAD_MAX_BYTES`. One connected folder can copy until the
+  disk is full, and a full disk then blocks upload and share for everyone
+  on that volume.
+- One process worker imports connections one after another, and repeats
+  about every 15 minutes. A large or slow folder delays other users'
+  imports. Party and upload HTTP stay available.
+- Disconnect deletes the local grant and stops further publishes. Google
+  revoke is attempted. OneDrive revoke is a no-op, so the user should also
+  remove the app in the Microsoft account if the grant must die at the
+  provider.
+- Rotating `CLOUD_TOKEN_KEY` makes existing sealed grants unreadable. Users
+  must connect again. Deleting `cloud.db` has the same effect.
+- A crash between publish and the ledger write can leave a second
+  collision-renamed copy on the next pass.
+- Back up `cloud.db` as a secret store. Anyone who can write that database
+  and knows `CLOUD_TOKEN_KEY` can replace a sealed grant.
+
+#### What this feature does not do
+
+- It does not mount the cloud folder, call Navidrome admin APIs, or create
+  `private/{username}/`.
+- It does not delete a private file when the cloud file disappears.
+- It does not give the browser, the Android app, or a party guest a
+  provider token.
+- It does not accept a user-supplied download URL.
+
+#### Smoke
+
+1. Cloud env unset: `GET /rest/ext/library/cloud` returns `501`
+   `cloudDisabled`.
+2. Env set, user paired, private directory present: the `/library` page
+   shows Connect for each configured provider.
+3. Connect, pick a small folder, wait for `connected`, and confirm the
+   files appear under `private/{username}/` after the watcher indexes them.
+4. `GET /rest/ext/library/cloud` shows counts and no token fields.
+5. Disconnect returns `204`. A later folder list returns `409`
+   `cloudNotConnected`.
+
 ## 4. Pointing FTP Music at the gateway
 
 1. In FTP Music server settings, set the **server URL** to the **gateway**
@@ -522,6 +625,8 @@ Navidrome accounts.
   credentials; guests never receive host passwords.
 - Keep Navidrome’s **admin UI** off the public gateway vhost when possible
   (internal URL or a separate hostname).
+- Cloud ingest secrets, OAuth redirect URIs, token storage, and proxy log
+  rules are in [§3.7](#37-private-library-cloud-ingest-adr-0196).
 
 ## 8. Verification / smoke test
 

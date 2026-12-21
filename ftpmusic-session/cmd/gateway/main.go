@@ -9,11 +9,15 @@ import (
 	"syscall"
 	"time"
 
+	"path/filepath"
+
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/auth"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/buildinfo"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/cloud"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/config"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/httpserver"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/kv"
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/library"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/party"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/proxy"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/sse"
@@ -58,6 +62,34 @@ func main() {
 	go svc.RunGC(ctx, time.Minute)
 
 	srv := httpserver.New(cfg, gw, svc, hub, log)
+	if cfg.CloudEnabled() {
+		steps, err := library.ParsePipeline(cfg.UploadPipeline, cfg.UploadScriptsDir)
+		if err != nil {
+			log.Error("cloud pipeline", "err", err)
+			os.Exit(1)
+		}
+		cloudSvc, err := cloud.Open(cloud.Options{
+			DBPath:        filepath.Join(filepath.Dir(cfg.KVPath), "cloud.db"),
+			Key:           cfg.CloudTokenKey,
+			PublicBaseURL: cfg.PublicBaseURL,
+			Google:        cloud.Client{ID: cfg.GoogleDriveClientID, Secret: cfg.GoogleDriveSecret},
+			OneDrive:      cloud.Client{ID: cfg.OneDriveClientID, Secret: cfg.OneDriveSecret},
+			Library: library.Options{
+				Root:          cfg.MusicUploadRoot,
+				MaxBytes:      cfg.UploadMaxBytes,
+				ScriptsDir:    cfg.UploadScriptsDir,
+				ScriptTimeout: cfg.UploadScriptTimeout,
+				Steps:         steps,
+			},
+		})
+		if err != nil {
+			log.Error("open cloud", "err", err)
+			os.Exit(1)
+		}
+		defer func() { _ = cloudSvc.Close() }()
+		srv.SetCloud(cloudSvc)
+		go cloudSvc.Run(ctx)
+	}
 	allowOrigins := httpserver.ParseCORSOrigins(cfg.PublicBaseURL, cfg.CORSOrigins)
 	// Dual-stack: HTTP/1.1 (healthchecks, older proxies) + unencrypted HTTP/2 (h2c)
 	// so Traefik can use loadbalancer.server.scheme=h2c (Go 1.27 Protocols API).

@@ -1,4 +1,32 @@
-import { copy, mapLibraryMessage } from './copy'
+import { copy, mapCloudMessage, mapLibraryMessage } from './copy'
+
+export type CloudProvider = 'google' | 'onedrive'
+
+export type CloudConnection = {
+  provider: CloudProvider | string
+  status: 'connected' | 'importing' | 'reconnectRequired' | string
+  folderId?: string
+  folderName?: string
+  imported: number
+  skipped: number
+  failed: number
+  lastError?: string
+  updatedAt: string
+}
+
+export type CloudFolder = {
+  id: string
+  name: string
+}
+
+export type CloudList = {
+  providers: CloudProvider[]
+  connections: CloudConnection[]
+}
+
+export function cloudStartHref(provider: CloudProvider): string {
+  return `/rest/ext/library/cloud/${provider}/start`
+}
 
 export type Result<T> =
   | { ok: true; value: T }
@@ -392,4 +420,95 @@ export async function uploadQueue(
     queueBusy = false
   }
   return { items, ended, trimmed: false }
+}
+
+export async function listCloud(fetchImpl: typeof fetch = fetch): Promise<Result<CloudList>> {
+  try {
+    const res = await fetchImpl('/rest/ext/library/cloud', sameOrigin)
+    const text = await res.text()
+    if (res.status === 501) {
+      return { ok: false, message: copy.cloudOff, status: 501 }
+    }
+    if (res.status === 401) {
+      return { ok: false, message: copy.sessionEnded, status: 401 }
+    }
+    if (!res.ok) {
+      return { ok: false, message: mapCloudMessage(res.status, parseError(text)), status: res.status }
+    }
+    const body = JSON.parse(text) as CloudList
+    if (!body || !Array.isArray(body.providers) || !Array.isArray(body.connections)) {
+      return { ok: false, message: copy.fallback, status: res.status }
+    }
+    const providers = body.providers.filter((provider): provider is CloudProvider => provider === 'google' || provider === 'onedrive')
+    return { ok: true, value: { providers, connections: body.connections } }
+  } catch {
+    return { ok: false, message: copy.fallback, status: 0 }
+  }
+}
+
+export async function listCloudFolders(
+  provider: CloudProvider,
+  parent: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<CloudFolder[]>> {
+  try {
+    const q = parent ? `?parent=${encodeURIComponent(parent)}` : ''
+    const res = await fetchImpl(`/rest/ext/library/cloud/${provider}/folders${q}`, sameOrigin)
+    const text = await res.text()
+    if (res.status === 401) {
+      return { ok: false, message: copy.sessionEnded, status: 401 }
+    }
+    if (!res.ok) {
+      return { ok: false, message: mapCloudMessage(res.status, parseError(text)), status: res.status }
+    }
+    const rows = JSON.parse(text) as CloudFolder[]
+    if (!Array.isArray(rows)) {
+      return { ok: false, message: copy.fallback, status: res.status }
+    }
+    return { ok: true, value: rows.filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string') }
+  } catch {
+    return { ok: false, message: copy.fallback, status: 0 }
+  }
+}
+
+export async function pickCloudFolder(
+  provider: CloudProvider,
+  id: string,
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<true>> {
+  try {
+    const res = await fetchImpl(`/rest/ext/library/cloud/${provider}/folder`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: jsonHeaders,
+      body: JSON.stringify({ id, name }),
+    })
+    if (res.status === 202) {
+      return { ok: true, value: true }
+    }
+    const text = await res.text()
+    return { ok: false, message: mapCloudMessage(res.status, parseError(text)), status: res.status }
+  } catch {
+    return { ok: false, message: copy.fallback, status: 0 }
+  }
+}
+
+export async function disconnectCloud(
+  provider: CloudProvider,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<true>> {
+  try {
+    const res = await fetchImpl(`/rest/ext/library/cloud/${provider}/disconnect`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    })
+    if (res.status === 204) {
+      return { ok: true, value: true }
+    }
+    const text = await res.text()
+    return { ok: false, message: mapCloudMessage(res.status, parseError(text)), status: res.status }
+  } catch {
+    return { ok: false, message: copy.fallback, status: 0 }
+  }
 }

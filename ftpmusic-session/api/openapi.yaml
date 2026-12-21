@@ -810,6 +810,130 @@ paths:
                 properties:
                   error: { type: string, example: uploadDisabled }
 
+  /rest/ext/library/cloud:
+    get:
+      summary: List this user's cloud connections
+      description: Never returns tokens. 501 cloudDisabled when ingest is off.
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      responses:
+        "200":
+          description: Configured providers and this user's connections. Never tokens.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers, connections]
+                properties:
+                  providers:
+                    type: array
+                    items: { type: string, enum: [google, onedrive] }
+                  connections:
+                    type: array
+                    items:
+                      type: object
+                      required: [provider, status, imported, skipped, failed, updatedAt]
+                      properties:
+                        provider: { type: string }
+                        status: { type: string, enum: [connected, importing, reconnectRequired] }
+                        folderId: { type: string }
+                        folderName: { type: string }
+                        imported: { type: integer }
+                        skipped: { type: integer }
+                        failed: { type: integer }
+                        lastError: { type: string }
+                        updatedAt: { type: string }
+        "401":
+          description: '{"error":"unauthorized"}'
+        "501":
+          description: '{"error":"cloudDisabled"}'
+
+  /rest/ext/library/cloud/{provider}/start:
+    get:
+      summary: Start OAuth for google or onedrive
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string, enum: [google, onedrive] }
+      responses:
+        "302":
+          description: Redirect to the provider authorize URL
+        "403":
+          description: '{"error":"forbidden"} when Sec-Fetch-Site is cross-site or Origin is not allowlisted'
+        "404":
+          description: Unknown provider
+        "429":
+          description: '{"error":"rateLimited"}'
+        "501":
+          description: '{"error":"cloudDisabled"}'
+        "503":
+          description: '{"error":"privateLibraryNotProvisioned"}'
+
+  /rest/ext/library/cloud/{provider}/callback:
+    get:
+      summary: Finish OAuth and store the sealed grant
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to /library with no tokens
+        "400":
+          description: '{"error":"invalidOAuthState"}'
+        "401":
+          description: Cookie expired or username mismatch. State is consumed.
+
+  /rest/ext/library/cloud/{provider}/folders:
+    get:
+      summary: List child folders
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string }
+        - in: query
+          name: parent
+          schema: { type: string }
+          description: Opaque provider folder id. Omit for the provider root.
+      responses:
+        "200":
+          description: Folder children
+        "400":
+          description: '{"error":"invalidCloudFolder"}'
+
+  /rest/ext/library/cloud/{provider}/folder:
+    post:
+      summary: Import one folder
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Folder stored; import started
+        "409":
+          description: '{"error":"cloudNotConnected"}'
+
+  /rest/ext/library/cloud/{provider}/disconnect:
+    post:
+      summary: Revoke and delete the grant
+      security: [{ subsonicAuth: [] }, { libraryToken: [] }]
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Disconnected
+
 components:
   securitySchemes:
     subsonicAuth:

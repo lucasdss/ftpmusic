@@ -128,6 +128,111 @@ func TestLoadRejectsBadUploadTimeout(t *testing.T) {
 	}
 }
 
+func TestLoadCloudRequiresUploadRoot(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "gid")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "gsecret")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "")
+	t.Setenv("CLOUD_TOKEN_KEY", stringsRepeatHex())
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CloudEnabled() {
+		t.Fatal("cloud enabled without music root")
+	}
+}
+
+func TestLoadCloudOffByDefault(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "")
+	t.Setenv("CLOUD_TOKEN_KEY", "")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CloudEnabled() {
+		t.Fatal("cloud enabled by default")
+	}
+}
+
+func TestLoadCloudPartialClientFails(t *testing.T) {
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "gid")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "")
+	t.Setenv("CLOUD_TOKEN_KEY", stringsRepeatHex())
+	if _, err := Load(); err == nil {
+		t.Fatal("partial google client accepted")
+	}
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "oid")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("partial onedrive client accepted")
+	}
+}
+
+func TestLoadCloudMissingKeyFails(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "/music")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "gid")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "gsecret")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "")
+	t.Setenv("CLOUD_TOKEN_KEY", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("missing cloud key accepted")
+	}
+}
+
+func TestLoadCloudRejectsShortKey(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "/music")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "gid")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "gsecret")
+	t.Setenv("CLOUD_TOKEN_KEY", "abcd")
+	if _, err := Load(); err == nil {
+		t.Fatal("short cloud key accepted")
+	}
+}
+
+func TestLoadCloudEnabled(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "/music")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "gid")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "gsecret")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "")
+	t.Setenv("CLOUD_TOKEN_KEY", stringsRepeatHex())
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CloudEnabled() || len(cfg.CloudTokenKey) != 32 {
+		t.Fatalf("cloud %+v", cfg.CloudEnabled())
+	}
+}
+
+func TestLoadCloudOneDriveOnly(t *testing.T) {
+	t.Setenv("MUSIC_UPLOAD_ROOT", "/music")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_ID", "")
+	t.Setenv("GOOGLE_DRIVE_CLIENT_SECRET", "")
+	t.Setenv("ONEDRIVE_CLIENT_ID", "oid")
+	t.Setenv("ONEDRIVE_CLIENT_SECRET", "osecret")
+	t.Setenv("CLOUD_TOKEN_KEY", stringsRepeatHex())
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CloudEnabled() || cfg.OneDriveClientID != "oid" || cfg.GoogleDriveClientID != "" {
+		t.Fatalf("onedrive only %+v", cfg.CloudEnabled())
+	}
+}
+
+func stringsRepeatHex() string {
+	return "abababababababababababababababababababababababababababababababab"
+}
+
 func TestLoadRejectsBadPipeline(t *testing.T) {
 	t.Setenv("UPLOAD_SCRIPT_TIMEOUT", "")
 	t.Setenv("UPLOAD_SCRIPTS_DIR", "")

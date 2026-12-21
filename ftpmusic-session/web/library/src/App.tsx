@@ -8,9 +8,17 @@ import {
   type FormEvent,
 } from 'react'
 import {
+  cloudStartHref,
+  disconnectCloud,
   filterAudioFiles,
+  listCloud,
+  listCloudFolders,
   listSessions,
   listShares,
+  pickCloudFolder,
+  type CloudConnection,
+  type CloudFolder,
+  type CloudProvider,
   type LibrarySession,
   redeemCode,
   revokeSession,
@@ -33,6 +41,13 @@ export default function App() {
   const [queueLabel, setQueueLabel] = useState('')
   const [status, setStatus] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [cloudOn, setCloudOn] = useState(false)
+  const [cloudProviders, setCloudProviders] = useState<CloudProvider[]>([])
+  const [cloudRows, setCloudRows] = useState<CloudConnection[]>([])
+  const [cloudProvider, setCloudProvider] = useState<CloudProvider | null>(null)
+  const [cloudTrail, setCloudTrail] = useState<{ id: string; name: string }[]>([])
+  const [cloudFolders, setCloudFolders] = useState<CloudFolder[]>([])
+  const [cloudCurrent, setCloudCurrent] = useState<{ id: string; name: string }>({ id: 'root', name: copy.cloudRoot })
   const formId = useId()
   const codeHintId = `${formId}-code-hint`
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -46,6 +61,12 @@ export default function App() {
     setFiles([])
     setProgress(null)
     setQueueLabel('')
+    setCloudOn(false)
+    setCloudProviders([])
+    setCloudRows([])
+    setCloudProvider(null)
+    setCloudTrail([])
+    setCloudFolders([])
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
     }
@@ -81,6 +102,19 @@ export default function App() {
     } else if (pub.status === 501) {
       setStatus(pub.message)
     }
+    const cloud = await listCloud()
+    if (cloud.ok) {
+      setCloudOn(true)
+      setCloudProviders(cloud.value.providers)
+      setCloudRows(cloud.value.connections)
+    } else if (cloud.status === 501) {
+      setCloudOn(false)
+      setCloudProviders([])
+      setCloudRows([])
+    } else if (cloud.status === 401) {
+      onEnded()
+      setStatus(cloud.message)
+    }
   }, [onEnded])
 
   useEffect(() => {
@@ -89,6 +123,23 @@ export default function App() {
       setBootstrapping(false)
     })()
   }, [refresh])
+
+  const cloudImporting = cloudRows.some((row) => row.status === 'importing')
+
+  useEffect(() => {
+    if (!cloudOn || !cloudImporting) {
+      return
+    }
+    const id = window.setInterval(() => {
+      void listCloud().then((cloud) => {
+        if (cloud.ok) {
+          setCloudProviders(cloud.value.providers)
+          setCloudRows(cloud.value.connections)
+        }
+      })
+    }, 2000)
+    return () => window.clearInterval(id)
+  }, [cloudOn, cloudImporting])
 
   function takeFiles(list: FileList | File[] | null) {
     if (!list) {
@@ -225,6 +276,60 @@ export default function App() {
     await refresh()
   }
 
+  async function openCloud(provider: CloudProvider, parent: string, trail: { id: string; name: string }[], current: { id: string; name: string }) {
+    setCloudProvider(provider)
+    setCloudTrail(trail)
+    setCloudCurrent(current)
+    const listed = await listCloudFolders(provider, parent)
+    if (!listed.ok) {
+      if (listed.status === 401) {
+        onEnded()
+      }
+      setStatus(listed.message)
+      setCloudFolders([])
+      return
+    }
+    setCloudFolders(listed.value)
+  }
+
+  async function onImportCloud() {
+    if (!cloudProvider || busy) {
+      return
+    }
+    setBusy(true)
+    const got = await pickCloudFolder(cloudProvider, cloudCurrent.id, cloudCurrent.name)
+    setBusy(false)
+    if (!got.ok) {
+      if (got.status === 401) {
+        onEnded()
+      }
+      setStatus(got.message)
+      return
+    }
+    await refresh()
+  }
+
+  async function onDisconnectCloud(provider: CloudProvider) {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    const got = await disconnectCloud(provider)
+    setBusy(false)
+    if (!got.ok) {
+      if (got.status === 401) {
+        onEnded()
+      }
+      setStatus(got.message)
+      return
+    }
+    if (cloudProvider === provider) {
+      setCloudProvider(null)
+      setCloudFolders([])
+    }
+    await refresh()
+  }
+
   function onDragOver(e: DragEvent) {
     e.preventDefault()
     e.stopPropagation()
@@ -352,6 +457,94 @@ export default function App() {
       <p className="live" role="status" aria-live="polite">
         {status}
       </p>
+      {cloudOn ? (
+        <section className="cloud" aria-labelledby={`${formId}-cloud`}>
+          <h2 id={`${formId}-cloud`}>Cloud folder</h2>
+          {cloudProviders.map((provider) => {
+            const row = cloudRows.find((item) => item.provider === provider)
+            const label = provider === 'google' ? copy.cloudConnectGoogle : copy.cloudConnectOneDrive
+            return (
+              <div key={provider} className="cloud-row">
+                {!row || row.status === 'reconnectRequired' ? (
+                  <a href={cloudStartHref(provider)}>{label}</a>
+                ) : (
+                  <button type="button" className="quiet" disabled={busy} onClick={() => void openCloud(provider, '', [], { id: 'root', name: copy.cloudRoot })}>
+                    {row.folderName || label.replace('Connect ', '')}
+                  </button>
+                )}
+                {row ? (
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={busy}
+                    aria-label={`${copy.cloudDisconnect} ${provider === 'google' ? 'Google Drive' : 'OneDrive'}`}
+                    onClick={() => void onDisconnectCloud(provider)}
+                  >
+                    {copy.cloudDisconnect}
+                  </button>
+                ) : null}
+                {row ? (
+                  <p className="hint">
+                    {row.status === 'reconnectRequired'
+                      ? copy.cloudReconnect
+                      : row.lastError
+                        ? row.lastError
+                        : copy.cloudCounts(row.imported, row.skipped, row.failed)}
+                  </p>
+                ) : null}
+              </div>
+            )
+          })}
+          {cloudProvider ? (
+            <div className="stack">
+              <p className="hint">{cloudCurrent.name}</p>
+              {cloudTrail.length > 0 ? (
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={busy}
+                  onClick={() => {
+                    const next = cloudTrail.slice(0, -1)
+                    const parent = next.length === 0 ? '' : next[next.length - 1].id
+                    const current = next.length === 0 ? { id: 'root', name: copy.cloudRoot } : next[next.length - 1]
+                    void openCloud(cloudProvider, parent, next, current)
+                  }}
+                >
+                  {copy.cloudUp}
+                </button>
+              ) : null}
+              {cloudFolders.length === 0 ? (
+                <p className="empty">{copy.cloudEmpty}</p>
+              ) : (
+                <ul>
+                  {cloudFolders.map((folder) => (
+                    <li key={folder.id}>
+                      <button
+                        type="button"
+                        className="quiet"
+                        disabled={busy}
+                        onClick={() =>
+                          void openCloud(
+                            cloudProvider,
+                            folder.id,
+                            [...cloudTrail, { id: folder.id, name: folder.name }],
+                            { id: folder.id, name: folder.name },
+                          )
+                        }
+                      >
+                        {folder.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" disabled={busy} onClick={() => void onImportCloud()}>
+                {copy.cloudImport}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <section className="published" aria-labelledby={`${formId}-sess`}>
         <h2 id={`${formId}-sess`}>Sessions</h2>
         {sessions.length === 0 ? (

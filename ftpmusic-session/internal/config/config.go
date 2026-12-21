@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/cloud"
 	"github.com/lucasdss/ftpmusic-oss/ftpmusic-session/internal/library"
 )
 
@@ -39,6 +40,20 @@ type Config struct {
 	LibrarySessionIdle  time.Duration
 	LibrarySessionMax   time.Duration
 	LibrarySessionLimit int
+	CloudTokenKey       []byte
+	GoogleDriveClientID string
+	GoogleDriveSecret   string
+	OneDriveClientID    string
+	OneDriveSecret      string
+}
+
+// CloudEnabled reports whether cloud ingest can run.
+func (c Config) CloudEnabled() bool {
+	if strings.TrimSpace(c.MusicUploadRoot) == "" || len(c.CloudTokenKey) != 32 {
+		return false
+	}
+	return (c.GoogleDriveClientID != "" && c.GoogleDriveSecret != "") ||
+		(c.OneDriveClientID != "" && c.OneDriveSecret != "")
 }
 
 // Load reads configuration from environment variables with sensible defaults.
@@ -73,6 +88,24 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	googleID := strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_ID"))
+	googleSecret := strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_SECRET"))
+	oneID := strings.TrimSpace(os.Getenv("ONEDRIVE_CLIENT_ID"))
+	oneSecret := strings.TrimSpace(os.Getenv("ONEDRIVE_CLIENT_SECRET"))
+	if (googleID == "") != (googleSecret == "") {
+		return Config{}, fmt.Errorf("GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET must both be set")
+	}
+	if (oneID == "") != (oneSecret == "") {
+		return Config{}, fmt.Errorf("ONEDRIVE_CLIENT_ID and ONEDRIVE_CLIENT_SECRET must both be set")
+	}
+	var cloudKey []byte
+	if googleID != "" || oneID != "" {
+		key, err := cloud.ParseKey(os.Getenv("CLOUD_TOKEN_KEY"))
+		if err != nil {
+			return Config{}, fmt.Errorf("CLOUD_TOKEN_KEY: %w", err)
+		}
+		cloudKey = key
+	}
 	return Config{
 		ListenAddr:          getenv("LISTEN_ADDR", ":8080"),
 		NDBaseURL:           getenv("ND_BASE_URL", "http://127.0.0.1:4533"),
@@ -101,6 +134,11 @@ func Load() (Config, error) {
 		LibrarySessionIdle:  sessIdle,
 		LibrarySessionMax:   sessMax,
 		LibrarySessionLimit: limit,
+		CloudTokenKey:       cloudKey,
+		GoogleDriveClientID: googleID,
+		GoogleDriveSecret:   googleSecret,
+		OneDriveClientID:    oneID,
+		OneDriveSecret:      oneSecret,
 	}, nil
 }
 
