@@ -210,9 +210,37 @@ class CacheServiceMockTest {
     @Test
     fun `promoteToDownload rejects non-cached tracks`() = runTest {
         coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "T", isAutoCached = false)
+        coEvery { audioCache.getCachedSpans("t1") } returns java.util.TreeSet()
 
         assertFalse(service.promoteToDownload("t1"))
         coVerify(exactly = 0) { trackDao.promoteAutoCacheToDownload(any()) }
+    }
+
+    @Test
+    fun `promoteToDownload promotes a stream-only span with isAutoCached false`() = runTest {
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "T", isAutoCached = false)
+        coEvery { audioCache.getCachedSpans("t1") } returns java.util.TreeSet<CacheSpan>().apply { add(cachedSpan()) }
+        coEvery { audioCache.getContentMetadata("t1") } returns mockk(relaxed = true)
+        coEvery { trackDao.promoteAutoCacheToDownload("t1", "high") } returns 1
+
+        assertTrue(service.promoteToDownload("t1", level = "high"))
+        assertTrue(evictor.isPinned("t1"))
+        coVerify(exactly = 1) { trackDao.promoteAutoCacheToDownload("t1", "high") }
+    }
+
+    @Test
+    fun `promoteToDownload rolls back when the span vanishes after the update`() = runTest {
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "T", isAutoCached = false)
+        coEvery { audioCache.getCachedSpans("t1") } returnsMany listOf(
+            java.util.TreeSet<CacheSpan>().apply { add(cachedSpan()) },
+            java.util.TreeSet(),
+        )
+        coEvery { audioCache.getContentMetadata("t1") } returns mockk(relaxed = true)
+        coEvery { trackDao.promoteAutoCacheToDownload("t1", "high") } returns 1
+
+        assertFalse(service.promoteToDownload("t1", level = "high"))
+        assertFalse(evictor.isPinned("t1"))
+        coVerify(exactly = 1) { trackDao.clearDownloadState("t1") }
     }
 
     @Test

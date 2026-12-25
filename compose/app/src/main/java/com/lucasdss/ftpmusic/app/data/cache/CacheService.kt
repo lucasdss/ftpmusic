@@ -235,6 +235,13 @@ class CacheService @Inject constructor(
         val cachedFormat = AudioCacheValidation.codecOf(sourceFile)
         val outcome = importIntoCache(trackId, sourceFile, size)
         if (!outcome.isSuccess()) return outcome
+        if (outcome == CacheWriteOutcome.OK_ALREADY_CACHED) {
+            // Another writer's span won the race and the downloaded temp file
+            // was discarded. Never copy its format/size/quality onto the row.
+            // An explicit download must retry so it can replace the retained
+            // span at the requested level; an auto-cache already has content.
+            return if (isDownload) CacheWriteOutcome.BUSY else outcome
+        }
         if (isDownload) markDownloaded(trackId)
 
         val spanPath = getSpanFile(trackId)?.absolutePath
@@ -639,15 +646,23 @@ class CacheService @Inject constructor(
     suspend fun promoteToDownload(trackId: String, level: String? = null): Boolean {
         val existing = trackDao.getTrack(trackId) ?: return false
         if (existing.isDownloaded) return true // already downloaded
-        if (!existing.isAutoCached) return false // nothing to promote from
+        // ADR-0197: stream-only spans from ExoPlayer never set is_auto_cached;
+        // any complete playable span is promotable (unknown level = High baseline).
         if (!isPlayableCached(trackId)) return false // missing or poison payload
 
         markDownloaded(trackId)
-        // Guarded UPDATE: only flips a still-auto-cached row, so a concurrent
-        // remove/cleanup cannot be resurrected as a download. If the guard lost
-        // the race, unpin the SimpleCache entry we just marked so it cannot
+        // Guarded UPDATE: only flips a still-not-downloaded row. If the guard
+        // lost the race, unpin the SimpleCache entry we just marked so it cannot
         // become an untracked pinned orphan.
-        if (trackDao.promoteAutoCacheToDownload(trackId, level) > 0) return true
+        if (trackDao.promoteAutoCacheToDownload(trackId, level) > 0) {
+            // Stream-only rows have no is_auto_cached flag to guard a concurrent
+            // clear/remove; verify the span survived before keeping the pin.
+            if (isPlayableCached(trackId)) return true
+            try {
+                trackDao.clearDownloadState(trackId)
+            } catch (_: Exception) {
+            }
+        }
         if (trackDao.getTrack(trackId)?.isDownloaded == true) return true
         // Undo the SimpleCache download marker too: initialize()/onSpanTouched
         // can otherwise re-pin the orphan from content metadata after restart.

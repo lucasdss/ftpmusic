@@ -1346,6 +1346,47 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `setDownloadQuality same quality is a no-op`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 3
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { storage.put(SecureStorage.KEY_DOWNLOAD_QUALITY, any()) }
+        assertNull(viewModel.downloadQualityPrompt.value)
+    }
+
+    @Test
+    fun `setDownloadQuality rapid selections keep only latest prompt`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } coAnswers {
+            kotlinx.coroutines.delay(100)
+            3
+        }
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH)
+        runCurrent()
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER)
+        advanceUntilIdle()
+
+        assertEquals(
+            DownloadQualityPrompt(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER, 3),
+            viewModel.downloadQualityPrompt.value,
+        )
+    }
+
+    @Test
+    fun `dismissRedownload cancels a pending prompt count`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } coAnswers {
+            kotlinx.coroutines.delay(100)
+            2
+        }
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH)
+        runCurrent()
+        viewModel.dismissRedownload()
+        advanceUntilIdle()
+
+        assertNull(viewModel.downloadQualityPrompt.value)
+    }
+
+    @Test
     fun `setDownloadQuality persist failure is fail-closed state unchanged no prompt`() = runTest {
         every { context.getString(com.lucasdss.ftpmusic.app.R.string.settings_persist_failed) } returns "failed"
         val blocked = createViewModel()

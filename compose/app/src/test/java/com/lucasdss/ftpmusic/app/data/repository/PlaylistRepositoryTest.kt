@@ -893,4 +893,57 @@ class PlaylistRepositoryTest {
             )
         }
     }
+
+    @Test
+    fun `refreshImportedPlaylists keeps entries on missing songCount with local entries`() = runTest {
+        val local = listOf(PlaylistEntryEntity(playlistId = "pl-mal", trackId = "old", position = 0))
+        coEvery { api.getPlaylists(any()) } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlists" to mapOf(
+                    "playlist" to listOf(mapOf("id" to "pl-mal", "name" to "Mal")),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getAll() } returns listOf(
+            PlaylistEntity(id = "pl-mal", name = "Mal", trackCount = 0),
+        )
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-mal") } returns 0
+        coEvery { playlistDao.getById("pl-mal") } returns PlaylistEntity(id = "pl-mal", name = "Mal", trackCount = 0)
+        coEvery { playlistDao.getEntries("pl-mal") } returns local
+        coEvery { api.getPlaylist(any(), id = "pl-mal") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf("id" to "pl-mal", "name" to "Mal"),
+            ),
+        )
+
+        repo.refreshImportedPlaylists()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+    }
+
+    @Test
+    fun `importPlaylist isolates one auto-download failure and still queues the rest`() = runTest {
+        coEvery { api.getPlaylist(any(), id = "pl-i") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-i",
+                    "name" to "Import Isolate",
+                    "songCount" to 2,
+                    "entry" to listOf(
+                        mapOf("id" to "t1", "title" to "T1"),
+                        mapOf("id" to "t2", "title" to "T2"),
+                    ),
+                ),
+            ),
+        )
+        coEvery { downloadManager.requestDownload("t1", any(), any()) } throws RuntimeException("enqueue failed")
+
+        repo.importPlaylist("pl-i")
+
+        coVerify { playlistDao.upsertImportedPlaylist(any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
+    }
 }

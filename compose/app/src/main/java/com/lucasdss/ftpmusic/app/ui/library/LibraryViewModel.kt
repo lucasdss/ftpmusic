@@ -1676,11 +1676,20 @@ class LibraryViewModel @Inject constructor(
                         storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
                     )
                     distinctIds.forEach { tid ->
-                        downloadManager.requestDownload(
-                            tid,
-                            authHelper.buildStreamUrl(base, tid, username(), password(), maxBitRate = quality.maxBitRate),
-                            quality,
-                        )
+                        try {
+                            downloadManager.requestDownload(
+                                tid,
+                                authHelper.buildStreamUrl(base, tid, username(), password(), maxBitRate = quality.maxBitRate),
+                                quality,
+                            )
+                        } catch (e: Exception) {
+                            android.util.Log.w("ftpmusic-library", "autoDownload enqueue failed $tid: ${e.message}")
+                            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                                "ftpmusic-library",
+                                "autoDownload failed trackId=$tid",
+                                e,
+                            )
+                        }
                     }
                 }
                 loadPlaylists()

@@ -236,6 +236,7 @@ class SettingsViewModel @Inject constructor(
 
     private val _downloadQualityPrompt = MutableStateFlow<DownloadQualityPrompt?>(null)
     val downloadQualityPrompt: StateFlow<DownloadQualityPrompt?> = _downloadQualityPrompt.asStateFlow()
+    private var downloadQualityPromptJob: Job? = null
 
 
     private val _persistToast = MutableStateFlow<String?>(null)
@@ -520,16 +521,20 @@ class SettingsViewModel @Inject constructor(
      * emit a prompt asking whether to re-download them at the new level.
      */
     fun setDownloadQuality(quality: DownloadQuality) {
+        if (quality == _state.value.downloadQuality) return
         if (!persist(SecureStorage.KEY_DOWNLOAD_QUALITY, quality.key)) return
         _state.value = _state.value.copy(downloadQuality = quality)
-        viewModelScope.launch {
+        downloadQualityPromptJob?.cancel()
+        downloadQualityPromptJob = viewModelScope.launch {
             val count = try {
                 trackDao.getDownloadedCount()
             } catch (_: Exception) {
                 0
             }
-            if (count > 0) {
-                _downloadQualityPrompt.value = DownloadQualityPrompt(quality, count)
+            _downloadQualityPrompt.value = if (count > 0) {
+                DownloadQualityPrompt(quality, count)
+            } else {
+                null
             }
         }
     }
@@ -538,6 +543,8 @@ class SettingsViewModel @Inject constructor(
     fun confirmRedownload() {
         val prompt = _downloadQualityPrompt.value ?: return
         _downloadQualityPrompt.value = null
+        downloadQualityPromptJob?.cancel()
+        downloadQualityPromptJob = null
         viewModelScope.launch {
             try {
                 downloadManager.redownloadAll(trackDao.getDownloadedTrackIds(), prompt.quality)
@@ -547,6 +554,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun dismissRedownload() {
+        downloadQualityPromptJob?.cancel()
+        downloadQualityPromptJob = null
         _downloadQualityPrompt.value = null
     }
 

@@ -2098,13 +2098,15 @@ class DaosRoomTest {
     }
 
     @Test
-    fun `promoteAutoCacheToDownload sets level with COALESCE and keeps recorded level`() = runBlocking {
+    fun `promoteAutoCacheToDownload preserves valid level and normalises missing or invalid levels`() = runBlocking {
         val tracks = db.trackDao()
         tracks.upsert(TrackEntity(id = "p1", title = "P1"))
         tracks.markCachedAsAuto("p1", "/c/p1", 1000, 1L, "MP3", "high")
         tracks.upsert(TrackEntity(id = "p2", title = "P2"))
         tracks.markCachedAsAuto("p2", "/c/p2", 1000, 1L, "MP3", null)
         tracks.upsert(TrackEntity(id = "p3", title = "P3", isDownloaded = true))
+        tracks.upsert(TrackEntity(id = "p4", title = "P4", isAutoCached = false, isDownloaded = false))
+        tracks.upsert(TrackEntity(id = "p5", title = "P5", downloadQuality = "bogus"))
 
         assertEquals(1, tracks.promoteAutoCacheToDownload("p1", "original"))
         var p1 = tracks.getTrack("p1")!!
@@ -2117,6 +2119,15 @@ class DaosRoomTest {
         val p2 = tracks.getTrack("p2")!!
         assertTrue(p2.isDownloaded)
         assertEquals("saver", p2.downloadQuality)
+
+        // Stream-only spans (is_auto_cached = 0) are promotable too.
+        assertEquals(1, tracks.promoteAutoCacheToDownload("p4", "high"))
+        assertTrue(tracks.getTrack("p4")!!.isDownloaded)
+        assertEquals("high", tracks.getTrack("p4")!!.downloadQuality)
+
+        // Invalid stored key is replaced, not preserved.
+        assertEquals(1, tracks.promoteAutoCacheToDownload("p5", "standard"))
+        assertEquals("standard", tracks.getTrack("p5")!!.downloadQuality)
 
         // Already-downloaded and missing rows are not touched.
         assertEquals(0, tracks.promoteAutoCacheToDownload("p3", "saver"))
@@ -2250,6 +2261,42 @@ class DaosRoomTest {
         assertEquals(777, track.cacheSizeBytes)
         assertEquals("MP3", track.cachedFormat)
         assertEquals("saver", track.downloadQuality)
+    }
+
+    @Test
+    fun `resetForDownload keeps processing status for an in-flight row`() = runBlocking {
+        val dao = db.cacheQueueDao()
+        val id = dao.insertIgnore(
+            CacheQueueItemEntity(
+                trackId = "r2",
+                remoteUrl = "http://old",
+                status = "processing",
+                priority = 1,
+                isDownload = true,
+                requestedQuality = "high",
+                createdAt = 1L,
+            ),
+        ).toInt()
+
+        dao.resetForDownload(id, 1, "original", "http://new?id=r2", 999L)
+
+        val row = dao.getByTrackId("r2")!!
+        assertEquals("processing", row.status)
+        assertEquals("original", row.requestedQuality)
+        assertEquals("http://new?id=r2", row.remoteUrl)
+        assertEquals(999L, row.createdAt)
+    }
+
+    @Test
+    fun `updateRemoteUrl rewrites only the URL`() = runBlocking {
+        val dao = db.cacheQueueDao()
+        val id = dao.insertIgnore(
+            CacheQueueItemEntity(trackId = "r3", remoteUrl = "http://old", requestedQuality = "high"),
+        ).toInt()
+        dao.updateRemoteUrl(id, "http://new")
+        val row = dao.getByTrackId("r3")!!
+        assertEquals("http://new", row.remoteUrl)
+        assertEquals("high", row.requestedQuality)
     }
 
     @Test

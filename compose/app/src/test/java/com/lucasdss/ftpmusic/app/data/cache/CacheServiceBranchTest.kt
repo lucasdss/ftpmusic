@@ -343,6 +343,35 @@ class CacheServiceBranchTest {
     }
 
     @Test
+    fun `download import that reappeared as cached retries instead of recording temp metadata`() = runTest {
+        val probe = holeSpan()
+        coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returnsMany listOf(probe, cachedSpan())
+        val source = File(tempDir, "already-download.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("t1", source, isDownload = true)
+
+        assertEquals(CacheWriteOutcome.BUSY, outcome)
+        assertFalse(source.exists())
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.ensureTrackRow(any()) }
+        assertFalse(evictor.isPinned("t1"))
+    }
+
+    @Test
+    fun `auto-cache already-cached import leaves existing track metadata untouched`() = runTest {
+        val probe = holeSpan()
+        coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returnsMany listOf(probe, cachedSpan())
+        val source = File(tempDir, "already-auto.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("t1", source, isDownload = false)
+
+        assertEquals(CacheWriteOutcome.OK_ALREADY_CACHED, outcome)
+        assertFalse(source.exists())
+        coVerify(exactly = 0) { trackDao.markCachedAsAuto(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.ensureTrackRow(any()) }
+    }
+
+    @Test
     fun `import replaces partial cached span without releasing it as a hole`() = runTest {
         val partial = cachedSpan(File(tempDir, "partial.span"))
         val writeHole = holeSpan()

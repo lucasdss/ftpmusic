@@ -104,15 +104,22 @@ class PlaylistRepository @Inject constructor(
         val response = api.getPlaylist(params, id = playlistId)
         if (!auth.checkResponseStatus(response)) return
         val parsed = ServerPlaylistParser.parsePlaylist(response, playlistId) ?: return
-        if (parsed.isMalformed) {
+        val canonicalId = parsed.id
+        val existing = playlistDao.getById(canonicalId)
+        val existingEntries = try {
+            playlistDao.getEntries(canonicalId)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val claimedCount = parsed.songCount
+            ?: maxOf(existing?.trackCount ?: 0, existingEntries.size)
+        if (parsed.songs.isEmpty() && claimedCount > 0) {
             Log.w(
                 "ftpmusic-playlist",
-                "import abort — songCount=${parsed.songCount} but entry missing/malformed playlistId=$playlistId",
+                "import abort — songCount=$claimedCount but entry missing/malformed playlistId=$playlistId",
             )
             return
         }
-        val canonicalId = parsed.id
-        val existing = playlistDao.getById(canonicalId)
         val entryEntities = parsed.songs.mapIndexed { index, song ->
             PlaylistEntryEntity(playlistId = canonicalId, trackId = song.id, position = index)
         }
@@ -142,7 +149,16 @@ class PlaylistRepository @Inject constructor(
                 storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
             )
             for (tid in entryEntities.map { it.trackId }.distinct()) {
-                downloadManager.requestDownload(tid, buildStreamUrl(tid, quality), quality)
+                try {
+                    downloadManager.requestDownload(tid, buildStreamUrl(tid, quality), quality)
+                } catch (e: Exception) {
+                    Log.w("ftpmusic-playlist", "autoDownload enqueue failed trackId=$tid: ${e.message}")
+                    com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                        "ftpmusic-playlist",
+                        "autoDownload failed trackId=$tid",
+                        e,
+                    )
+                }
             }
         }
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
@@ -238,7 +254,8 @@ class PlaylistRepository @Inject constructor(
             return
         }
 
-        val effectiveSongCount = parsed.songCount ?: latest.trackCount
+        val effectiveSongCount = parsed.songCount
+            ?: maxOf(latest.trackCount, beforeEntries.size)
         // Malformed: claimed tracks but nothing parseable — keep local entries.
         if (parsed.songs.isEmpty() && effectiveSongCount > 0) {
             Log.w(

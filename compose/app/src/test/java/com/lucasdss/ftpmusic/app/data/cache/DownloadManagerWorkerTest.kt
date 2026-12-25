@@ -736,6 +736,133 @@ class DownloadManagerWorkerTest {
         )
     }
 
+    @Test
+    fun `worker retargeted mid-flight discards old transfer and requeues without importing`() {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "audio/mpeg")
+                .setBody(okio.Buffer().write(ByteArray(8192) { 0x7F })),
+        )
+        server.start()
+        try {
+            val oldUrl = server.url("/rest/stream?id=t14&maxBitRate=320").toString()
+            val newUrl = server.url("/rest/stream?id=t14").toString()
+            val item = CacheQueueItemEntity(
+                id = 14,
+                trackId = "t14",
+                remoteUrl = oldUrl,
+                priority = 0,
+                isDownload = true,
+                requestedQuality = "high",
+            )
+            val trackDao: com.lucasdss.ftpmusic.app.data.db.TrackDao = mockk(relaxed = true)
+            coEvery { trackDao.getTrack("t14") } returns com.lucasdss.ftpmusic.app.data.db.TrackEntity(
+                id = "t14", title = "T", isDownloaded = false, isAutoCached = false,
+            )
+            val storage: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+            val mgr = managerWithPicksAnd(item, null, trackDao, storage)
+            coEvery { dao.getByTrackId("t14") } returns CacheQueueItemEntity(
+                id = 14,
+                trackId = "t14",
+                remoteUrl = newUrl,
+                priority = 1,
+                isDownload = true,
+                requestedQuality = "original",
+                status = "processing",
+            )
+            try {
+                mgr.start()
+                coVerify(timeout = 5000) { dao.updateStatus(14, "pending") }
+                coVerify(exactly = 0) {
+                    cacheService.writeCachedTrackFromFileDetailed(any(), any(), isDownload = any(), any())
+                }
+            } finally {
+                mgr.stop()
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `terminal content type failure logs resolved level and redownload path`() {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"subsonic-response":{"status":"failed","error":{"code":40,"message":"bad"}}}"""),
+        )
+        server.start()
+        try {
+            val item = CacheQueueItemEntity(
+                id = 15,
+                trackId = "t15",
+                remoteUrl = server.url("/rest/stream?id=t15").toString(),
+                priority = 0,
+                isDownload = true,
+                requestedQuality = null,
+            )
+            val trackDao: com.lucasdss.ftpmusic.app.data.db.TrackDao = mockk(relaxed = true)
+            coEvery { trackDao.getTrack("t15") } returns com.lucasdss.ftpmusic.app.data.db.TrackEntity(
+                id = "t15", title = "T", isDownloaded = true, downloadQuality = "saver",
+            )
+            val storage: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+            every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+            val mgr = managerWithPicksAnd(item, null, trackDao, storage)
+            try {
+                mgr.start()
+                awaitDiagnostic(
+                    "worker terminal trackId=t15",
+                    "requested=saver path=redownload reason=non_audio_content_type",
+                )
+            } finally {
+                mgr.stop()
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `retry exhaustion logs resolved level and refetch path`() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.start()
+        try {
+            val item = CacheQueueItemEntity(
+                id = 16,
+                trackId = "t16",
+                remoteUrl = server.url("/rest/stream?id=t16").toString(),
+                priority = 0,
+                isDownload = true,
+                requestedQuality = null,
+                retryCount = 2,
+            )
+            val trackDao: com.lucasdss.ftpmusic.app.data.db.TrackDao = mockk(relaxed = true)
+            coEvery { trackDao.getTrack("t16") } returns com.lucasdss.ftpmusic.app.data.db.TrackEntity(
+                id = "t16", title = "T", isDownloaded = false, isAutoCached = true, downloadQuality = "saver",
+            )
+            val storage: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+            every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "standard"
+            val mgr = managerWithPicksAnd(item, null, trackDao, storage)
+            try {
+                mgr.start()
+                awaitDiagnostic(
+                    "worker terminal trackId=t16",
+                    "requested=standard path=refetch",
+                    "reason=retry_exhausted",
+                )
+            } finally {
+                mgr.stop()
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
     /**
      * Worker writes the completed metric AFTER `updateStatus("completed")`.
      * Waiting only on the DAO mock can snapshot the diagnostics ring before the

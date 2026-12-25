@@ -92,6 +92,8 @@ data class DownloadsUiState(
     val dislikedTrackIds: Set<String> = emptySet(),
     /** ADR-0197: in-flight requested quality key per track (cache_queue_items.requested_quality). */
     val queuedLevels: Map<String, String> = emptyMap(),
+    /** ADR-0197: failed re-download rows (requested quality key, "" when legacy null). */
+    val failedLevels: Map<String, String> = emptyMap(),
 )
 
 @HiltViewModel
@@ -110,6 +112,7 @@ class DownloadsViewModel @Inject constructor(
     private val trackReactions =
         com.lucasdss.ftpmusic.app.data.favorites.TrackListReactionCoordinator(favoriteRepository)
     private var trackReactionWatchJob: kotlinx.coroutines.Job? = null
+    private var queueWatchJob: kotlinx.coroutines.Job? = null
 
     private var offset = 0
     private val loadMutex = Mutex()
@@ -128,7 +131,10 @@ class DownloadsViewModel @Inject constructor(
         viewModelScope.launch {
             state.map { it.tracks.map { t -> t.id } }
                 .distinctUntilChanged()
-                .collect { ids -> watchTrackReactions(ids) }
+                .collect { ids ->
+                    watchTrackReactions(ids)
+                    watchQueueState(ids)
+                }
         }
         refresh()
     }
@@ -146,13 +152,59 @@ class DownloadsViewModel @Inject constructor(
             try {
                 trackDao.watchTracksByIds(trackIds).collect { entities ->
                     val sets = trackReactions.setsFromEntities(entities)
+                    val freshById = entities.associateBy { it.id }
+                    val mergedTracks = _state.value.tracks.map { current ->
+                        val fresh = freshById[current.id] ?: return@map current
+                        current.copy(
+                            cachedFilePath = fresh.cachedFilePath,
+                            cacheSizeBytes = fresh.cacheSizeBytes,
+                            cachedFormat = fresh.cachedFormat,
+                            cachedAt = fresh.cachedAt,
+                            isDownloaded = fresh.isDownloaded,
+                            isAutoCached = fresh.isAutoCached,
+                            downloadQuality = fresh.downloadQuality,
+                        )
+                    }
                     _state.value = _state.value.copy(
                         likedTrackIds = sets.liked,
                         dislikedTrackIds = sets.disliked,
+                        tracks = mergedTracks,
                     )
                 }
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-downloads", "watchTrackReactions: ${e.message}")
+            }
+        }
+    }
+
+    private fun watchQueueState(trackIds: List<String>) {
+        queueWatchJob?.cancel()
+        if (trackIds.isEmpty()) {
+            _state.value = _state.value.copy(
+                queuedLevels = emptyMap(),
+                failedLevels = emptyMap(),
+            )
+            return
+        }
+        queueWatchJob = viewModelScope.launch {
+            try {
+                cacheQueueDao.watchByTrackIds(trackIds).collect { rows ->
+                    val queued = rows
+                        .filter { it.status == "pending" || it.status == "processing" }
+                        .mapNotNull { row -> row.requestedQuality?.let { row.trackId to it } }
+                        .toMap()
+                    val failed = rows
+                        .filter {
+                            it.isDownload && (it.status == "failed" || it.status == "failed_ct")
+                        }
+                        .associate { row -> row.trackId to (row.requestedQuality ?: "") }
+                    _state.value = _state.value.copy(
+                        queuedLevels = queued,
+                        failedLevels = failed,
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ftpmusic-downloads", "watchQueueState: ${e.message}")
             }
         }
     }
@@ -246,23 +298,37 @@ class DownloadsViewModel @Inject constructor(
             page
         } else {
             page.map { t ->
-                if (t.id in stale) t.copy(cachedFilePath = null) else t
+                if (t.id in stale) {
+                    t.copy(
+                        cachedFilePath = null,
+                        cacheSizeBytes = null,
+                        cachedFormat = null,
+                        isAutoCached = false,
+                    )
+                } else {
+                    t
+                }
             }
         }
         if (generation != loadGeneration) return
-        val queued = try {
+        val queueRows = try {
             cacheQueueDao.getByTrackIds(page.map { it.id })
-                .filter { it.status == "pending" || it.status == "processing" }
-                .mapNotNull { row -> row.requestedQuality?.let { row.trackId to it } }
-                .toMap()
         } catch (_: Exception) {
-            emptyMap()
+            emptyList()
         }
+        val queued = queueRows
+            .filter { it.status == "pending" || it.status == "processing" }
+            .mapNotNull { row -> row.requestedQuality?.let { row.trackId to it } }
+            .toMap()
+        val failed = queueRows
+            .filter { it.isDownload && (it.status == "failed" || it.status == "failed_ct") }
+            .associate { row -> row.trackId to (row.requestedQuality ?: "") }
         offset = if (reset) healedPage.size else offset + healedPage.size
         _state.value = _state.value.copy(
             tracks = if (reset) healedPage else _state.value.tracks + healedPage,
             staleIds = if (reset) stale else _state.value.staleIds + stale,
             queuedLevels = if (reset) queued else _state.value.queuedLevels + queued,
+            failedLevels = if (reset) failed else _state.value.failedLevels + failed,
             loading = false,
             endReached = page.size < PAGE,
         )
@@ -293,6 +359,8 @@ class DownloadsViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     tracks = _state.value.tracks.filter { it.id != trackId },
                     staleIds = _state.value.staleIds - trackId,
+                    queuedLevels = _state.value.queuedLevels - trackId,
+                    failedLevels = _state.value.failedLevels - trackId,
                 )
             }
         }
@@ -424,6 +492,7 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
                             onToggleLike = { viewModel.toggleTrackLike(track.id) },
                             onToggleDislike = { viewModel.toggleTrackDislike(track.id) },
                             queuedLevel = state.queuedLevels[track.id],
+                            failedLevel = state.failedLevels[track.id],
                         )
                     }
                 }
@@ -462,6 +531,7 @@ private fun DownloadRow(
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
     queuedLevel: String? = null,
+    failedLevel: String? = null,
 ) {
     val coverUrl = rememberCoverArtUrl(track.coverArtUrl, 48)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -484,6 +554,13 @@ private fun DownloadRow(
             val label = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
                 .fromKeyOrNull(queuedLevel)?.let { context.getString(it.labelRes) } ?: queuedLevel
             append("Downloading · $label")
+        }
+        if (failedLevel != null) {
+            if (isNotEmpty()) append(" · ")
+            val label = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
+                .fromKeyOrNull(failedLevel.takeIf { it.isNotBlank() })
+                ?.let { context.getString(it.labelRes) }
+            append(if (label != null) "Download failed · $label" else "Download failed")
         }
     }.ifBlank { null }
     SongListRow(

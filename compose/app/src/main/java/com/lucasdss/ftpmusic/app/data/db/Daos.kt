@@ -868,11 +868,18 @@ interface TrackDao {
     )
     suspend fun clearDownloadState(trackId: String)
 
-    /** Promote auto-cache → explicit download. Guarded so a removed row is not resurrected. */
+    /**
+     * Promote an auto-cache or stream-only playable span to an explicit download.
+     * ADR-0197: stream spans from ExoPlayer have is_auto_cached = 0, so the guard
+     * only requires the row still not be a download; CacheService verifies the
+     * span is still playable after the update and rolls back if it vanished.
+     * Invalid/missing recorded levels are normalised to [level].
+     */
     @Query(
         "UPDATE tracks SET is_downloaded = 1, is_auto_cached = 0, " +
-            "download_quality = COALESCE(download_quality, :level) " +
-            "WHERE id = :trackId AND is_downloaded = 0 AND is_auto_cached = 1",
+            "download_quality = CASE WHEN download_quality IN ('original','high','standard','saver') " +
+            "THEN download_quality ELSE :level END " +
+            "WHERE id = :trackId AND is_downloaded = 0",
     )
     suspend fun promoteAutoCacheToDownload(trackId: String, level: String? = null): Int
 }
@@ -948,6 +955,10 @@ interface CacheQueueDao {
     @Query("UPDATE cache_queue_items SET requested_quality = :quality WHERE id = :id")
     suspend fun updateRequestedQuality(id: Int, quality: String?)
 
+    /** ADR-0197: keep the request URL in sync with a re-pinned quality. */
+    @Query("UPDATE cache_queue_items SET remote_url = :url WHERE id = :id")
+    suspend fun updateRemoteUrl(id: Int, url: String)
+
     /** One-shot read for the Downloads screen in-flight level subtitle (ADR-0197). */
     @Query("SELECT * FROM cache_queue_items WHERE track_id IN (:trackIds)")
     suspend fun getByTrackIds(trackIds: List<String>): List<CacheQueueItemEntity>
@@ -956,11 +967,14 @@ interface CacheQueueDao {
      * Re-download an existing queue row at [quality] (ADR-0197): reset status /
      * retries, pin as download, store the requested level, new URL, fresh
      * created_at (used for durationMs + reconnect ordering). Tracks row is
-     * untouched until the worker imports the new span.
+     * untouched until the worker imports the new span. A row currently being
+     * processed keeps `processing`; the worker detects the changed request and
+     * re-queues it without a concurrent second writer.
      */
     @Query(
-        "UPDATE cache_queue_items SET status = 'pending', retry_count = 0, " +
-            "priority = :priority, is_download = 1, requested_quality = :quality, " +
+        "UPDATE cache_queue_items SET " +
+            "status = CASE WHEN status = 'processing' THEN 'processing' ELSE 'pending' END, " +
+            "retry_count = 0, priority = :priority, is_download = 1, requested_quality = :quality, " +
             "remote_url = :url, created_at = :now WHERE id = :id",
     )
     suspend fun resetForDownload(id: Int, priority: Int, quality: String, url: String, now: Long)

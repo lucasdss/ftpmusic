@@ -235,14 +235,12 @@ class DownloadManager @Inject constructor(
                 cacheQueueDao.updatePriority(existing.id, priority)
                 upgraded = true
             }
-            // Upgrade to download even when priority stays (e.g. play-queue item at 0)
-            if (isDownload && !existing.isDownload) {
-                cacheQueueDao.markAsDownload(existing.id)
+            // Upgrade to download / re-pin at a different level. The URL must
+            // move with the quality: a prefetch row carries the 320 stream URL.
+            if (isDownload && (!existing.isDownload || existing.requestedQuality != quality)) {
+                if (!existing.isDownload) cacheQueueDao.markAsDownload(existing.id)
                 cacheQueueDao.updateRequestedQuality(existing.id, quality)
-                upgraded = true
-            } else if (isDownload && existing.requestedQuality != quality) {
-                // Re-pin at a different level: the worker reads requested_quality at completion.
-                cacheQueueDao.updateRequestedQuality(existing.id, quality)
+                cacheQueueDao.updateRemoteUrl(existing.id, url)
                 upgraded = true
             }
             if (upgraded) {
@@ -276,11 +274,15 @@ class DownloadManager @Inject constructor(
                 } catch (_: Exception) {
                     null
                 }
+                val requestedLevel = DownloadQuality.fromKeyOrNull(quality) ?: DownloadQuality.HIGH
+                // Missing/unknown stored level is the stream baseline (High), not
+                // "satisfies everything": Original must still re-fetch.
+                val storedLevel = stored?.let {
+                    DownloadQuality.fromKeyOrNull(it.downloadQuality)
+                } ?: DownloadQuality.HIGH
                 val satisfies = (existing.isDownload && !allowRefetch) ||
                     (stored == null) ||
-                    (stored.isDownloaded.not() &&
-                        (stored.downloadQuality == null ||
-                            DownloadQuality.fromKey(stored.downloadQuality).rank >= DownloadQuality.fromKey(quality).rank))
+                    (stored.isDownloaded.not() && storedLevel.rank >= requestedLevel.rank)
                 if (satisfies && cacheService.promoteToDownload(trackId, level = quality)) {
                     cacheQueueDao.markAsDownload(existing.id)
                     cacheQueueDao.updateRequestedQuality(existing.id, quality)
@@ -339,6 +341,7 @@ class DownloadManager @Inject constructor(
                     if (existing.requestedQuality != quality) {
                         cacheQueueDao.updateRequestedQuality(existing.id, quality)
                     }
+                    cacheQueueDao.updateRemoteUrl(existing.id, url)
                     com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                         "ftpmusic-download",
                         "enqueue trackId=$trackId priority=$priority isDownload=true result=retry_user",
@@ -374,6 +377,7 @@ class DownloadManager @Inject constructor(
             }
             if (isDownload) {
                 cacheQueueDao.updateRequestedQuality(existing.id, quality)
+                cacheQueueDao.updateRemoteUrl(existing.id, url)
             }
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-download",
@@ -399,6 +403,7 @@ class DownloadManager @Inject constructor(
                 if (isDownload && winner.requestedQuality != quality) {
                     cacheQueueDao.updateRequestedQuality(winner.id, quality)
                 }
+                if (isDownload) cacheQueueDao.updateRemoteUrl(winner.id, url)
             }
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                 "ftpmusic-download",
@@ -433,34 +438,41 @@ class DownloadManager @Inject constructor(
             DiagnosticLog.d("ftpmusic-download", "metric=download_promote trackId=$trackId stored=${track.downloadQuality ?: "unknown"} requested=${quality.key} result=already")
             return RequestResult.PROMOTED
         }
-        if (track?.isAutoCached == true) {
-            val stored = DownloadQuality.fromKeyOrNull(track.downloadQuality)
-            val satisfies = stored == null || stored.rank >= quality.rank
-            if (satisfies && cacheService.promoteToDownload(trackId, level = quality.key)) {
-                cacheQueueDao.getByTrackId(trackId)?.let {
-                    cacheQueueDao.markAsDownload(it.id)
-                    cacheQueueDao.updateRequestedQuality(it.id, quality.key)
+        if (track != null && !track.isDownloaded) {
+            // ADR-0197: stream spans written by ExoPlayer don't touch Room, so
+            // isAutoCached is false for them. Any complete playable span is a
+            // promote candidate with the stream baseline (unknown = High).
+            val streamSpan = if (track.isAutoCached) false else cacheService.isPlayableCached(trackId)
+            if (track.isAutoCached || streamSpan) {
+                val stored = DownloadQuality.fromKeyOrNull(track.downloadQuality)
+                val storedLevel = stored ?: DownloadQuality.HIGH
+                val satisfies = storedLevel.rank >= quality.rank
+                if (satisfies && cacheService.promoteToDownload(trackId, level = quality.key)) {
+                    cacheQueueDao.getByTrackId(trackId)?.let {
+                        cacheQueueDao.markAsDownload(it.id)
+                        cacheQueueDao.updateRequestedQuality(it.id, quality.key)
+                    }
+                    DiagnosticLog.d(
+                        "ftpmusic-download",
+                        "metric=download_promote trackId=$trackId stored=${stored?.key ?: "unknown"} requested=${quality.key} result=promoted",
+                    )
+                    return RequestResult.PROMOTED
                 }
+                // Below the requested ceiling → re-fetch at the requested level.
+                enqueueInternal(
+                    trackId = trackId,
+                    url = url,
+                    priority = 1,
+                    isDownload = true,
+                    requestedQuality = quality.key,
+                    allowRefetch = true,
+                )
                 DiagnosticLog.d(
                     "ftpmusic-download",
-                    "metric=download_promote trackId=$trackId stored=${stored?.key ?: "unknown"} requested=${quality.key} result=promoted",
+                    "metric=download_promote trackId=$trackId stored=${stored?.key ?: "unknown"} requested=${quality.key} result=refetch",
                 )
-                return RequestResult.PROMOTED
+                return RequestResult.QUEUED
             }
-            // Below the requested ceiling → re-fetch at the requested level.
-            enqueueInternal(
-                trackId = trackId,
-                url = url,
-                priority = 1,
-                isDownload = true,
-                requestedQuality = quality.key,
-                allowRefetch = true,
-            )
-            DiagnosticLog.d(
-                "ftpmusic-download",
-                "metric=download_promote trackId=$trackId stored=${stored?.key ?: "unknown"} requested=${quality.key} result=refetch",
-            )
-            return RequestResult.QUEUED
         }
         enqueueInternal(
             trackId = trackId,
@@ -650,17 +662,22 @@ class DownloadManager @Inject constructor(
         // mid-flight settings change does not alter this transfer's level.
         val requestedLevel = item.requestedQuality
             ?: if (item.isDownload) currentQuality().key else DownloadQuality.HIGH.key
+        val requestedPath = classifyDownloadPath(
+            isDownload = item.isDownload || trackBefore?.isDownloaded == true,
+            wasDownloaded = trackBefore?.isDownloaded == true,
+            wasAutoCached = trackBefore?.isAutoCached == true && trackBefore.isDownloaded.not(),
+        )
         try {
             val request = okhttp3.Request.Builder().url(item.remoteUrl).build()
             downloadClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    handleRetry(item, "http_${response.code}")
+                    handleRetry(item, "http_${response.code}", requestedLevel, requestedPath)
                     return
                 }
                 val body = response.body
                 if (body == null) {
                     // Don't leave the item stuck in "processing"
-                    handleRetry(item, "empty_body")
+                    handleRetry(item, "empty_body", requestedLevel, requestedPath)
                     return
                 }
                 val contentType = response.header("Content-Type")
@@ -676,7 +693,7 @@ class DownloadManager @Inject constructor(
                         "worker reject trackId=${item.trackId} contentType=$contentType " +
                             "code=${response.code} errCode=${err.first} errMsg=${err.second}",
                     )
-                    failTerminal(item, item.requestedQuality ?: "unknown", path = "download")
+                    failTerminal(item, requestedLevel, path = requestedPath)
                     return
                 }
                 val totalLen = body.contentLength()
@@ -696,9 +713,21 @@ class DownloadManager @Inject constructor(
                     }
                 }
                 cacheQueueDao.updateProgress(item.id, downloaded, totalLen)
+                // The row may have been upgraded/re-pinned while this transfer
+                // was in flight (e.g. prefetch → Original download). Never import
+                // bytes fetched for the old request as the new request's result.
+                val currentRow = cacheQueueDao.getByTrackId(item.trackId)
+                if (currentRow != null && requestChanged(currentRow, item)) {
+                    cacheQueueDao.updateStatus(item.id, "pending")
+                    DiagnosticLog.d(
+                        "ftpmusic-download",
+                        "worker retarget trackId=${item.trackId} result=requeue",
+                    )
+                    signalWork()
+                    return
+                }
                 // Re-read isDownload — user may have tapped Download while transfer was in flight
-                val isDownloadNow = item.isDownload ||
-                    (cacheQueueDao.getByTrackId(item.trackId)?.isDownload ?: false)
+                val isDownloadNow = item.isDownload || (currentRow?.isDownload ?: false)
                 val storedFormat = AudioCacheValidation.codecOf(tmpFile)
                 val outcome = cacheService.writeCachedTrackFromFileDetailed(
                     item.trackId,
@@ -707,18 +736,21 @@ class DownloadManager @Inject constructor(
                     requestedQuality = requestedLevel,
                 )
                 if (outcome.isSuccess()) {
+                    // Narrow race guard: a re-pin arriving during the import must
+                    // not be marked completed with the old request's result.
+                    val afterImport = cacheQueueDao.getByTrackId(item.trackId)
+                    if (afterImport != null && requestChanged(afterImport, item)) {
+                        cacheQueueDao.updateStatus(item.id, "pending")
+                        signalWork()
+                        return
+                    }
                     cacheQueueDao.updateStatus(item.id, "completed")
                     android.util.Log.d("ftpmusic-download", "[worker] completed: ${item.trackId} (${downloaded}B)")
                     val durationMs = (System.currentTimeMillis() - item.createdAt).coerceAtLeast(0L)
-                    val path = classifyDownloadPath(
-                        isDownload = item.isDownload || trackBefore?.isDownloaded == true,
-                        wasDownloaded = trackBefore?.isDownloaded == true,
-                        wasAutoCached = trackBefore?.isAutoCached == true && trackBefore.isDownloaded.not(),
-                    )
                     com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
                         "ftpmusic-download",
                         "metric=download_completed trackId=${item.trackId} requested=$requestedLevel " +
-                            "stored=${storedFormat ?: "unknown"} bytes=$downloaded durationMs=$durationMs path=$path",
+                            "stored=${storedFormat ?: "unknown"} bytes=$downloaded durationMs=$durationMs path=$requestedPath",
                     )
                 } else {
                     android.util.Log.w(
@@ -730,7 +762,7 @@ class DownloadManager @Inject constructor(
                         "worker write fail trackId=${item.trackId} priority=${item.priority} " +
                             "reason=${outcome.reason()} bytes=$downloaded attempt=${item.retryCount + 1}/$MAX_RETRIES",
                     )
-                    handleRetry(item, outcome.reason())
+                    handleRetry(item, outcome.reason(), requestedLevel, requestedPath)
                 }
             }
         } catch (e: Exception) {
@@ -739,7 +771,7 @@ class DownloadManager @Inject constructor(
                 "worker fail trackId=${item.trackId} err=${e.javaClass.simpleName}",
                 e,
             )
-            handleRetry(item, "exception_${e.javaClass.simpleName}")
+            handleRetry(item, "exception_${e.javaClass.simpleName}", requestedLevel, requestedPath)
         } finally {
             // writeCachedTrackFromFile consumes the file on success — anything
             // left behind here is a failed/partial download
@@ -775,6 +807,12 @@ class DownloadManager @Inject constructor(
         return code to scrubbed
     }
 
+    /** True when the queue row now points at a different transfer than [item]. */
+    private fun requestChanged(row: CacheQueueItemEntity, item: CacheQueueItemEntity): Boolean =
+        row.status == "processing" &&
+            (row.remoteUrl != item.remoteUrl ||
+                (row.requestedQuality ?: "") != (item.requestedQuality ?: ""))
+
     private suspend fun failTerminal(item: CacheQueueItemEntity, requested: String = "unknown", path: String = "download") {
         cacheQueueDao.updateStatus(item.id, STATUS_FAILED_CT)
         StickyUnplayableRegistry.mark(item.trackId)
@@ -785,7 +823,12 @@ class DownloadManager @Inject constructor(
         )
     }
 
-    private suspend fun handleRetry(item: CacheQueueItemEntity, reason: String) {
+    private suspend fun handleRetry(
+        item: CacheQueueItemEntity,
+        reason: String,
+        requested: String = item.requestedQuality ?: "unknown",
+        path: String = "download",
+    ) {
         val nextRetry = item.retryCount + 1
         cacheQueueDao.updateRetryCount(item.id, nextRetry)
         if (nextRetry < MAX_RETRIES) {
@@ -803,7 +846,7 @@ class DownloadManager @Inject constructor(
             com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
                 "ftpmusic-download",
                 "worker terminal trackId=${item.trackId} priority=${item.priority} " +
-                    "requested=${item.requestedQuality ?: "unknown"} path=download " +
+                    "requested=$requested path=$path " +
                     "reason=retry_exhausted attempts=$MAX_RETRIES last=$reason",
             )
         }

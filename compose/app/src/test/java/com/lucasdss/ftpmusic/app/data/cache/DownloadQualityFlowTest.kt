@@ -195,16 +195,13 @@ class DownloadQualityFlowTest {
     }
 
     @Test
-    fun `auto-cache stored null requested original refetches`() = runTest {
+    fun `auto-cache stored null requested original refetches even when promote would succeed`() = runTest {
         coEvery { trackDao.getTrack("a1") } returns TrackEntity(
             id = "a1", title = "T", isAutoCached = true, downloadQuality = null,
         )
-        // A playable stream-only span: enqueueInternal's completed-row guard
-        // (playable auto-cache) is skipped because requestDownload passes
-        // isDownload=true, so the row is reset to pending and re-fetched at
-        // Original. The promote probe gets a stored==null (satisfies) result
-        // from the mock but promoteToDownload fails, so it falls through.
-        coEvery { cacheService.promoteToDownload(any(), any()) } returns false
+        // Null/unknown stored level is the stream baseline High (rank 3), which
+        // does NOT satisfy Original (rank 4). Promote must not be attempted.
+        coEvery { cacheService.promoteToDownload(any(), any()) } returns true
         coEvery { cacheService.isPlayableCached(any()) } returns true
         val queueRow = CacheQueueItemEntity(
             id = 9, trackId = "a1", remoteUrl = "u", status = "completed", priority = 1, isDownload = false,
@@ -218,12 +215,49 @@ class DownloadQualityFlowTest {
         val result = manager.requestDownload("a1", "http://x", DownloadQuality.ORIGINAL)
 
         assertEquals(DownloadManager.RequestResult.QUEUED, result)
+        coVerify(exactly = 0) { cacheService.promoteToDownload(any(), any()) }
         coVerify { dao.resetForDownload(9, 1, "original", "http://x", any()) }
         coVerify(exactly = 0) { dao.insertIgnore(any()) }
         assertTrue(
             snap().contains("metric=download_promote trackId=a1 stored=unknown requested=original result=refetch"),
         )
         assertFalse(snap().contains("http"))
+    }
+
+    @Test
+    fun `auto-cache stored invalid key requested original refetches`() = runTest {
+        coEvery { trackDao.getTrack("a1") } returns TrackEntity(
+            id = "a1", title = "T", isAutoCached = true, downloadQuality = "bogus",
+        )
+        coEvery { cacheService.promoteToDownload(any(), any()) } returns true
+        coEvery { dao.getByTrackId("a1") } returns CacheQueueItemEntity(
+            id = 9, trackId = "a1", remoteUrl = "u", status = "completed", priority = 1, isDownload = false,
+        )
+
+        val result = manager.requestDownload("a1", "http://x", DownloadQuality.ORIGINAL)
+
+        assertEquals(DownloadManager.RequestResult.QUEUED, result)
+        coVerify(exactly = 0) { cacheService.promoteToDownload(any(), any()) }
+        coVerify { dao.resetForDownload(9, 1, "original", "http://x", any()) }
+    }
+
+    @Test
+    fun `stream-only span with null quality promotes for high and refetches original`() = runTest {
+        coEvery { trackDao.getTrack("s1") } returns TrackEntity(
+            id = "s1", title = "T", isAutoCached = false, isDownloaded = false, downloadQuality = null,
+        )
+        coEvery { cacheService.isPlayableCached("s1") } returns true
+        coEvery { cacheService.promoteToDownload("s1", level = "high") } returns true
+        coEvery { dao.getByTrackId("s1") } returns null
+
+        val high = manager.requestDownload("s1", "http://x&maxBitRate=320", DownloadQuality.HIGH)
+        assertEquals(DownloadManager.RequestResult.PROMOTED, high)
+        coVerify { cacheService.promoteToDownload("s1", level = "high") }
+
+        coEvery { cacheService.promoteToDownload("s1", level = "original") } returns true
+        val original = manager.requestDownload("s1", "http://x", DownloadQuality.ORIGINAL)
+        assertEquals(DownloadManager.RequestResult.QUEUED, original)
+        coVerify(exactly = 0) { cacheService.promoteToDownload("s1", level = "original") }
     }
 
     @Test
@@ -346,10 +380,24 @@ class DownloadQualityFlowTest {
             priority = 0, isDownload = false, requestedQuality = "high",
         )
 
-        manager.enqueue("d1", "http://x", priority = 0, isDownload = true, requestedQuality = "saver")
+        manager.enqueue("d1", "http://x&maxBitRate=96", priority = 0, isDownload = true, requestedQuality = "saver")
 
         coVerify { dao.markAsDownload(3) }
         coVerify { dao.updateRequestedQuality(3, "saver") }
+        coVerify { dao.updateRemoteUrl(3, "http://x&maxBitRate=96") }
+    }
+
+    @Test
+    fun `enqueue pending download at different quality rewrites URL together`() = runTest {
+        coEvery { dao.getByTrackId("d1") } returns CacheQueueItemEntity(
+            id = 4, trackId = "d1", remoteUrl = "http://old?id=d1&maxBitRate=320", status = "pending",
+            priority = 1, isDownload = true, requestedQuality = "high",
+        )
+
+        manager.enqueue("d1", "http://new?id=d1", priority = 1, isDownload = true, requestedQuality = "original")
+
+        coVerify { dao.updateRequestedQuality(4, "original") }
+        coVerify { dao.updateRemoteUrl(4, "http://new?id=d1") }
     }
 
     @Test

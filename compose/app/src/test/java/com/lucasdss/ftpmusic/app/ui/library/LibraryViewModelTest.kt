@@ -3912,6 +3912,24 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `addTracksToNewPlaylist keeps success toast when one auto download enqueue fails`() = runTest {
+        coEvery { playlistDao.getAll() } returns listOf(
+            PlaylistEntity(id = "new-1", name = "Road Trip", trackCount = 2),
+        )
+        coEvery { playlistDao.getEntries(any()) } returns emptyList()
+        coEvery { playlistRepo.addToPlaylist(any(), any()) } returns 2
+        coEvery { downloadManager.requestDownload("t1", any(), any()) } throws RuntimeException("io")
+        viewModel = playlistVm()
+
+        viewModel.addTracksToNewPlaylist("new-1", listOf("t1", "t2"))
+        advanceUntilIdle()
+
+        assertEquals("Added 2 songs", viewModel.playlistToast.value)
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
+    }
+
+    @Test
     fun `addTracksToNewPlaylist no-ops on blank playlist id or empty tracks`() = runTest {
         viewModel = playlistVm()
 

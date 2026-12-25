@@ -97,10 +97,13 @@ class PlaylistDetailViewModelTest {
         assertEquals("Track 1", state.tracks[0].title)
         assertEquals("Track 2", state.tracks[1].title)
 
-        // Verify persistence was triggered
-        coVerify { playlistDao.upsertAll(any()) }
-        coVerify { playlistDao.clearEntries("pl-1") }
-        coVerify { playlistDao.upsertEntries(any()) }
+        // Verify persistence was triggered atomically
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.id == "pl-1" && it.name == "My Playlist" },
+                match { it.size == 2 && it[0].trackId == "t1" && it[1].trackId == "t2" },
+            )
+        }
     }
 
     @Test
@@ -1280,8 +1283,12 @@ class PlaylistDetailViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { syncWorker.flushNowAndAwait() }
-        coVerify { playlistDao.clearEntries("pl-1") }
-        coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].trackId == "t1" }) }
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                any(),
+                match { it.size == 1 && it[0].trackId == "t1" },
+            )
+        }
         assertNull(viewModel.state.value.error)
         assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
     }
@@ -1342,9 +1349,165 @@ class PlaylistDetailViewModelTest {
         viewModel.loadPlaylist("pl-1")
         advanceUntilIdle()
 
-        coVerify { playlistDao.clearEntries("pl-1") }
-        coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].trackId == "t1" }) }
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                any(),
+                match { it.size == 1 && it[0].trackId == "t1" },
+            )
+        }
         assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun `refreshFromServer snapshot read failure keeps local entries`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
+        val localEntries = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        var entryCalls = 0
+        coEvery { playlistDao.getEntries("pl-1") } answers {
+            entryCalls++
+            if (entryCalls == 2) throw RuntimeException("db locked") else localEntries
+        }
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        coVerify { playlistDao.upsertAll(any()) }
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun `refreshFromServer pending query failure does not replace entries`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
+        val localEntries = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        coEvery { playlistDao.getEntries("pl-1") } returns localEntries
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } throws RuntimeException("db locked")
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun `syncFromServer pending query failure aborts before network`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } throws RuntimeException("db locked")
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.error?.contains("not verified") == true)
+        coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-1") }
+    }
+
+    @Test
+    fun `syncFromServer after snapshot failure aborts without replacing entries`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        var entryCalls = 0
+        coEvery { playlistDao.getEntries("pl-1") } answers {
+            entryCalls++
+            if (entryCalls == 2) throw RuntimeException("db locked") else emptyList()
+        }
+        coEvery { playlistDao.getById("pl-1") } returns PlaylistEntity(id = "pl-1", name = "Test")
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.error?.contains("changed locally") == true)
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+    }
+
+    @Test
+    fun `syncFromServer malformed missing songCount with local entries keeps entries`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "old", position = 0))
+        coEvery { playlistDao.getEntries("pl-1") } returns before
+        coEvery { playlistDao.getById("pl-1") } returns PlaylistEntity(id = "pl-1", name = "Test", trackCount = 0)
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf("id" to "pl-1", "name" to "Server"),
+            ),
+        )
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.error?.contains("malformed") == true)
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+    }
+
+    @Test
+    fun `syncFromServer isolates per-track auto download enqueue failure`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        coEvery { playlistDao.getEntries("pl-1") } returns emptyList()
+        coEvery { playlistDao.getById("pl-1") } returns PlaylistEntity(id = "pl-1", name = "Test")
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 2,
+                    "entry" to listOf(
+                        mapOf("id" to "t1", "title" to "T1"),
+                        mapOf("id" to "t2", "title" to "T2"),
+                    ),
+                ),
+            ),
+        )
+        coEvery { downloadManager.requestDownload("t1", any(), any()) } throws RuntimeException("io")
+        coEvery { downloadManager.requestDownload("t2", any(), any()) } returns DownloadManager.RequestResult.QUEUED
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.value.error)
+        assertEquals(listOf("t1", "t2"), viewModel.state.value.tracks.map { it.id })
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
     }
 
     private fun setupTracks(
