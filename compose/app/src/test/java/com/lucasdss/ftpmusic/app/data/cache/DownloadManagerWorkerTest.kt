@@ -518,6 +518,10 @@ class DownloadManagerWorkerTest {
                         requestedQuality = "saver",
                     )
                 }
+                awaitDiagnostic(
+                    "metric=download_completed trackId=t9 requested=saver stored=",
+                    " path=download",
+                )
             } finally {
                 mgr.stop()
             }
@@ -564,6 +568,7 @@ class DownloadManagerWorkerTest {
             try {
                 mgr.start()
                 coVerify(timeout = 5000) { dao.updateStatus(10, "completed") }
+                awaitDiagnostic("metric=download_completed trackId=t10 requested=standard")
             } finally {
                 mgr.stop()
             }
@@ -607,6 +612,7 @@ class DownloadManagerWorkerTest {
             try {
                 mgr.start()
                 coVerify(timeout = 5000) { dao.updateStatus(11, "completed") }
+                awaitDiagnostic("metric=download_completed trackId=t11 requested=high")
             } finally {
                 mgr.stop()
             }
@@ -656,6 +662,10 @@ class DownloadManagerWorkerTest {
             try {
                 mgr.start()
                 coVerify(timeout = 5000) { dao.updateStatus(12, "completed") }
+                awaitDiagnostic(
+                    "metric=download_completed trackId=t12 requested=original",
+                    " path=redownload",
+                )
             } finally {
                 mgr.stop()
             }
@@ -708,6 +718,10 @@ class DownloadManagerWorkerTest {
             try {
                 mgr.start()
                 coVerify(timeout = 5000) { dao.updateStatus(13, "completed") }
+                awaitDiagnostic(
+                    "metric=download_completed trackId=t13 requested=original",
+                    " path=refetch",
+                )
             } finally {
                 mgr.stop()
             }
@@ -719,6 +733,24 @@ class DownloadManagerWorkerTest {
             "auto-cached row must classify as refetch:\n$log",
             log.contains("metric=download_completed trackId=t13 requested=original") &&
                 log.contains(" path=refetch"),
+        )
+    }
+
+    /**
+     * Worker writes the completed metric AFTER `updateStatus("completed")`.
+     * Waiting only on the DAO mock can snapshot the diagnostics ring before the
+     * log append (or stop() can cancel the worker before it logs). Wait for the
+     * actual diagnostic line before stopping the manager.
+     */
+    private fun awaitDiagnostic(vararg fragments: String, timeoutMs: Long = 5000) {
+        fun log() = DiagnosticLog.snapshot(context, offline = false, reachable = true)
+        val seen = waitUntil(timeoutMs) {
+            val current = log()
+            fragments.all { current.contains(it) }
+        }
+        assertTrue(
+            "timed out waiting for diagnostics $fragments in:\n${log()}",
+            seen,
         )
     }
 
