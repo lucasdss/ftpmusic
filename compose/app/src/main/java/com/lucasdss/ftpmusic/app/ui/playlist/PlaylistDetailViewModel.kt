@@ -323,10 +323,21 @@ class PlaylistDetailViewModel @Inject constructor(
             )
             val applied = kotlinx.coroutines.withContext(ioDispatcher) {
                 dbTransaction.run {
+                    val latestInTxn = try {
+                        playlistDao.getById(playlistId)
+                    } catch (_: Exception) {
+                        null
+                    } ?: localBase
+                    val typesInTxnRaw = pendingChangeDao.pendingTypesOrNull(playlistId)
+                    val typesInTxn = if (pendingMaybe && typesInTxnRaw != null && typesInTxnRaw.isEmpty()) {
+                        null
+                    } else {
+                        typesInTxnRaw
+                    }
                     val playlistMeta = mergedMeta(
                         baseline = cached,
-                        latest = localBase,
-                        types = pendingTypes,
+                        latest = latestInTxn,
+                        types = typesInTxn,
                         count = resolvedTargetCount,
                     )
                     if (skipEntryWipe) {
@@ -379,9 +390,21 @@ class PlaylistDetailViewModel @Inject constructor(
             if (_state.value.playlist?.id != null && _state.value.playlist?.id != playlistId) return
             // Update UI with fresh server data, clearing any conflict state
             val gate = visibilityGate(applied.playlist)
+            val skippedTracks = if (applied.skipped && !reorderPersistPending()) {
+                try {
+                    kotlinx.coroutines.withContext(ioDispatcher) { tracksFromRoom(playlistId) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
             _state.value = if (applied.skipped) {
                 _state.value.copy(
                     playlist = applied.playlist,
+                    tracks = skippedTracks ?: _state.value.tracks,
                     isLoading = false,
                     error = null,
                     isConflicted = false,
@@ -398,6 +421,9 @@ class PlaylistDetailViewModel @Inject constructor(
                     conflictMessage = null,
                     canEditVisibility = gate,
                 )
+            }
+            if (skippedTracks != null) {
+                refreshCacheStatus(skippedTracks.map { it.id })
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -694,6 +720,7 @@ class PlaylistDetailViewModel @Inject constructor(
     /** Remove a single track from this playlist (local-first + background sync). */
     fun removeFromPlaylist(trackId: String) {
         val playlist = _state.value.playlist ?: return
+        val hadPendingReorder = reorderPersistPending()
         orderVersion++
         reorderCommitJob?.cancel()
         reorderCommitJob = null
@@ -701,19 +728,28 @@ class PlaylistDetailViewModel @Inject constructor(
             reorderMutex.withLock {
                 try {
                     val currentPlaylist = _state.value.playlist ?: playlist
-                    val updatedTracks = _state.value.tracks.filter { it.id != trackId }
+                    val remainingIds = if (hadPendingReorder) {
+                        _state.value.tracks.map { it.id }.filter { it != trackId }
+                    } else {
+                        playlistDao.getEntries(currentPlaylist.id).map { it.trackId }.filter { it != trackId }
+                    }
+                    val updatedTracks = if (hadPendingReorder) {
+                        _state.value.tracks.filter { it.id != trackId }
+                    } else {
+                        tracksForIds(remainingIds)
+                    }
                     val updatedMeta = currentPlaylist.copy(
-                        trackCount = updatedTracks.size,
+                        trackCount = remainingIds.size,
                         updatedAt = System.currentTimeMillis(),
                     )
                     dbTransaction.run {
                         playlistDao.removeEntry(currentPlaylist.id, trackId)
                         playlistDao.clearEntries(currentPlaylist.id)
                         playlistDao.upsertEntries(
-                            updatedTracks.mapIndexed { idx, track ->
+                            remainingIds.mapIndexed { idx, id ->
                                 PlaylistEntryEntity(
                                     playlistId = currentPlaylist.id,
-                                    trackId = track.id,
+                                    trackId = id,
                                     position = idx,
                                 )
                             },
@@ -725,7 +761,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             PendingPlaylistChangeEntity(
                                 playlistId = currentPlaylist.id,
                                 changeType = "sync_tracks",
-                                payload = updatedTracks.joinToString(",") { it.id },
+                                payload = remainingIds.joinToString(","),
                             ),
                         )
                     }
@@ -839,15 +875,25 @@ class PlaylistDetailViewModel @Inject constructor(
                 try {
                     val currentPlaylist = _state.value.playlist ?: playlist
                     val existingEntries = playlistDao.getEntries(currentPlaylist.id)
-                    val existingIds = existingEntries.map { it.trackId }.toSet()
-                    val newIds = trackIds.distinct().filter { it !in existingIds }
+                    val existingIds = existingEntries.map { it.trackId }
+                    val existingIdSet = existingIds.toSet()
+                    val newIds = trackIds.distinct().filter { it !in existingIdSet }
                     if (newIds.isEmpty()) return@withLock
                     // Persist + map track entities so the rows render offline.
                     val entityById = trackDao.getTracksByIds(newIds).associateBy { it.id }
                     val newTracks = newIds.mapNotNull { entityById[it]?.toPlaybackTrack() }
-                    val updatedTracks = (_state.value.tracks + newTracks).distinctBy { it.id }
+                    val mergedIds = if (hadPendingReorder) {
+                        (_state.value.tracks.map { it.id } + newIds).distinct()
+                    } else {
+                        (existingIds + newIds).distinct()
+                    }
+                    val updatedTracks = if (hadPendingReorder) {
+                        (_state.value.tracks + newTracks).distinctBy { it.id }
+                    } else {
+                        tracksForIds(mergedIds)
+                    }
                     val updatedMeta = currentPlaylist.copy(
-                        trackCount = updatedTracks.size,
+                        trackCount = if (hadPendingReorder) updatedTracks.size else mergedIds.size,
                         updatedAt = System.currentTimeMillis(),
                     )
                     dbTransaction.run {
@@ -948,6 +994,17 @@ class PlaylistDetailViewModel @Inject constructor(
     private fun reorderPersistPending(): Boolean =
         reorderCommitJob?.isActive == true || reorderMutex.isLocked
 
+    /** Playlist rows from Room, in stored order. Used when the UI list may be stale. */
+    private suspend fun tracksFromRoom(playlistId: String): List<Track> =
+        tracksForIds(playlistDao.getEntries(playlistId).map { it.trackId })
+
+    private suspend fun tracksForIds(ids: List<String>): List<Track> {
+        if (ids.isEmpty()) return emptyList()
+        val trackMap = trackDao.getTracksByIds(ids).associateBy { it.id }
+        val tracks = ids.mapNotNull { trackMap[it]?.toPlaybackTrack() }.distinctBy { it.id }
+        return LoudnessTrackEnricher.enrich(trackDao, tracks)
+    }
+
     /** In-memory reorder during drag; persists once via coalesced [commitTrackOrder]. */
     fun applyLocalReorder(fromIndex: Int, toIndex: Int) {
         val tracks = _state.value.tracks
@@ -1016,6 +1073,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val playlist = _state.value.playlist ?: return
         val ids = trackIds.filter { it.isNotBlank() }.distinct().toSet()
         if (ids.isEmpty()) return
+        val hadPendingReorder = reorderPersistPending()
         orderVersion++
         reorderCommitJob?.cancel()
         reorderCommitJob = null
@@ -1023,9 +1081,18 @@ class PlaylistDetailViewModel @Inject constructor(
             reorderMutex.withLock {
                 try {
                     val currentPlaylist = _state.value.playlist ?: playlist
-                    val updatedTracks = _state.value.tracks.filter { it.id !in ids }
+                    val remainingIds = if (hadPendingReorder) {
+                        _state.value.tracks.map { it.id }.filter { it !in ids }
+                    } else {
+                        playlistDao.getEntries(currentPlaylist.id).map { it.trackId }.filter { it !in ids }
+                    }
+                    val updatedTracks = if (hadPendingReorder) {
+                        _state.value.tracks.filter { it.id !in ids }
+                    } else {
+                        tracksForIds(remainingIds)
+                    }
                     val updatedMeta = currentPlaylist.copy(
-                        trackCount = updatedTracks.size,
+                        trackCount = remainingIds.size,
                         updatedAt = System.currentTimeMillis(),
                     )
                     dbTransaction.run {
@@ -1035,7 +1102,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             PendingPlaylistChangeEntity(
                                 playlistId = currentPlaylist.id,
                                 changeType = "sync_tracks",
-                                payload = updatedTracks.joinToString(",") { it.id },
+                                payload = remainingIds.joinToString(","),
                             ),
                         )
                     }

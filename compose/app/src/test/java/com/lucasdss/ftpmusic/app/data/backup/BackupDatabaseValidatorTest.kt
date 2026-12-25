@@ -82,6 +82,18 @@ class BackupDatabaseValidatorTest {
     }
 
     @Test
+    fun `accepts Room 76 backup against maxUserVersion 77`() {
+        val db = tmp.newFile("room76.db")
+        BackupTestFixtures.writeSqliteDb(db, userVersion = 76)
+        val result = BackupDatabaseValidator.validate(
+            dbFile = db,
+            expectedUserVersion = 76,
+            maxUserVersion = 77,
+        )
+        assertTrue(result is BackupDatabaseValidator.Result.Ok)
+    }
+
+    @Test
     fun `rejects user_version newer than app`() {
         val db = tmp.newFile("newer.db")
         BackupTestFixtures.writeSqliteDb(db, userVersion = 99)

@@ -125,7 +125,7 @@ class ServerConfigStore @Inject constructor(private val storage: SecretStore) {
                 ),
             )
             if (!ok) {
-                throw IllegalStateException("Could not save server settings securely. Try again.")
+                error("Could not save server settings securely. Try again.")
             }
             apply(config)
             initialized = true

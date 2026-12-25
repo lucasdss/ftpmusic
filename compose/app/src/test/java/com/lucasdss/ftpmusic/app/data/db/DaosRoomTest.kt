@@ -956,6 +956,8 @@ class DaosRoomTest {
                 starredAt = 99L,
                 cachedFilePath = "/cache/t",
                 isDownloaded = true,
+                downloadQuality = "original",
+                cachedFormat = "FLAC",
             ),
         )
         tracks.upsertTracksPreserveCache(
@@ -976,6 +978,8 @@ class DaosRoomTest {
         assertEquals(99L, row.starredAt)
         assertEquals("/cache/t", row.cachedFilePath)
         assertTrue(row.isDownloaded)
+        assertEquals("original", row.downloadQuality)
+        assertEquals("FLAC", row.cachedFormat)
         assertEquals(1, tracks.trackCountAll())
     }
 

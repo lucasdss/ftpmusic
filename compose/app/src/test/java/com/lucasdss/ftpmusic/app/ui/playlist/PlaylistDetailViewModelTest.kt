@@ -799,6 +799,16 @@ class PlaylistDetailViewModelTest {
                 Track("t3", "Third", duration = 100),
             ),
         )
+        coEvery { playlistDao.getEntries("pl-1") } returns listOf(
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0),
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t2", position = 1),
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t3", position = 2),
+        )
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "First", durationSeconds = 200),
+            TrackEntity(id = "t2", title = "Second", durationSeconds = 300),
+            TrackEntity(id = "t3", title = "Third", durationSeconds = 100),
+        )
         coEvery { playlistDao.removeEntry(any(), any()) } returns Unit
         coEvery { playlistDao.upsertAll(any()) } returns Unit
 
@@ -1036,6 +1046,7 @@ class PlaylistDetailViewModelTest {
             PlaylistEntryEntity(id = 1, playlistId = "pl-1", trackId = "t1", position = 0),
         )
         coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "Song One", artist = "A", durationSeconds = 180),
             TrackEntity(id = "t2", title = "Song Two", artist = "B", durationSeconds = 200),
         )
         coEvery { playlistDao.upsertEntries(any()) } returns Unit
@@ -1400,7 +1411,10 @@ class PlaylistDetailViewModelTest {
         val before = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
         val after = before + PlaylistEntryEntity(playlistId = "pl-1", trackId = "added", position = 1)
         coEvery { playlistDao.getById("pl-1") } returns cached
-        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "A"),
+            TrackEntity(id = "added", title = "Added"),
+        )
         coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
         var entryReads = 0
         coEvery { playlistDao.getEntries("pl-1") } answers {
@@ -1424,9 +1438,58 @@ class PlaylistDetailViewModelTest {
 
         coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
         coVerify { playlistDao.upsertAll(any()) }
-        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+        // Skip reloads Room so the list matches kept entries, not the pre-fetch UI.
+        assertEquals(listOf("t1", "added"), viewModel.state.value.tracks.map { it.id })
         // Kept local entries are 2; server songCount (1) must not overwrite the count.
         assertEquals(2, viewModel.state.value.playlist?.trackCount)
+    }
+
+    @Test
+    fun `removeFromPlaylist after skipped refresh keeps Room rows the UI had not shown`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
+        val after = before + PlaylistEntryEntity(playlistId = "pl-1", trackId = "added", position = 1)
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "A"),
+            TrackEntity(id = "added", title = "Added"),
+        )
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        var entryReads = 0
+        coEvery { playlistDao.getEntries("pl-1") } answers {
+            entryReads++
+            if (entryReads <= 2) before else after
+        }
+        coEvery { playlistDao.removeEntry(any(), any()) } returns Unit
+        coEvery { playlistDao.clearEntries(any()) } returns Unit
+        coEvery { playlistDao.upsertEntries(any()) } returns Unit
+        coEvery { playlistDao.upsertAll(any()) } returns Unit
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+        assertEquals(listOf("t1", "added"), viewModel.state.value.tracks.map { it.id })
+
+        viewModel.removeFromPlaylist("t1")
+        advanceUntilIdle()
+
+        coVerify {
+            playlistDao.upsertEntries(
+                match { it.size == 1 && it[0].trackId == "added" && it[0].position == 0 },
+            )
+        }
+        coVerify { pendingChangeDao.insert(match { it.changeType == "sync_tracks" && it.payload == "added" }) }
+        assertEquals(listOf("added"), viewModel.state.value.tracks.map { it.id })
     }
 
     @Test

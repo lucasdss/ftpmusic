@@ -103,7 +103,7 @@ class ServerConnectViewModel @Inject constructor(
                         PreferenceBootstrap.encodeCustomHeaders(sanitized),
                     )
                 ) {
-                    throw IllegalStateException("Could not save server settings securely. Try again.")
+                    error("Could not save server settings securely. Try again.")
                 }
                 val party = partyHealthProbe.probe()
                 _state.value = _state.value.copy(

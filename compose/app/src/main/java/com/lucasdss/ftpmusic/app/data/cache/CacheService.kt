@@ -245,8 +245,11 @@ class CacheService @Inject constructor(
         } catch (_: Exception) {
             null
         }
-        val replacingPoisonDownload = !isDownload && existingTrack?.isDownloaded == true
-        if (replacingPoisonDownload && hasHealthySpan(trackId)) {
+        // Classify the existing span before import: missing and poison both fail
+        // hasHealthySpan, but only poison may drop the download pin.
+        val existingPinned = !isDownload && existingTrack?.isDownloaded == true
+        val existingSpan = if (existingPinned) spanState(trackId) else CacheSpanState.NONE
+        if (existingPinned && existingSpan == CacheSpanState.PLAYABLE) {
             android.util.Log.d(
                 "ftpmusic-cache",
                 "[writeCached] keep existing download span for $trackId (isDownload=false)",
@@ -258,6 +261,7 @@ class CacheService @Inject constructor(
             sourceFile.delete()
             return CacheWriteOutcome.OK_ALREADY_CACHED
         }
+        val replacingPoisonDownload = existingPinned && existingSpan == CacheSpanState.UNPLAYABLE
         // Probe the container header before importIntoCache moves/consumes the
         // source file (rename into the SimpleCache drops the original path).
         val cachedFormat = AudioCacheValidation.codecOf(sourceFile)

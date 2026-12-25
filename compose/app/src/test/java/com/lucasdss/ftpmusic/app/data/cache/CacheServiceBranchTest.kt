@@ -281,12 +281,20 @@ class CacheServiceBranchTest {
 // ── writeCachedTrackFromFile entity-state combinations ────────────────────
 
     @Test
-    fun `writeCachedTrackFromFile demotes download metadata when missing span is replaced by auto-cache`() = runTest {
-        val existing = TrackEntity(id = "t1", title = "T", isDownloaded = true, isAutoCached = false)
+    fun `writeCachedTrackFromFile keeps download pin when missing span is replaced by auto-cache`() = runTest {
+        val existing = TrackEntity(
+            id = "t1",
+            title = "T",
+            isDownloaded = true,
+            isAutoCached = false,
+            downloadQuality = "original",
+            cachedFormat = "FLAC",
+        )
         coEvery { trackDao.getTrack("t1") } returns existing
         coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returns holeSpan()
         coEvery { audioCache.startFile(any(), any(), any()) } returns File(tempDir, "t1.span")
-        coEvery { audioCache.getCachedSpans("t1") } returns spansOf(cachedSpan(File(tempDir, "t1.span")))
+        // No local span before import: missing is not poison, so the pin stays.
+        coEvery { audioCache.getCachedSpans("t1") } returns TreeSet()
         coEvery { audioCache.getContentMetadata(any()) } returns mockk(relaxed = true)
         coEvery { trackDao.upsert(any()) } just runs
         val source = File(tempDir, "src-dl.tmp").apply { writeBytes(fakeAudioBytes()) }
@@ -294,8 +302,30 @@ class CacheServiceBranchTest {
         val ok = service.writeCachedTrackFromFile("t1", source, isDownload = false)
 
         assertTrue(ok)
-        // There was no healthy download span to preserve: the new stream bytes
-        // replace the missing/poison span, so the row must be demoted.
+        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsAutoReplacingDownload("t1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `writeCachedTrackFromFile demotes download metadata when poison span is replaced by auto-cache`() = runTest {
+        val existing = TrackEntity(id = "t1", title = "T", isDownloaded = true, isAutoCached = false)
+        val poisonFile = File(tempDir, "t1.poison").apply { writeBytes(ByteArray(64) { 1 }) }
+        coEvery { trackDao.getTrack("t1") } returns existing
+        coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returns holeSpan()
+        coEvery { audioCache.startFile(any(), any(), any()) } returns File(tempDir, "t1.span")
+        coEvery { audioCache.getCachedSpans("t1") } returns spansOf(
+            CacheSpan("t1", 0L, poisonFile.length(), 0L, poisonFile),
+        )
+        val meta = mockk<ContentMetadata>(relaxed = true)
+        every { meta.get(ContentMetadata.KEY_CONTENT_LENGTH, any<Long>()) } returns C.LENGTH_UNSET.toLong()
+        coEvery { audioCache.getContentMetadata(any()) } returns meta
+        coEvery { trackDao.upsert(any()) } just runs
+        val source = File(tempDir, "src-poison.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val ok = service.writeCachedTrackFromFile("t1", source, isDownload = false)
+
+        assertTrue(ok)
         coVerify { trackDao.markCachedAsAutoReplacingDownload("t1", any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }

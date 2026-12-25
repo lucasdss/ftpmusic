@@ -249,7 +249,7 @@ class ConfigRestoreServiceTest {
             if (initializeCalls == 1) {
                 // EQ apply runs before the first server init.
                 assertEquals(6f, eqPrefs.getFloat("preamp", 0f), 0.001f)
-                throw IllegalStateException("server init failed")
+                error("server init failed")
             }
             // Rollback re-inits after restoring the snapshot.
             assertEquals(-4f, eqPrefs.getFloat("preamp", 0f), 0.001f)
