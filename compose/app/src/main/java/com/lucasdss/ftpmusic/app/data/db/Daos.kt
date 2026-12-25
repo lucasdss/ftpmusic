@@ -845,6 +845,26 @@ interface TrackDao {
         downloadQuality: String? = null,
     )
 
+    /**
+     * ADR-0197: an auto-cache stream payload replaced a poison explicit
+     * download span. The new bytes are stream-quality, so atomically drop the
+     * stale download flags/quality/format and record the real auto-cache one.
+     */
+    @Query(
+        "UPDATE tracks SET cached_file_path = :path, cache_size_bytes = :size, " +
+            "cached_at = :cachedAt, is_downloaded = 0, is_auto_cached = 1, " +
+            "cached_format = :cachedFormat, download_quality = :downloadQuality " +
+            "WHERE id = :trackId",
+    )
+    suspend fun markCachedAsAutoReplacingDownload(
+        trackId: String,
+        path: String?,
+        size: Int?,
+        cachedAt: Long,
+        cachedFormat: String? = null,
+        downloadQuality: String? = null,
+    )
+
     /** Clear all cache state (poison payload, stale span, removed download). */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
@@ -882,6 +902,26 @@ interface TrackDao {
             "WHERE id = :trackId AND is_downloaded = 0",
     )
     suspend fun promoteAutoCacheToDownload(trackId: String, level: String? = null): Int
+
+    /**
+     * ADR-0197: stream-only ExoPlayer spans have no Room cache columns. Fill
+     * the promoted row's path/size/codec/timestamp from the actual span file so
+     * Downloads shows codec · size and cache reconciliation sees the row.
+     * Existing recorded format/timestamp win when already set.
+     */
+    @Query(
+        "UPDATE tracks SET cached_file_path = :path, cache_size_bytes = :size, " +
+            "cached_format = COALESCE(:cachedFormat, cached_format), " +
+            "cached_at = COALESCE(cached_at, :cachedAt) " +
+            "WHERE id = :trackId AND is_downloaded = 1",
+    )
+    suspend fun recordPromotedSpanMetadata(
+        trackId: String,
+        path: String?,
+        size: Int?,
+        cachedFormat: String?,
+        cachedAt: Long,
+    )
 }
 
 @Dao
@@ -1143,6 +1183,13 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE id = :id")
     suspend fun getById(id: String): PlaylistEntity?
 
+    /** Clear a resolved sync conflict without replacing the playlist row. */
+    @Query(
+        "UPDATE playlists SET is_conflicted = 0, conflict_message = NULL, updated_at = :updatedAt " +
+            "WHERE id = :id",
+    )
+    suspend fun clearConflict(id: String, updatedAt: Long = System.currentTimeMillis())
+
     @Query("SELECT * FROM playlists WHERE id IN (:ids)")
     suspend fun getPlaylistsByIds(ids: List<String>): List<PlaylistEntity>
 
@@ -1175,6 +1222,27 @@ interface PlaylistDao {
         if (entries.isNotEmpty()) upsertEntries(entries)
     }
 
+    /**
+     * Atomic compare-and-replace for server refresh/sync snapshots. Re-reads
+     * the entries inside the transaction and leaves them untouched when a
+     * local mutation landed after the caller's snapshot check.
+     */
+    @Transaction
+    suspend fun upsertImportedPlaylistIfUnchanged(
+        playlist: PlaylistEntity,
+        entries: List<PlaylistEntryEntity>,
+        expectedEntries: List<PlaylistEntryEntity>,
+    ): Boolean {
+        val current = getEntries(playlist.id)
+        if (current.map { it.trackId to it.position } !=
+            expectedEntries.map { it.trackId to it.position }
+        ) {
+            return false
+        }
+        upsertImportedPlaylist(playlist, entries)
+        return true
+    }
+
     @Transaction
     suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>): Int {
         val existingEntries = getEntries(playlistId)
@@ -1186,13 +1254,32 @@ interface PlaylistDao {
             PlaylistEntryEntity(playlistId = playlistId, trackId = tid, position = nextPosition + idx)
         }
         upsertEntries(newEntries)
-        val newCount = existingEntries.size + newTrackIds.size
+        val pendingCount = try {
+            pendingEntryCount(playlistId)
+        } catch (_: Exception) {
+            0
+        }
+        val newCount = existingEntries.size + newTrackIds.size + pendingCount
         val meta = getById(playlistId)
         if (meta != null) {
             upsertAll(listOf(meta.copy(trackCount = newCount, updatedAt = System.currentTimeMillis())))
         }
         return newCount
     }
+
+    @Query("SELECT COUNT(*) FROM playlist_pending_entries WHERE playlist_id = :playlistId")
+    suspend fun pendingEntryCount(playlistId: String): Int
+
+    @Query(
+        "UPDATE playlists SET track_count = " +
+            "(SELECT COUNT(*) FROM playlist_entries WHERE playlist_id = :id) + " +
+            "(SELECT COUNT(*) FROM playlist_pending_entries WHERE playlist_id = :id), " +
+            "updated_at = :updatedAt WHERE id = :id",
+    )
+    suspend fun recomputeTrackCount(id: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE playlists SET track_count = :trackCount, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setTrackCount(id: String, trackCount: Int, updatedAt: Long = System.currentTimeMillis())
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: String)
@@ -1249,6 +1336,9 @@ interface PlaylistPendingEntryDao {
     @Query("SELECT COUNT(*) FROM playlist_pending_entries WHERE playlist_id = :playlistId")
     suspend fun countForPlaylist(playlistId: String): Int
 
+    @Query("SELECT * FROM playlist_pending_entries WHERE id = :id")
+    suspend fun getById(id: String): PlaylistPendingEntryEntity?
+
     @Query("DELETE FROM playlist_pending_entries WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -1285,6 +1375,15 @@ interface PendingPlaylistChangeDao {
 
     @Query("SELECT COUNT(*) FROM pending_playlist_changes WHERE flushed = 0 AND playlist_id = :playlistId")
     suspend fun pendingCountForPlaylist(playlistId: String): Int
+
+    @Query(
+        "SELECT DISTINCT change_type FROM pending_playlist_changes " +
+            "WHERE playlist_id = :playlistId AND flushed = 0",
+    )
+    suspend fun pendingTypesForPlaylist(playlistId: String): List<String>
+
+    @Query("DELETE FROM pending_playlist_changes WHERE playlist_id = :playlistId AND flushed = 0")
+    suspend fun deletePendingForPlaylist(playlistId: String)
 
     @Query("UPDATE pending_playlist_changes SET playlist_id = :newId WHERE playlist_id = :oldId AND flushed = 0")
     suspend fun remapPlaylistId(oldId: String, newId: String)

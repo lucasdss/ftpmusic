@@ -258,6 +258,28 @@ class CacheServiceMockTest {
     }
 
     @Test
+    fun `promoteToDownload backfills stream-only span path size and codec`() = runTest {
+        val spanFile = File(tempDir, "stream-only.span").apply { writeBytes(fakeAudioBytes(4096)) }
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(id = "t1", title = "T", isAutoCached = false)
+        coEvery { audioCache.getCachedSpans("t1") } returns
+            java.util.TreeSet<CacheSpan>().apply { add(cachedSpan(spanFile)) }
+        coEvery { audioCache.getContentMetadata("t1") } returns mockk(relaxed = true)
+        coEvery { trackDao.promoteAutoCacheToDownload("t1", "high") } returns 1
+
+        assertTrue(service.promoteToDownload("t1", level = "high"))
+
+        coVerify {
+            trackDao.recordPromotedSpanMetadata(
+                trackId = "t1",
+                path = spanFile.absolutePath,
+                size = 4096,
+                cachedFormat = "MP3",
+                cachedAt = any(),
+            )
+        }
+    }
+
+    @Test
     fun `promoteToDownload unpins when the guarded update loses the race`() = runTest {
         coEvery { audioCache.getCachedSpans("t1") } returns java.util.TreeSet<CacheSpan>().apply { add(cachedSpan()) }
         coEvery { audioCache.getContentMetadata("t1") } returns mockk(relaxed = true)

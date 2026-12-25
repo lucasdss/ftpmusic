@@ -171,7 +171,14 @@ class CacheService @Inject constructor(
                 false
             }
             try {
-                val ok = writeCachedTrackFromFile(trackId, file, isDownload = isDownload)
+                // 2.10.2 legacy spans were fetched at the 320 stream ceiling, not
+                // the current download-quality setting (ADR-0197).
+                val ok = writeCachedTrackFromFile(
+                    trackId,
+                    file,
+                    isDownload = isDownload,
+                    requestedQuality = DownloadQuality.HIGH.key,
+                )
                 android.util.Log.d(
                     "ftpmusic-cache",
                     "[legacy] import $trackId isDownload=$isDownload ok=$ok",
@@ -230,6 +237,27 @@ class CacheService @Inject constructor(
             sourceFile.delete()
             return CacheWriteOutcome.NON_AUDIO
         }
+        // ADR-0197: prefetch/auto-cache must never replace a healthy explicit
+        // download's bytes (the preserved metadata would otherwise claim the
+        // old quality/format for the downgraded stream payload).
+        val existingTrack = try {
+            trackDao.getTrack(trackId)
+        } catch (_: Exception) {
+            null
+        }
+        val replacingPoisonDownload = !isDownload && existingTrack?.isDownloaded == true
+        if (replacingPoisonDownload && hasHealthySpan(trackId)) {
+            android.util.Log.d(
+                "ftpmusic-cache",
+                "[writeCached] keep existing download span for $trackId (isDownload=false)",
+            )
+            com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                "ftpmusic-cache",
+                "writeCached keepDownload trackId=$trackId reason=auto_cache_over_download",
+            )
+            sourceFile.delete()
+            return CacheWriteOutcome.OK_ALREADY_CACHED
+        }
         // Probe the container header before importIntoCache moves/consumes the
         // source file (rename into the SimpleCache drops the original path).
         val cachedFormat = AudioCacheValidation.codecOf(sourceFile)
@@ -264,6 +292,28 @@ class CacheService @Inject constructor(
                 cachedFormat = cachedFormat,
                 downloadQuality = level,
             )
+        } else if (replacingPoisonDownload) {
+            // The old explicit-download span was poison and its bytes are now
+            // replaced by a stream-quality payload: demote consistently instead
+            // of keeping stale is_downloaded / quality / format metadata.
+            trackDao.markCachedAsAutoReplacingDownload(
+                trackId = trackId,
+                path = spanPath,
+                size = size.toInt(),
+                cachedAt = System.currentTimeMillis(),
+                cachedFormat = cachedFormat,
+                downloadQuality = level,
+            )
+            try {
+                evictor.unpin(trackId)
+            } catch (_: Exception) {
+            }
+            try {
+                val mutations = ContentMetadataMutations()
+                mutations.set(AdjustableCacheEvictor.METADATA_IS_DOWNLOADED, 0L)
+                audioCache.applyContentMetadataMutations(trackId, mutations)
+            } catch (_: Exception) {
+            }
         } else {
             trackDao.markCachedAsAuto(
                 trackId = trackId,
@@ -362,6 +412,16 @@ class CacheService @Inject constructor(
                 "ftpmusic-cache",
                 "cacheImport trackId=$trackId bytes=$length result=io err=${e.javaClass.simpleName}",
             )
+            // SimpleCache holds a range lock on the hole span until
+            // releaseHoleSpan; restore must run after releasing it or
+            // restoreSpanFromFile's non-blocking acquire fails and the backup
+            // is deleted in finally.
+            holeSpan?.let {
+                try {
+                    audioCache.releaseHoleSpan(it)
+                } catch (_: Exception) {}
+                holeSpan = null
+            }
             if (removedExisting) restoreBackupIfVacant(trackId, backup, CacheWriteOutcome.IO)
             sourceFile.delete()
             CacheWriteOutcome.IO
@@ -463,6 +523,16 @@ class CacheService @Inject constructor(
     fun isStoredInCache(trackId: String): Boolean = getSpanFile(trackId) != null
 
     /**
+     * True when a complete span exists and is not a poison/error payload.
+     * Includes UNKNOWN exotic codecs (ADR-0110) so prefetch never overwrites a
+     * healthy download that lacks recognized magic.
+     */
+    fun hasHealthySpan(trackId: String): Boolean {
+        val file = getSpanFile(trackId) ?: return false
+        return AudioCacheValidation.classify(file) != AudioCacheValidation.PayloadVerdict.POISON
+    }
+
+    /**
      * Sync check for offline/BT seek: span exists and classifies as [PayloadVerdict.PLAYABLE].
      * Does not heal — safe to call from the main thread.
      */
@@ -493,14 +563,17 @@ class CacheService @Inject constructor(
      * Heals [PayloadVerdict.POISON] only; [PayloadVerdict.UNKNOWN] returns false
      * without deleting the span or clearing the download pin (ADR-0110).
      */
-    suspend fun isPlayableCached(trackId: String): Boolean {
-        val file = getSpanFile(trackId) ?: return false
+    suspend fun isPlayableCached(trackId: String): Boolean = playableSpanFile(trackId) != null
+
+    /** Returns the playable span file (healing poison, keeping UNKNOWN) or null. */
+    private suspend fun playableSpanFile(trackId: String): File? {
+        val file = getSpanFile(trackId) ?: return null
         return when (AudioCacheValidation.classify(file)) {
-            AudioCacheValidation.PayloadVerdict.PLAYABLE -> true
+            AudioCacheValidation.PayloadVerdict.PLAYABLE -> file
 
             AudioCacheValidation.PayloadVerdict.POISON -> {
                 healPoisonSpan(trackId, file.length())
-                false
+                null
             }
 
             AudioCacheValidation.PayloadVerdict.UNKNOWN -> {
@@ -512,7 +585,7 @@ class CacheService @Inject constructor(
                     "ftpmusic-cache",
                     "unknownMagic keep trackId=$trackId bytes=${file.length()}",
                 )
-                false
+                null
             }
         }
     }
@@ -731,7 +804,10 @@ class CacheService @Inject constructor(
         if (existing.isDownloaded) return true // already downloaded
         // ADR-0197: stream-only spans from ExoPlayer never set is_auto_cached;
         // any complete playable span is promotable (unknown level = High baseline).
-        if (!isPlayableCached(trackId)) return false // missing or poison payload
+        val spanFile = playableSpanFile(trackId) ?: return false // missing or poison payload
+        val spanPath = spanFile.absolutePath
+        val spanSize = spanFile.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val spanFormat = AudioCacheValidation.codecOf(spanFile)
 
         markDownloaded(trackId)
         // Guarded UPDATE: only flips a still-not-downloaded row. If the guard
@@ -740,7 +816,19 @@ class CacheService @Inject constructor(
         if (trackDao.promoteAutoCacheToDownload(trackId, level) > 0) {
             // Stream-only rows have no is_auto_cached flag to guard a concurrent
             // clear/remove; verify the span survived before keeping the pin.
-            if (isPlayableCached(trackId)) return true
+            if (isPlayableCached(trackId)) {
+                try {
+                    trackDao.recordPromotedSpanMetadata(
+                        trackId = trackId,
+                        path = spanPath,
+                        size = spanSize,
+                        cachedFormat = spanFormat,
+                        cachedAt = System.currentTimeMillis(),
+                    )
+                } catch (_: Exception) {
+                }
+                return true
+            }
             try {
                 trackDao.clearDownloadState(trackId)
             } catch (_: Exception) {

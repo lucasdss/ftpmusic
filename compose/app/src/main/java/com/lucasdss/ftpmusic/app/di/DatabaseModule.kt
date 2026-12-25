@@ -139,6 +139,7 @@ object DatabaseModule {
         api: SubsonicApi,
         authHelper: SubsonicAuthHelper,
         offlineModeManager: com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager,
+        dbTransaction: DbTransactionRunner,
     ): PlaylistSyncWorker = PlaylistSyncWorker(
         context,
         pendingDao,
@@ -147,6 +148,7 @@ object DatabaseModule {
         authHelper,
         offlineModeManager,
         pendingEntryDao = pendingEntryDao,
+        dbTransaction = dbTransaction,
     )
 
     @Provides

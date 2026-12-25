@@ -5,6 +5,7 @@ import android.util.Log
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.network.SubsonicApi
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
+import com.lucasdss.ftpmusic.app.data.repository.DbTransactionRunner
 import com.lucasdss.ftpmusic.app.di.DynamicBaseUrl
 import com.lucasdss.ftpmusic.app.di.SubsonicCredentials
 import java.io.IOException
@@ -37,6 +38,9 @@ class PlaylistSyncWorker(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main),
     /** ADR-0171: remap unresolved import rows on temp→server playlist id. */
     private val pendingEntryDao: PlaylistPendingEntryDao? = null,
+    private val dbTransaction: DbTransactionRunner = object : DbTransactionRunner {
+        override suspend fun <T> run(block: suspend () -> T): T = block()
+    },
 ) {
     companion object {
         private const val TAG = "ftpmusic-sync"
@@ -51,8 +55,19 @@ class PlaylistSyncWorker(
     private var consecutiveFailures = 0
     private var lastCleanupMs = 0L
 
+    /** True when the last flush ended by marking a change conflicted (not clean). */
+    @Volatile
+    var lastFlushMarkedConflict: Boolean = false
+        private set
+
     /** temp playlist id → server id after a successful create flush (ADR-0076). */
     private val idRemaps = ConcurrentHashMap<String, String>()
+
+    /** Process-scoped temp→server aliases (survive consumeIdRemap for later UI flows). */
+    private val idAliases = ConcurrentHashMap<String, String>()
+
+    /** Resolve a stale temp id to its server id while the process lives. */
+    fun resolveIdAlias(tempId: String): String? = idRemaps[tempId] ?: idAliases[tempId]
 
     fun start() {
         flushJob = scope.launch {
@@ -114,6 +129,7 @@ class PlaylistSyncWorker(
     fun consumeIdRemap(tempId: String): String? = idRemaps.remove(tempId)
 
     private suspend fun flushPending() {
+        lastFlushMarkedConflict = false
         // Software offline mode: hold all pending changes locally; they are
         // flushed when the user toggles offline off or the process restarts.
         if (offlineModeManager.isOfflineEnabled()) {
@@ -139,6 +155,7 @@ class PlaylistSyncWorker(
         for (change in pending) {
             // Resolve temp→server remaps from earlier creates in this same flush pass.
             val playlistId = idRemaps[change.playlistId] ?: change.playlistId
+            var alreadyMarkedFlushed = false
             try {
                 when (change.changeType) {
                     "rename" -> {
@@ -185,6 +202,7 @@ class PlaylistSyncWorker(
                             // playlist on its temp id forever. Surface as conflict; do not
                             // retry-create (would duplicate on the server).
                             Log.w(TAG, "create returned ok status without server id for ${change.playlistId}")
+                            lastFlushMarkedConflict = true
                             pendingDao.markFlushed(change.id)
                             val current = playlistDao.getById(change.playlistId)
                             if (current != null) {
@@ -202,39 +220,62 @@ class PlaylistSyncWorker(
                         if (serverId != change.playlistId) {
                             // Preserve local fixed cover across temp→server id remap.
                             val prior = playlistDao.getById(change.playlistId)
-                            // Replace temp local ID with server-assigned ID
-                            playlistDao.delete(change.playlistId)
-                            // Re-point entries written under the temp ID (tracks added
-                            // before this flush) so they are not orphaned.
-                            playlistDao.remapEntries(change.playlistId, serverId)
-                            val entryCount = playlistDao.getEntries(serverId).size
-                            playlistDao.upsertAll(
-                                listOf(
-                                    PlaylistEntity(
-                                        id = serverId,
-                                        name = pl["name"] as? String ?: name,
-                                        comment = prior?.comment,
-                                        owner = prior?.owner,
-                                        isPublic = prior?.isPublic ?: false,
-                                        trackCount = entryCount.coerceAtLeast(
-                                            (pl["songCount"] as? Number)?.toInt() ?: 0,
-                                        ),
-                                        coverArt = pl["coverArt"] as? String,
-                                        fixedCoverKind = prior?.fixedCoverKind,
-                                        fixedCoverValue = prior?.fixedCoverValue,
-                                    ),
-                                ),
-                            )
-                            // Remap all pending changes that reference the temp ID
-                            pendingDao.remapPlaylistId(change.playlistId, serverId)
-                            try {
-                                pendingEntryDao?.remapPlaylistId(change.playlistId, serverId)
-                            } catch (e: Exception) {
-                                Log.w(TAG, "pending entry remap failed: ${e.message}")
+                            if (prior == null) {
+                                // Local playlist was removed while create was in flight:
+                                // never resurrect it locally; best-effort remove the
+                                // server copy we just created and drop its queued edits.
+                                try {
+                                    api.deletePlaylist(params, id = serverId)
+                                } catch (_: Exception) {
+                                }
+                                pendingDao.markFlushed(change.id)
+                                try {
+                                    pendingDao.deletePendingForPlaylist(change.playlistId)
+                                } catch (_: Exception) {
+                                }
+                                alreadyMarkedFlushed = true
+                                continue
                             }
+                            dbTransaction.run {
+                                // Mark the current create flushed FIRST so the
+                                // remap below leaves no retryable create row
+                                // pointing at the server id.
+                                pendingDao.markFlushed(change.id)
+                                // Re-point entries written under the temp ID (tracks
+                                // added before this flush) so they are not orphaned.
+                                playlistDao.remapEntries(change.playlistId, serverId)
+                                val entryCount = playlistDao.getEntries(serverId).size
+                                val row = PlaylistEntity(
+                                    id = serverId,
+                                    name = pl["name"] as? String ?: name,
+                                    comment = prior.comment,
+                                    owner = prior.owner,
+                                    isPublic = prior.isPublic,
+                                    trackCount = entryCount.coerceAtLeast(
+                                        (pl["songCount"] as? Number)?.toInt() ?: 0,
+                                    ),
+                                    coverArt = pl["coverArt"] as? String,
+                                    fixedCoverKind = prior.fixedCoverKind,
+                                    fixedCoverValue = prior.fixedCoverValue,
+                                )
+                                // Replace temp local ID with server-assigned ID
+                                playlistDao.delete(change.playlistId)
+                                playlistDao.upsertAll(listOf(row))
+                                // Remap remaining pending changes that reference the temp ID
+                                pendingDao.remapPlaylistId(change.playlistId, serverId)
+                                try {
+                                    pendingEntryDao?.remapPlaylistId(change.playlistId, serverId)
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "pending entry remap failed: ${e.message}")
+                                }
+                                row
+                            }
+                            alreadyMarkedFlushed = true
                             idRemaps[change.playlistId] = serverId
+                            idAliases[change.playlistId] = serverId
                         } else {
                             idRemaps[change.playlistId] = serverId
+                            idAliases[change.playlistId] = serverId
                         }
                     }
 
@@ -289,9 +330,14 @@ class PlaylistSyncWorker(
                             continue
                         }
 
-                        // Update track count in local metadata
+                        // Update track count in local metadata (entries + unresolved pending rows)
+                        val pendingCount = try {
+                            pendingEntryDao?.countForPlaylist(playlistId) ?: 0
+                        } catch (_: Exception) {
+                            0
+                        }
                         val updatedMeta = playlistDao.getById(playlistId)?.copy(
-                            trackCount = entries.size,
+                            trackCount = entries.size + pendingCount,
                             updatedAt = System.currentTimeMillis(),
                         )
                         if (updatedMeta != null) playlistDao.upsertAll(listOf(updatedMeta))
@@ -318,7 +364,7 @@ class PlaylistSyncWorker(
                         }
                     }
                 }
-                pendingDao.markFlushed(change.id)
+                if (!alreadyMarkedFlushed) pendingDao.markFlushed(change.id)
                 updateLastSyncedAt(idRemaps[change.playlistId] ?: playlistId)
             } catch (e: SocketTimeoutException) {
                 Log.w(TAG, "Timeout flushing ${change.changeType} for ${change.playlistId} — will retry")
@@ -344,6 +390,7 @@ class PlaylistSyncWorker(
                     "flush fail change=${change.changeType} playlistId=${change.playlistId}",
                     e,
                 )
+                lastFlushMarkedConflict = true
                 pendingDao.markFlushed(change.id)
                 val current = playlistDao.getById(change.playlistId)
                 if (current != null) {

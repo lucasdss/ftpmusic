@@ -1659,8 +1659,13 @@ class LibraryViewModel @Inject constructor(
             try {
                 // The create flush replaces the temp id with the server-assigned
                 // id; add against the playlist's CURRENT id so tracks are not
-                // orphaned under a dead temp id.
+                // orphaned under a dead temp id. Never match by name (duplicate
+                // titles could target the wrong playlist).
                 val currentId = resolveCurrentPlaylistId(playlistId)
+                if (currentId == null) {
+                    _playlistToast.value = "Could not find playlist"
+                    return@launch
+                }
                 val distinctIds = trackIds.distinct()
                 val added = playlistRepo.addToPlaylist(currentId, distinctIds)
                 _playlistToast.value = when {
@@ -1702,19 +1707,19 @@ class LibraryViewModel @Inject constructor(
 
     /**
      * Resolve the playlist's current id. The create flush deletes the temp id
-     * (`new-<ts>`) and re-inserts the playlist under the server id; if the
-     * requested id no longer exists, fall back to the just-created playlist
-     * (matched by name) so the Add Songs flow survives the remap.
+     * and re-inserts the playlist under the server id; resolve only via the
+     * persisted row or the worker's process-scoped temp→server alias map.
+     * Never match by playlist name: duplicate names would target the wrong list.
      */
-    private suspend fun resolveCurrentPlaylistId(requestedId: String): String {
+    private suspend fun resolveCurrentPlaylistId(requestedId: String): String? {
         val all = playlistDao.getAll()
         if (all.any { it.id == requestedId }) return requestedId
-        val name = _state.value.createdPlaylist?.name
-        return if (!name.isNullOrBlank()) {
-            all.firstOrNull { it.name == name }?.id ?: requestedId
-        } else {
-            requestedId
+        val alias = try {
+            playlistRepo.resolvePlaylistId(requestedId)
+        } catch (_: Exception) {
+            null
         }
+        return alias ?: all.firstOrNull { it.id == requestedId }?.id
     }
 
     /**
@@ -1732,6 +1737,12 @@ class LibraryViewModel @Inject constructor(
                 // Mirror PlaylistDetailViewModel.removeLocally: wipe pinned LOCAL
                 // cover files before the DB row goes away.
                 playlistRepo.onPlaylistDeleted(playlistId)
+                // An unsynced local playlist ("new-*") must not resurrect from a
+                // pending create on the next worker flush. Synced playlists keep
+                // pending edits (they still target the server copy).
+                if (playlistId.startsWith("new-")) {
+                    pendingChangeDao.deletePendingForPlaylist(playlistId)
+                }
                 playlistDao.clearEntries(playlistId)
                 playlistDao.delete(playlistId)
                 // Drop the stale post-create reference if this was the new playlist

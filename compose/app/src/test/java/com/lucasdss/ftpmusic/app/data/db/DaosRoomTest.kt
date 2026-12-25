@@ -2330,4 +2330,144 @@ class DaosRoomTest {
         assertEquals(1, tracks.getDownloadedCount())
         assertEquals(listOf("d1"), tracks.getDownloadedTrackIds())
     }
+
+    @Test
+    fun `recordPromotedSpanMetadata fills stream-only promoted rows and keeps existing fields`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "s1", title = "S1"))
+        assertEquals(1, tracks.promoteAutoCacheToDownload("s1", "high"))
+
+        tracks.recordPromotedSpanMetadata("s1", "/c/s1", 4096, "FLAC", 99L)
+        val row = tracks.getTrack("s1")!!
+        assertEquals("/c/s1", row.cachedFilePath)
+        assertEquals(4096, row.cacheSizeBytes)
+        assertEquals("FLAC", row.cachedFormat)
+        assertEquals(99L, row.cachedAt)
+        assertEquals("high", row.downloadQuality)
+
+        // Existing format/timestamp win; null format does not clear it.
+        tracks.recordPromotedSpanMetadata("s1", "/c/s1-new", 8192, null, 120L)
+        val kept = tracks.getTrack("s1")!!
+        assertEquals("/c/s1-new", kept.cachedFilePath)
+        assertEquals(8192, kept.cacheSizeBytes)
+        assertEquals("FLAC", kept.cachedFormat)
+        assertEquals(99L, kept.cachedAt)
+
+        // Non-download rows are untouched by the guarded UPDATE.
+        tracks.upsert(TrackEntity(id = "s2", title = "S2"))
+        tracks.recordPromotedSpanMetadata("s2", "/c/s2", 100, "MP3", 50L)
+        val other = tracks.getTrack("s2")!!
+        assertNull(other.cachedFilePath)
+        assertNull(other.cachedFormat)
+    }
+
+    @Test
+    fun `upsertImportedPlaylistIfUnchanged guards against stale snapshots atomically`() = runBlocking {
+        val dao = db.playlistDao()
+        dao.upsertAll(listOf(PlaylistEntity(id = "pl1", name = "Local", trackCount = 1)))
+        val localEntry = PlaylistEntryEntity(playlistId = "pl1", trackId = "old", position = 0)
+        dao.upsertEntries(listOf(localEntry))
+
+        val serverMeta = PlaylistEntity(id = "pl1", name = "Server", trackCount = 1)
+        val serverEntries = listOf(PlaylistEntryEntity(playlistId = "pl1", trackId = "new", position = 0))
+
+        // Expected snapshot differs (simulates a local mutation before commit).
+        assertFalse(
+            dao.upsertImportedPlaylistIfUnchanged(
+                serverMeta,
+                serverEntries,
+                listOf(PlaylistEntryEntity(playlistId = "pl1", trackId = "different", position = 0)),
+            ),
+        )
+        assertEquals("Local", dao.getById("pl1")!!.name)
+        assertEquals(listOf("old"), dao.getEntries("pl1").map { it.trackId })
+
+        // Matching snapshot commits meta + entries.
+        assertTrue(dao.upsertImportedPlaylistIfUnchanged(serverMeta, serverEntries, listOf(localEntry)))
+        assertEquals("Server", dao.getById("pl1")!!.name)
+        assertEquals(listOf("new"), dao.getEntries("pl1").map { it.trackId })
+    }
+
+    @Test
+    fun `clearConflict clears persisted flags without touching metadata`() = runBlocking {
+        val dao = db.playlistDao()
+        dao.upsertAll(
+            listOf(
+                PlaylistEntity(
+                    id = "plc",
+                    name = "Keep Name",
+                    trackCount = 4,
+                    isConflicted = true,
+                    conflictMessage = "Server rejected rename",
+                ),
+            ),
+        )
+
+        dao.clearConflict("plc", 123L)
+
+        val row = dao.getById("plc")!!
+        assertFalse(row.isConflicted)
+        assertNull(row.conflictMessage)
+        assertEquals("Keep Name", row.name)
+        assertEquals(4, row.trackCount)
+        // Missing row is a harmless no-op.
+        dao.clearConflict("missing", 124L)
+    }
+
+    @Test
+    fun `pending playlist change types and cancellation are scoped per playlist`() = runBlocking {
+        val pending = db.pendingPlaylistChangeDao()
+        pending.insert(PendingPlaylistChangeEntity(id = 1, playlistId = "plc", changeType = "rename", payload = "name=A"))
+        pending.insert(PendingPlaylistChangeEntity(id = 2, playlistId = "plc", changeType = "add_tracks", payload = "t1"))
+        pending.insert(PendingPlaylistChangeEntity(id = 3, playlistId = "other", changeType = "rename", payload = "name=B"))
+
+        assertEquals(setOf("rename", "add_tracks"), pending.pendingTypesForPlaylist("plc").toSet())
+        pending.deletePendingForPlaylist("plc")
+        assertTrue(pending.pendingTypesForPlaylist("plc").isEmpty())
+        assertEquals(listOf("rename"), pending.pendingTypesForPlaylist("other"))
+    }
+
+    @Test
+    fun `auto cache replacing a poison download demotes download flags and metadata`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "p1", title = "P"))
+        tracks.markCachedAsDownload("p1", "/old/span", 100, 1L, "FLAC", "original")
+
+        tracks.markCachedAsAutoReplacingDownload("p1", "/new/span", 200, 2L, "MP3", "high")
+
+        val row = tracks.getTrack("p1")!!
+        assertFalse(row.isDownloaded)
+        assertTrue(row.isAutoCached)
+        assertEquals("/new/span", row.cachedFilePath)
+        assertEquals(200, row.cacheSizeBytes)
+        assertEquals("MP3", row.cachedFormat)
+        assertEquals("high", row.downloadQuality)
+        assertEquals(2L, row.cachedAt)
+    }
+
+    @Test
+    fun `playlist track count includes pending entries and recomputes after removal`() = runBlocking {
+        val dao = db.playlistDao()
+        val pendingEntries = db.playlistPendingEntryDao()
+        dao.upsertAll(listOf(PlaylistEntity(id = "plp", name = "Pending Mix", trackCount = 0)))
+        pendingEntries.upsertAll(
+            listOf(
+                PlaylistPendingEntryEntity(
+                    id = "pend-1",
+                    playlistId = "plp",
+                    position = 0,
+                    title = "Missing Song",
+                    identityKey = "nm:TRACK:missing|",
+                ),
+            ),
+        )
+
+        val count = dao.addTracksToPlaylist("plp", listOf("t1"))
+        assertEquals(2, count)
+        assertEquals(2, dao.getById("plp")!!.trackCount)
+
+        pendingEntries.deleteById("pend-1")
+        dao.recomputeTrackCount("plp")
+        assertEquals(1, dao.getById("plp")!!.trackCount)
+    }
 }

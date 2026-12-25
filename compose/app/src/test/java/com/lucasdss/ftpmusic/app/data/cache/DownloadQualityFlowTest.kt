@@ -623,4 +623,46 @@ class DownloadQualityFlowTest {
         }
         coVerify { dao.markAsDownload(40) }
     }
+
+    // ── prefetch must never downgrade a download without a queue row ──────
+
+    @Test
+    fun `prefetch enqueue skips downloaded track with healthy span and no queue row`() = runTest {
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(
+            id = "t1", title = "T", isDownloaded = true, downloadQuality = "original",
+        )
+        coEvery { cacheService.hasHealthySpan("t1") } returns true
+
+        manager.enqueue(
+            "t1",
+            "http://s/rest/stream?id=t1&maxBitRate=320",
+            priority = 0,
+            isDownload = false,
+            requestedQuality = "high",
+        )
+
+        coVerify(exactly = 0) { dao.insertIgnore(any()) }
+        coVerify(exactly = 0) { dao.updateStatus(any(), any()) }
+        assertTrue(snap().contains("result=download_preserved"))
+    }
+
+    @Test
+    fun `prefetch still queues when downloaded span is missing or poison`() = runTest {
+        coEvery { trackDao.getTrack("t2") } returns TrackEntity(
+            id = "t2", title = "T", isDownloaded = true, downloadQuality = "original",
+        )
+        coEvery { cacheService.hasHealthySpan("t2") } returns false
+        coEvery { dao.insertIgnore(any()) } returns 1L
+
+        manager.enqueue(
+            "t2",
+            "http://s/rest/stream?id=t2&maxBitRate=320",
+            priority = 2,
+            isDownload = false,
+            requestedQuality = "high",
+        )
+
+        coVerify(exactly = 1) { dao.insertIgnore(any()) }
+    }
+
 }

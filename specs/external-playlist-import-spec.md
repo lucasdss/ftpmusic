@@ -115,8 +115,9 @@ writes (chunks of 200).
 - Library Playlists: **Import from file** (SAF) + **Paste list** beside Import
   from Server.
 - Preview sheet: name, matched/pending counts, Confirm.
-- Playlist detail: pending rows interleaved by `position` with unresolved chrome;
-  remove pending allowed.
+- Playlist detail: pending rows grouped in a “Waiting for library” section after
+  resolved tracks (ordered by `position`) with unresolved chrome; remove pending
+  allowed.
 
 ## OAuth (phase 4 / later)
 

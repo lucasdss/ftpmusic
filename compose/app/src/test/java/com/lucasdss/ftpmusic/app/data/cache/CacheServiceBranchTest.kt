@@ -281,7 +281,7 @@ class CacheServiceBranchTest {
 // ── writeCachedTrackFromFile entity-state combinations ────────────────────
 
     @Test
-    fun `writeCachedTrackFromFile keeps download state when new write is not a download`() = runTest {
+    fun `writeCachedTrackFromFile demotes download metadata when missing span is replaced by auto-cache`() = runTest {
         val existing = TrackEntity(id = "t1", title = "T", isDownloaded = true, isAutoCached = false)
         coEvery { trackDao.getTrack("t1") } returns existing
         coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returns holeSpan()
@@ -294,10 +294,11 @@ class CacheServiceBranchTest {
         val ok = service.writeCachedTrackFromFile("t1", source, isDownload = false)
 
         assertTrue(ok)
-        // Auto-cache marker carries the CASE guard that preserves the download;
-        // the DAO test verifies the resulting flags.
-        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any()) }
+        // There was no healthy download span to preserve: the new stream bytes
+        // replace the missing/poison span, so the row must be demoted.
+        coVerify { trackDao.markCachedAsAutoReplacingDownload("t1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

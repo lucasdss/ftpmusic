@@ -329,6 +329,17 @@ class CacheServiceTest {
         // Pin status restored from the Room isDownloaded flag
         assertTrue(evictor.isPinned("legacy-dl"))
         assertFalse(evictor.isPinned("legacy-auto"))
+        // Pre-2.10.2 legacy files came from the 320 stream ceiling, not Original.
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "legacy-dl",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "MP3",
+                downloadQuality = "high",
+            )
+        }
         // Parking directory removed after import
         assertFalse(legacyDir.exists())
     }
@@ -528,5 +539,114 @@ class CacheServiceTest {
         assertArrayEquals(oldBytes, File(path!!).readBytes())
         coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
         assertFalse(File(failingService.tempDirectory, "$trackId.replace.bak").exists())
+    }
+
+    @Test
+    fun `failed replacement after acquiring write lock restores old bytes`() = runTest {
+        val trackId = "rep-io"
+        val oldBytes = fakeAudioBytes(fill = 0x33)
+        plantSpan(trackId, oldBytes)
+        evictor.pin(trackId)
+        coEvery { trackDao.getTrack(trackId) } returns
+            TrackEntity(id = trackId, title = "R", isDownloaded = true, downloadQuality = "high")
+        var startFileCalls = 0
+        val failingCache = spyk(simpleCache)
+        every { failingCache.startFile(any(), any(), any()) } answers {
+            startFileCalls++
+            if (startFileCalls == 1) throw RuntimeException("disk full") else callOriginal()
+        }
+        val failingService = CacheService(
+            trackDao,
+            waveformRepo,
+            tempDir,
+            failingCache,
+            evictor,
+            mockk(relaxed = true),
+        )
+        val newer = fakeAudioBytes(fill = 0x44)
+        val tmp = File(failingService.tempDirectory, "$trackId.tmp").apply { writeBytes(newer) }
+
+        val outcome = failingService.writeCachedTrackFromFileDetailed(
+            trackId,
+            tmp,
+            isDownload = true,
+            requestedQuality = "original",
+        )
+
+        assertEquals(CacheWriteOutcome.IO, outcome)
+        assertTrue(failingService.isStoredInCache(trackId))
+        val path = failingService.getCachedPath(trackId)
+        assertNotNull(path)
+        assertArrayEquals(oldBytes, File(path!!).readBytes())
+        assertFalse(tmp.exists())
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+        assertFalse(File(failingService.tempDirectory, "$trackId.replace.bak").exists())
+    }
+
+    @Test
+    fun `auto-cache write does not replace healthy downloaded span`() = runTest {
+        val trackId = "dl-protect"
+        val oldBytes = fakeAudioBytes(fill = 0x33)
+        plantSpan(trackId, oldBytes)
+        evictor.pin(trackId)
+        coEvery { trackDao.getTrack(trackId) } returns
+            TrackEntity(
+                id = trackId,
+                title = "D",
+                isDownloaded = true,
+                downloadQuality = "original",
+                cachedFormat = "MP3",
+            )
+        val newer = fakeAudioBytes(fill = 0x44)
+        val tmp = File(service.tempDirectory, "$trackId.tmp").apply { writeBytes(newer) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed(trackId, tmp, isDownload = false)
+
+        assertTrue(outcome.isSuccess())
+        assertFalse(tmp.exists())
+        val path = service.getCachedPath(trackId)
+        assertNotNull(path)
+        assertArrayEquals(oldBytes, File(path!!).readBytes())
+        coVerify(exactly = 0) { trackDao.markCachedAsAuto(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `poison downloaded span may still be replaced by auto-cache`() = runTest {
+        val trackId = "dl-poison"
+        plantSpan(trackId, ByteArray(64) { 1 })
+        evictor.pin(trackId)
+        coEvery { trackDao.getTrack(trackId) } returns
+            TrackEntity(
+                id = trackId,
+                title = "D",
+                isDownloaded = true,
+                downloadQuality = "original",
+                cachedFormat = "FLAC",
+            )
+        val newer = fakeAudioBytes(fill = 0x44)
+        val tmp = File(service.tempDirectory, "$trackId.tmp").apply { writeBytes(newer) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed(trackId, tmp, isDownload = false)
+
+        assertTrue(outcome.isSuccess())
+        val path = service.getCachedPath(trackId)
+        assertNotNull(path)
+        assertArrayEquals(newer, File(path!!).readBytes())
+        // The stream payload replaced a poison download: metadata is demoted to
+        // the actual auto-cache level/format and the old download pin is cleared.
+        coVerify(exactly = 0) {
+            trackDao.markCachedAsAuto(any(), any(), any(), any(), any(), any())
+        }
+        coVerify {
+            trackDao.markCachedAsAutoReplacingDownload(
+                trackId = trackId,
+                path = path!!,
+                size = newer.size,
+                cachedAt = any(),
+                cachedFormat = "MP3",
+                downloadQuality = "high",
+            )
+        }
+        assertFalse(evictor.isPinned(trackId))
     }
 }

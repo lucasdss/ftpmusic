@@ -227,6 +227,24 @@ class DownloadManager @Inject constructor(
         allowRefetch: Boolean,
     ) {
         val quality = requestedQuality
+        // ADR-0197: prefetch/stream lanes never replace a healthy explicit
+        // download. The queue row can be absent (clearCompleted/clearAll,
+        // legacy imports), so guard on the tracks row + actual span, not only
+        // on a completed queue row below.
+        if (!isDownload) {
+            val track = try {
+                trackDao.getTrack(trackId)
+            } catch (_: Exception) {
+                null
+            }
+            if (track?.isDownloaded == true && cacheService.hasHealthySpan(trackId)) {
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
+                    "ftpmusic-download",
+                    "enqueue trackId=$trackId priority=$priority isDownload=false result=download_preserved",
+                )
+                return
+            }
+        }
         val existing = cacheQueueDao.getByTrackId(trackId)
         if (existing != null && existing.status in listOf("pending", "processing")) {
             // Upgrade priority if new request is higher

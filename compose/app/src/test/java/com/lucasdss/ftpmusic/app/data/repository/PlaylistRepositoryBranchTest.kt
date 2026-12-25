@@ -39,6 +39,10 @@ class PlaylistRepositoryBranchTest {
     fun setup() {
         every { storage.get(SecureStorage.KEY_USERNAME) } returns "user"
         every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pass"
+        coEvery { playlistDao.upsertImportedPlaylistIfUnchanged(any(), any(), any()) } coAnswers {
+            playlistDao.upsertImportedPlaylist(firstArg(), secondArg())
+            true
+        }
         repo = PlaylistRepository(
             api,
             playlistDao,

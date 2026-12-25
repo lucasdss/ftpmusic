@@ -46,6 +46,7 @@ class LibraryViewModelTest {
     private val genreDao: GenreDao = mockk()
     private val genreMixDao: com.lucasdss.ftpmusic.app.data.db.GenreMixDao = mockk(relaxed = true)
     private val playlistDao: PlaylistDao = mockk()
+    private val pendingChangeDao: PendingPlaylistChangeDao = mockk(relaxed = true)
     private val metadataDao: com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao = mockk(relaxed = true)
     private val downloadManager: com.lucasdss.ftpmusic.app.data.cache.DownloadManager = mockk(relaxed = true)
     private val storage: SecureStorage = mockk(relaxed = true)
@@ -3861,7 +3862,7 @@ class LibraryViewModelTest {
 
     private fun playlistVm(repo: PlaylistRepository = playlistRepo): LibraryViewModel = LibraryViewModel(
         api, trackDao, genreDao, genreMixDao, playlistDao,
-        mockk(relaxed = true), mockk(relaxed = true), repo, mockk(relaxed = true), mockk(relaxed = true),
+        pendingChangeDao, mockk(relaxed = true), repo, mockk(relaxed = true), mockk(relaxed = true),
         downloadManager, storage, playbackManager,
         mockk<OfflineModeManager>(relaxed = true),
         mockk<com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository>(relaxed = true),
@@ -3971,20 +3972,16 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun `addTracksToNewPlaylist resolves remapped server id by name`() = runTest {
-        // Create flush already ran: temp id gone, server id holds the same name
+    fun `addTracksToNewPlaylist resolves remapped server id via alias`() = runTest {
+        // Create flush already ran: temp id gone, alias maps it to server id.
         coEvery { playlistDao.getAll() } returns listOf(
             PlaylistEntity(id = "server-9", name = "Road Trip", trackCount = 0),
         )
         coEvery { playlistDao.getEntries(any()) } returns emptyList()
+        coEvery { playlistRepo.resolvePlaylistId("new-123") } returns "server-9"
         every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS) } returns
             "false"
         viewModel = playlistVm()
-        // createdPlaylist still carries the stale temp id
-        val field = LibraryViewModel::class.java.getDeclaredField("_state")
-        field.isAccessible = true
-        val stateFlow = field.get(viewModel) as kotlinx.coroutines.flow.MutableStateFlow<LibraryState>
-        stateFlow.value = stateFlow.value.copy(createdPlaylist = PlaylistView(id = "new-123", name = "Road Trip"))
 
         viewModel.addTracksToNewPlaylist("new-123", listOf("t1"))
         advanceUntilIdle()
@@ -3992,6 +3989,22 @@ class LibraryViewModelTest {
         // Repo receives the CURRENT (server) id, not the dead temp id
         coVerify { playlistRepo.addToPlaylist("server-9", listOf("t1")) }
         coVerify(exactly = 0) { playlistRepo.addToPlaylist("new-123", any()) }
+    }
+
+    @Test
+    fun `addTracksToNewPlaylist never name-matches duplicate playlist names`() = runTest {
+        coEvery { playlistDao.getAll() } returns listOf(
+            PlaylistEntity(id = "other", name = "Road Trip", trackCount = 0),
+        )
+        coEvery { playlistDao.getEntries(any()) } returns emptyList()
+        coEvery { playlistRepo.resolvePlaylistId("new-123") } returns null
+        viewModel = playlistVm()
+
+        viewModel.addTracksToNewPlaylist("new-123", listOf("t1"))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistRepo.addToPlaylist(any(), any()) }
+        assertEquals("Could not find playlist", viewModel.playlistToast.value)
     }
 
     @Test
@@ -4046,6 +4059,7 @@ class LibraryViewModelTest {
         assertFalse(viewModel.state.value.playlistCreated)
         assertNull(viewModel.state.value.createdPlaylist)
         coVerify { playlistRepo.onPlaylistDeleted("new-123") }
+        coVerify { pendingChangeDao.deletePendingForPlaylist("new-123") }
         coVerify { playlistDao.delete("new-123") }
     }
 

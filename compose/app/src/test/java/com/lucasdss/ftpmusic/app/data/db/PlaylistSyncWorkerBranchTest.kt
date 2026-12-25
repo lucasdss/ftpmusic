@@ -105,7 +105,8 @@ class PlaylistSyncWorkerBranchTest {
     fun `create change remaps temp id to server id`() = runTest {
         val c = change(1, "new-123", "create", "name=My Mix")
         coEvery { pendingDao.getPending() } returns listOf(c)
-        coEvery { playlistDao.getById(any()) } returns null // avoid relaxed mock entity in updateLastSyncedAt
+        coEvery { playlistDao.getById("new-123") } returns PlaylistEntity(id = "new-123", name = "My Mix")
+        coEvery { playlistDao.getById("server-9") } returns null // avoid extra updateLastSyncedAt row
         coEvery { api.createPlaylist(any(), name = "My Mix") } returns mapOf(
             "subsonic-response" to mapOf(
                 "playlist" to mapOf("id" to "server-9", "name" to "My Mix", "songCount" to 3, "coverArt" to "ca"),
@@ -323,7 +324,8 @@ class PlaylistSyncWorkerBranchTest {
     fun `create change remaps entries written under the temp id`() = runTest {
         val c = change(4, "new-456", "create", "name=Race")
         coEvery { pendingDao.getPending() } returns listOf(c)
-        coEvery { playlistDao.getById(any()) } returns null
+        coEvery { playlistDao.getById("new-456") } returns PlaylistEntity(id = "new-456", name = "Race")
+        coEvery { playlistDao.getById("server-7") } returns null
         coEvery { api.createPlaylist(any(), name = "Race") } returns mapOf(
             "subsonic-response" to mapOf("playlist" to mapOf("id" to "server-7", "name" to "Race", "songCount" to 0)),
         )
@@ -339,5 +341,41 @@ class PlaylistSyncWorkerBranchTest {
         coVerify { playlistDao.remapEntries("new-456", "server-7") }
         // trackCount reflects the remapped entries (2), not just server songCount (0)
         coVerify { playlistDao.upsertAll(match { it.size == 1 && it[0].id == "server-7" && it[0].trackCount == 2 }) }
+    }
+
+    @Test
+    fun `create marks current change flushed before remapping it`() = runTest {
+        val c = change(11, "new-order", "create", "name=Order")
+        coEvery { pendingDao.getPending() } returns listOf(c)
+        coEvery { playlistDao.getById("new-order") } returns PlaylistEntity(id = "new-order", name = "Order")
+        coEvery { api.createPlaylist(any(), name = "Order") } returns mapOf(
+            "subsonic-response" to mapOf("playlist" to mapOf("id" to "srv-order", "name" to "Order")),
+        )
+        coEvery { pendingDao.markFlushed(11) } throws RuntimeException("db rollback")
+
+        worker.flushNow()
+        advanceUntilIdle()
+
+        // Remap must not run unless the current create was marked flushed first.
+        coVerify(exactly = 0) { pendingDao.remapPlaylistId("new-order", "srv-order") }
+        coVerify(exactly = 0) { playlistDao.delete("new-order") }
+    }
+
+    @Test
+    fun `create does not resurrect a locally removed playlist`() = runTest {
+        val c = change(12, "new-gone", "create", "name=Gone")
+        coEvery { pendingDao.getPending() } returns listOf(c)
+        coEvery { playlistDao.getById("new-gone") } returns null
+        coEvery { api.createPlaylist(any(), name = "Gone") } returns mapOf(
+            "subsonic-response" to mapOf("playlist" to mapOf("id" to "srv-gone", "name" to "Gone")),
+        )
+
+        worker.flushNow()
+        advanceUntilIdle()
+
+        coVerify { api.deletePlaylist(any(), id = "srv-gone") }
+        coVerify { pendingDao.markFlushed(12) }
+        coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
+        coVerify { pendingDao.deletePendingForPlaylist("new-gone") }
     }
 }
