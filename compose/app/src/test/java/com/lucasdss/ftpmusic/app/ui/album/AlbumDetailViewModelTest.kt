@@ -347,9 +347,19 @@ class AlbumDetailViewModelTest {
         viewModel.loadServerPlaylists()
         advanceUntilIdle()
 
-        val server = viewModel.serverPlaylists.first()
+        val picker = viewModel.serverPlaylistPickerState.first()
+        assertTrue(picker is com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Ready)
+        val server = (picker as com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Ready).playlists
         assertEquals(1, server.size)
         assertEquals("new-one", server[0].id)
+
+        coEvery { playlistRepo.loadServerPlaylists() } throws RuntimeException("offline")
+        viewModel.loadServerPlaylists()
+        advanceUntilIdle()
+        assertTrue(
+            viewModel.serverPlaylistPickerState.value is
+                com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Failed,
+        )
     }
 
     // ── Heart (like) toggle tests ──────────────────────────────────────────

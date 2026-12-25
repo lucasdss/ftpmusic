@@ -2077,10 +2077,16 @@ class LibraryViewModelTest {
         viewModel.loadServerPlaylists()
         advanceUntilIdle()
 
-        val serverList = viewModel.serverPlaylists.value
+        val serverList =
+            (viewModel.serverPlaylistPickerState.value as ServerPlaylistPickerState.Ready).playlists
         assertEquals(1, serverList.size)
         assertEquals("Server Only", serverList[0].name)
         assertEquals("server-2", serverList[0].id)
+
+        coEvery { playlistRepo.loadServerPlaylists() } throws RuntimeException("offline")
+        viewModel.loadServerPlaylists()
+        advanceUntilIdle()
+        assertTrue(viewModel.serverPlaylistPickerState.value is ServerPlaylistPickerState.Failed)
     }
 
     @Test

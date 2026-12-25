@@ -96,88 +96,59 @@ class PlaylistRepository @Inject constructor(
      * (getPlaylists) and syncing (getPlaylist).
      */
     suspend fun importPlaylist(playlistId: String) {
+        withContext(Dispatchers.IO) { importPlaylistInternal(playlistId) }
+    }
+
+    private suspend fun importPlaylistInternal(playlistId: String) {
         val params = authParams()
         val response = api.getPlaylist(params, id = playlistId)
         if (!auth.checkResponseStatus(response)) return
-        val sr = response["subsonic-response"] as? Map<*, *> ?: return
-        val pl = sr["playlist"] as? Map<*, *> ?: return
-
-        val existing = playlistDao.getById(playlistId)
-        val songCount = (pl["songCount"] as? Number)?.toInt() ?: 0
-        val entries = pl["entry"] as? List<*>
-        val entryEntities = mutableListOf<PlaylistEntryEntity>()
-        val trackEntities = mutableListOf<TrackEntity>()
-        entries?.forEachIndexed { index, e ->
-            val m = e as? Map<*, *> ?: return@forEachIndexed
-            val tid = m["id"] as? String ?: return@forEachIndexed
-            entryEntities.add(PlaylistEntryEntity(playlistId = playlistId, trackId = tid, position = index))
-            val rg = ReplayGainParse.fromSongMap(m)
-            trackEntities.add(
-                TrackEntity(
-                    id = tid, title = m["title"] as? String ?: tid,
-                    artist = m["artist"] as? String,
-                    albumId = m["albumId"] as? String,
-                    artistId = m["artistId"] as? String,
-                    durationSeconds = (m["duration"] as? Number)?.toInt(),
-                    trackNumber = (m["track"] as? Number)?.toInt(),
-                    discNumber = (m["discNumber"] as? Number)?.toInt(),
-                    bitrate = (m["bitRate"] as? Number)?.toInt(),
-                    suffix = m["suffix"] as? String,
-                    contentType = m["contentType"] as? String,
-                    coverArtUrl = m["coverArt"] as? String,
-                    path = m["path"] as? String,
-                    rgTrackGain = rg.trackGain,
-                    rgAlbumGain = rg.albumGain,
-                    rgTrackPeak = rg.trackPeak,
-                    rgAlbumPeak = rg.albumPeak,
-                ),
-            )
-        }
-        // Malformed payload (songCount>0 but no parseable entries) — do not wipe local rows.
-        if (entryEntities.isEmpty() && songCount > 0) {
+        val parsed = ServerPlaylistParser.parsePlaylist(response, playlistId) ?: return
+        if (parsed.isMalformed) {
             Log.w(
                 "ftpmusic-playlist",
-                "import abort — songCount=$songCount but entry missing/malformed playlistId=$playlistId",
+                "import abort — songCount=${parsed.songCount} but entry missing/malformed playlistId=$playlistId",
             )
             return
         }
-
+        val canonicalId = parsed.id
+        val existing = playlistDao.getById(canonicalId)
+        val entryEntities = parsed.songs.mapIndexed { index, song ->
+            PlaylistEntryEntity(playlistId = canonicalId, trackId = song.id, position = index)
+        }
+        val trackEntities = parsed.songs.map { it.toTrackEntity() }
         val entity = PlaylistEntity(
-            id = pl["id"] as? String ?: playlistId,
-            name = pl["name"] as? String ?: "Playlist",
-            comment = pl["comment"] as? String,
-            owner = pl["owner"] as? String,
-            isPublic = (pl["public"] as? Boolean) ?: false,
-            trackCount = songCount,
-            coverArt = pl["coverArt"] as? String,
+            id = canonicalId,
+            name = parsed.name ?: "Playlist",
+            comment = parsed.comment,
+            owner = parsed.owner,
+            isPublic = parsed.isPublic ?: false,
+            trackCount = parsed.songCount ?: entryEntities.size,
+            coverArt = parsed.coverArt,
             lastSyncedAt = System.currentTimeMillis(),
             fixedCoverKind = existing?.fixedCoverKind,
             fixedCoverValue = existing?.fixedCoverValue,
         )
-        playlistDao.upsertAll(listOf(entity))
+
+        // Persist tracks first, then playlist + entries atomically. Downloads are
+        // queued only after the playlist is committed so workers never race a
+        // half-imported playlist.
+        if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
+        playlistDao.upsertImportedPlaylist(entity, entryEntities)
 
         val autoDownload = storage.get(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS)?.toBooleanStrictOrNull() ?: true
-        // Local-first: once imported, the tracks must be downloaded so the
-        // playlist is always ready to play (respects the auto-download toggle,
-        // mirroring PlaylistDetailViewModel.syncFromServer).
         if (autoDownload) {
             val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
                 storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
             )
-            for (tid in entryEntities.map { it.trackId }) {
+            for (tid in entryEntities.map { it.trackId }.distinct()) {
                 downloadManager.requestDownload(tid, buildStreamUrl(tid, quality), quality)
             }
         }
-        if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
-        if (entryEntities.isNotEmpty()) {
-            playlistDao.replaceEntries(playlistId, entryEntities)
-        } else {
-            // True empty playlist (songCount==0).
-            playlistDao.clearEntries(playlistId)
-        }
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playlist",
-            "import playlistId=$playlistId tracks=${entryEntities.size} autoDownload=$autoDownload",
+            "import playlistId=$playlistId canonicalId=$canonicalId tracks=${entryEntities.size} " +
+                "autoDownload=$autoDownload",
         )
     }
 
@@ -208,13 +179,7 @@ class PlaylistRepository @Inject constructor(
             return
         }
         if (!auth.checkResponseStatus(response)) return
-        val sr = response["subsonic-response"] as? Map<*, *> ?: return
-        val pls = sr["playlists"] as? Map<*, *> ?: return
-        val list = pls["playlist"] as? List<*> ?: return
-        val serverIds = list.mapNotNull { p ->
-            val m = p as? Map<*, *> ?: return@mapNotNull null
-            m["id"] as? String
-        }.toSet()
+        val serverIds = ServerPlaylistParser.parseInventory(response).map { it.id }.toSet()
         if (serverIds.isEmpty()) return
 
         val local = try {
@@ -244,13 +209,16 @@ class PlaylistRepository @Inject constructor(
 
     /** Persist server playlist meta + entries without enqueueing downloads. */
     private suspend fun refreshImportedPlaylistSilent(playlistId: String, cached: PlaylistEntity) {
+        val beforeEntries = try {
+            playlistDao.getEntries(playlistId).entrySnapshot()
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "entry snapshot failed for $playlistId: ${e.message}")
+            return
+        }
         val params = authParams()
         val response = api.getPlaylist(params, id = playlistId)
         if (!auth.checkResponseStatus(response)) return
-        val sr = response["subsonic-response"] as? Map<*, *> ?: return
-        val pl = sr["playlist"] as? Map<*, *> ?: return
-        val songCount = (pl["songCount"] as? Number)?.toInt()
-        val entries = pl["entry"] as? List<*>
+        val parsed = ServerPlaylistParser.parsePlaylist(response, playlistId) ?: return
 
         // ADR-0139 hardening: re-check outbound pending / conflict after network
         // round-trip so a local edit during fetch is not overwritten.
@@ -270,38 +238,9 @@ class PlaylistRepository @Inject constructor(
             return
         }
 
-        val entryEntities = mutableListOf<PlaylistEntryEntity>()
-        val trackEntities = mutableListOf<TrackEntity>()
-        entries?.forEachIndexed { index, e ->
-            val m = e as? Map<*, *> ?: return@forEachIndexed
-            val tid = m["id"] as? String ?: return@forEachIndexed
-            entryEntities.add(PlaylistEntryEntity(playlistId = playlistId, trackId = tid, position = index))
-            val rg = ReplayGainParse.fromSongMap(m)
-            trackEntities.add(
-                TrackEntity(
-                    id = tid,
-                    title = m["title"] as? String ?: tid,
-                    artist = m["artist"] as? String,
-                    albumId = m["albumId"] as? String,
-                    artistId = m["artistId"] as? String,
-                    durationSeconds = (m["duration"] as? Number)?.toInt(),
-                    trackNumber = (m["track"] as? Number)?.toInt(),
-                    discNumber = (m["discNumber"] as? Number)?.toInt(),
-                    bitrate = (m["bitRate"] as? Number)?.toInt(),
-                    suffix = m["suffix"] as? String,
-                    contentType = m["contentType"] as? String,
-                    coverArtUrl = m["coverArt"] as? String,
-                    path = m["path"] as? String,
-                    rgTrackGain = rg.trackGain,
-                    rgAlbumGain = rg.albumGain,
-                    rgTrackPeak = rg.trackPeak,
-                    rgAlbumPeak = rg.albumPeak,
-                ),
-            )
-        }
-        val effectiveSongCount = songCount ?: latest.trackCount
+        val effectiveSongCount = parsed.songCount ?: latest.trackCount
         // Malformed: claimed tracks but nothing parseable — keep local entries.
-        if (entryEntities.isEmpty() && effectiveSongCount > 0) {
+        if (parsed.songs.isEmpty() && effectiveSongCount > 0) {
             Log.w(
                 "ftpmusic-playlist",
                 "refreshImported abort — songCount=$effectiveSongCount but entry missing/malformed " +
@@ -310,51 +249,41 @@ class PlaylistRepository @Inject constructor(
             return
         }
 
-        val localCount = try {
-            playlistDao.getEntries(playlistId).size
-        } catch (_: Exception) {
-            0
-        }
-        // Local-ahead: do not shrink Room when server is still empty/partial after
-        // a local import add (import P1 / reconcile race).
-        if (entryEntities.size < localCount) {
-            Log.d(
-                "ftpmusic-playlist",
-                "refreshImported abort — local-ahead local=$localCount server=${entryEntities.size} " +
-                    "playlistId=$playlistId",
-            )
-            val metaOnly = latest.copy(
-                name = pl["name"] as? String ?: latest.name,
-                comment = pl["comment"] as? String ?: latest.comment,
-                owner = pl["owner"] as? String ?: latest.owner,
-                isPublic = (pl["public"] as? Boolean) ?: latest.isPublic,
-                coverArt = pl["coverArt"] as? String ?: latest.coverArt,
-                lastSyncedAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis(),
-            )
-            playlistDao.upsertAll(listOf(metaOnly))
-            return
-        }
-
         val playlistMeta = latest.copy(
-            name = pl["name"] as? String ?: latest.name,
-            comment = pl["comment"] as? String ?: latest.comment,
-            owner = pl["owner"] as? String ?: latest.owner,
-            isPublic = (pl["public"] as? Boolean) ?: latest.isPublic,
-            trackCount = songCount ?: latest.trackCount,
-            coverArt = pl["coverArt"] as? String ?: latest.coverArt,
+            name = parsed.name ?: latest.name,
+            comment = parsed.comment ?: latest.comment,
+            owner = parsed.owner ?: latest.owner,
+            isPublic = parsed.isPublic ?: latest.isPublic,
+            trackCount = parsed.songCount ?: latest.trackCount,
+            coverArt = parsed.coverArt ?: latest.coverArt,
             lastSyncedAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
         )
-        playlistDao.upsertAll(listOf(playlistMeta))
 
-        if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
-        if (entryEntities.isNotEmpty()) {
-            playlistDao.replaceEntries(playlistId, entryEntities)
-        } else {
-            // True empty playlist (songCount==0) and local also empty (guard above).
-            playlistDao.clearEntries(playlistId)
+        val afterEntries = try {
+            playlistDao.getEntries(playlistId).entrySnapshot()
+        } catch (e: Exception) {
+            Log.w("ftpmusic-playlist", "entry re-check failed for $playlistId: ${e.message}")
+            return
         }
+        // Local mutation during the network round-trip (including an in-flight
+        // add flush): keep local entries but still refresh metadata. Do NOT use
+        // a size comparison — a legitimate server shrink must apply.
+        if (afterEntries != beforeEntries) {
+            Log.d(
+                "ftpmusic-playlist",
+                "refreshImported local_changed_during_fetch playlistId=$playlistId",
+            )
+            playlistDao.upsertAll(listOf(playlistMeta))
+            return
+        }
+
+        val entryEntities = parsed.songs.mapIndexed { index, song ->
+            PlaylistEntryEntity(playlistId = latest.id, trackId = song.id, position = index)
+        }
+        val trackEntities = parsed.songs.map { it.toTrackEntity() }
+        if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
+        playlistDao.upsertImportedPlaylist(playlistMeta, entryEntities)
         com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.d(
             "ftpmusic-playlist",
             "refreshImported playlistId=$playlistId tracks=${entryEntities.size}",
@@ -368,20 +297,8 @@ class PlaylistRepository @Inject constructor(
         val params = authParams()
         val response = api.getPlaylists(params)
         if (!auth.checkResponseStatus(response)) return emptyList()
-        val sr = response["subsonic-response"] as? Map<*, *> ?: return emptyList()
-        val pls = sr["playlists"] as? Map<*, *> ?: return emptyList()
-        val list = pls["playlist"] as? List<*> ?: return emptyList()
         val localIds = playlistDao.getAll().map { it.id }.toSet()
-        return list.mapNotNull { p ->
-            val m = p as? Map<*, *> ?: return@mapNotNull null
-            val id = m["id"] as? String ?: return@mapNotNull null
-            if (id in localIds) return@mapNotNull null
-            PlaylistView(
-                id = id,
-                name = m["name"] as? String ?: "",
-                trackCount = (m["songCount"] as? Number)?.toInt() ?: 0,
-            )
-        }
+        return ServerPlaylistParser.toPlaylistViews(response).filter { it.id !in localIds }
     }
 
     /**

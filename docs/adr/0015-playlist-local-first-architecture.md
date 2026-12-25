@@ -69,3 +69,15 @@ unimported server playlists.
 | 16 | PlaylistRepository | `loadServerPlaylists()` | `api.getPlaylists()` (filtered) | ✅ Correct |
 | 17 | PlaylistRepository | `addToPlaylist()` | `playlistDao.addTracksToPlaylist()` | ✅ Correct |
 | 18 | PlaybackVM | `shareQueue()` | local-first + `public=true` (ADR-0076) | ✅ Updated |
+
+**Server-load hardening amend:** Server playlist payloads are parsed by one
+`ServerPlaylistParser` (used by import, silent refresh, detail refresh/sync,
+and the import picker). Imports persist tracks before committing playlist meta
++ entries atomically (`PlaylistDao.upsertImportedPlaylist`) and enqueue
+downloads only after commit. Refresh/sync guards compare an entry snapshot
+taken before the fetch against the local entries afterwards instead of
+comparing counts, so legitimate server shrinks apply while a local mutation
+during the fetch skips entry replacement. Explicit `syncFromServer` flushes
+pending changes first and aborts if they remain. The Add from Server sheet is
+one shared `ServerPlaylistImportSheet` whose body is a scrolling `Column` with
+`forEach` rows (never a nested `LazyColumn`).

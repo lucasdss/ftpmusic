@@ -543,15 +543,36 @@ class AlbumDetailViewModel @Inject constructor(
         }
     }
 
-    private val _serverPlaylists = MutableStateFlow<List<PlaylistView>>(emptyList())
-    val serverPlaylists: StateFlow<List<PlaylistView>> = _serverPlaylists.asStateFlow()
+    private val _serverPlaylistPickerState =
+        MutableStateFlow<com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState>(
+            com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Idle,
+        )
+    val serverPlaylistPickerState: StateFlow<com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState> =
+        _serverPlaylistPickerState.asStateFlow()
+    private var serverPlaylistLoadJob: Job? = null
 
     fun loadServerPlaylists() {
-        viewModelScope.launch {
+        serverPlaylistLoadJob?.cancel()
+        serverPlaylistLoadJob = viewModelScope.launch {
+            _serverPlaylistPickerState.value =
+                com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Loading
             try {
-                _serverPlaylists.value = playlistRepo.loadServerPlaylists()
+                val list = playlistRepo.loadServerPlaylists()
+                _serverPlaylistPickerState.value =
+                    com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Ready(list)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-album", "loadServerPlaylists failed: ${e.message}")
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                    "ftpmusic-playlist",
+                    "loadServerPlaylists failed",
+                    e,
+                )
+                _serverPlaylistPickerState.value =
+                    com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistPickerState.Failed(
+                        "Couldn't load playlists from server",
+                    )
             }
         }
     }

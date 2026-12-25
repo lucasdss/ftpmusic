@@ -1153,6 +1153,14 @@ interface PlaylistDao {
         upsertEntries(entries)
     }
 
+    /** Atomic import/refresh write: playlist metadata + entries land together. */
+    @Transaction
+    suspend fun upsertImportedPlaylist(playlist: PlaylistEntity, entries: List<PlaylistEntryEntity>) {
+        upsertAll(listOf(playlist))
+        clearEntries(playlist.id)
+        if (entries.isNotEmpty()) upsertEntries(entries)
+    }
+
     @Transaction
     suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>): Int {
         val existingEntries = getEntries(playlistId)

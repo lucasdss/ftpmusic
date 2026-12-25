@@ -1743,15 +1743,31 @@ class LibraryViewModel @Inject constructor(
     /** Recently played tracks shown as Add Songs picker suggestions. */
     suspend fun pickerSuggestions(): List<TrackEntity> = trackDao.getRecentlyPlayed(limit = 50)
 
-    private val _serverPlaylists = MutableStateFlow<List<PlaylistView>>(emptyList())
-    val serverPlaylists: StateFlow<List<PlaylistView>> = _serverPlaylists.asStateFlow()
+    private val _serverPlaylistPickerState =
+        MutableStateFlow<ServerPlaylistPickerState>(ServerPlaylistPickerState.Idle)
+    val serverPlaylistPickerState: StateFlow<ServerPlaylistPickerState> =
+        _serverPlaylistPickerState.asStateFlow()
+    private var serverPlaylistLoadJob: Job? = null
 
     fun loadServerPlaylists() {
-        viewModelScope.launch {
+        serverPlaylistLoadJob?.cancel()
+        serverPlaylistLoadJob = viewModelScope.launch {
+            _serverPlaylistPickerState.value = ServerPlaylistPickerState.Loading
             try {
-                _serverPlaylists.value = playlistRepo.loadServerPlaylists()
+                val list = playlistRepo.loadServerPlaylists()
+                _serverPlaylistPickerState.value = ServerPlaylistPickerState.Ready(list)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("ftpmusic-library", "loadServerPlaylists failed: ${e.message}")
+                com.lucasdss.ftpmusic.app.data.diagnostics.DiagnosticLog.w(
+                    "ftpmusic-playlist",
+                    "loadServerPlaylists failed",
+                    e,
+                )
+                _serverPlaylistPickerState.value = ServerPlaylistPickerState.Failed(
+                    "Couldn't load playlists from server",
+                )
             }
         }
     }

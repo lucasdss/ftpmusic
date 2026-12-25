@@ -61,17 +61,17 @@ class PlaylistRepositoryBranchTest {
     fun `importPlaylist bails when subsonic-response or playlist is missing`() = runTest {
         coEvery { api.getPlaylist(any(), id = "no-sr") } returns mapOf("other" to 1)
         repo.importPlaylist("no-sr")
-        coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
 
         coEvery { api.getPlaylist(any(), id = "no-pl") } returns
             mapOf("subsonic-response" to mapOf<String, Any?>())
         repo.importPlaylist("no-pl")
-        coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
 
         coEvery { api.getPlaylist(any(), id = "pl-not-map") } returns
             mapOf("subsonic-response" to mapOf("playlist" to "nope"))
         repo.importPlaylist("pl-not-map")
-        coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
     }
 
     @Test
@@ -83,12 +83,13 @@ class PlaylistRepositoryBranchTest {
 
         // id falls back to the requested id, name to "Playlist", isPublic/trackCount to defaults
         coVerify {
-            playlistDao.upsertAll(
+            playlistDao.upsertImportedPlaylist(
                 match {
-                    it.size == 1 && it[0].id == "defaults" && it[0].name == "Playlist" &&
-                        !it[0].isPublic &&
-                        it[0].trackCount == 0
+                    it.id == "defaults" && it.name == "Playlist" &&
+                        !it.isPublic &&
+                        it.trackCount == 0
                 },
+                any(),
             )
         }
     }
@@ -128,7 +129,12 @@ class PlaylistRepositoryBranchTest {
 
         repo.importPlaylist("pl-1")
 
-        coVerify { playlistDao.replaceEntries(eq("pl-1"), match { it.map { e -> e.trackId } == listOf("t1", "t2") }) }
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.id == "pl-1" },
+                match { it.map { e -> e.trackId } == listOf("t1", "t2") },
+            )
+        }
         // t2 has no title → title falls back to id (ADR-0139: preserve-cache upsert)
         coVerify {
             trackDao.upsertTracksPreserveCache(

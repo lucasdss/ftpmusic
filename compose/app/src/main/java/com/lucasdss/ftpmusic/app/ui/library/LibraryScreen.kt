@@ -1701,70 +1701,17 @@ fun LibraryContent(
 
     // Add from Server sub-sheet
     if (showAddFromServerSheet) {
-        val serverPlaylists by viewModel.serverPlaylists.collectAsStateWithLifecycle()
+        val pickerState by viewModel.serverPlaylistPickerState.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { viewModel.loadServerPlaylists() }
-        ModalBottomSheet(
-            onDismissRequest = { showAddFromServerSheet = false },
-            containerColor = LocalFtpColors.current.surface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        ) {
-            Column(
-                Modifier
-                    .ftpSheetBody()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF444444)))
-                }
-                Text(
-                    "Add from Server",
-                    color = Color.White,
-                    fontSize = textHeadingS(),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                )
-                if (serverPlaylists.isEmpty()) {
-                    Text(
-                        "No playlists found on server",
-                        color = LocalFtpColors.current.muted,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    )
-                } else {
-                    LazyColumn {
-                        serverPlaylists.forEach { pl ->
-                            item {
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        viewModel.importPlaylist(pl.id)
-                                        showAddFromServerSheet =
-                                            false
-                                    }
-                                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Default.CloudDownload,
-                                        null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        pl.name,
-                                        color = Color.White,
-                                        fontSize = textBodyM(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text("${pl.trackCount} tracks", color = LocalFtpColors.current.muted, fontSize = textLabelM())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        ServerPlaylistImportSheet(
+            state = pickerState,
+            onImport = { pl ->
+                viewModel.importPlaylist(pl.id)
+                showAddFromServerSheet = false
+            },
+            onRetry = viewModel::loadServerPlaylists,
+            onDismiss = { showAddFromServerSheet = false },
+        )
     }
 
     // ADR-0171: paste playlist text

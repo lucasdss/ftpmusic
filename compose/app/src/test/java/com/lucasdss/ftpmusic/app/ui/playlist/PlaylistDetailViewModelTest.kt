@@ -63,6 +63,7 @@ class PlaylistDetailViewModelTest {
             favoriteRepository = mockk(relaxed = true),
             playlistRepository = playlistRepository,
             coverStore = mockk(relaxed = true),
+            ioDispatcher = testDispatcher,
         )
     }
 
@@ -1239,6 +1240,111 @@ class PlaylistDetailViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { playlistRepository.setPlaylistVisibility(any(), any()) }
+    }
+
+    @Test
+    fun `syncFromServer aborts when pending changes still remain after flush`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returnsMany listOf(1, 1)
+        coEvery { syncWorker.flushNowAndAwait() } returns false
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.error?.contains("pending") == true)
+        coVerify(exactly = 1) { syncWorker.flushNowAndAwait() }
+        coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-1") }
+        coVerify(exactly = 0) { playlistDao.clearEntries("pl-1") }
+    }
+
+    @Test
+    fun `syncFromServer flushes pending then applies server snapshot`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returnsMany listOf(1, 0, 0)
+        coEvery { syncWorker.flushNowAndAwait() } returns true
+        coEvery { playlistDao.getEntries("pl-1") } returns emptyList()
+        coEvery { playlistDao.getById("pl-1") } returns PlaylistEntity(id = "pl-1", name = "Test Playlist")
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "From Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "t1", "title" to "T1")),
+                ),
+            ),
+        )
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { syncWorker.flushNowAndAwait() }
+        coVerify { playlistDao.clearEntries("pl-1") }
+        coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].trackId == "t1" }) }
+        assertNull(viewModel.state.value.error)
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun `syncFromServer does not wipe when local entries change during fetch`() = runTest {
+        setupTracks(emptyList())
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "old", position = 0))
+        val after = before + PlaylistEntryEntity(playlistId = "pl-1", trackId = "added", position = 1)
+        coEvery { playlistDao.getEntries("pl-1") } returnsMany listOf(before, after)
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.syncFromServer()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.error?.contains("changed locally") == true)
+        coVerify(exactly = 0) { playlistDao.clearEntries("pl-1") }
+        coVerify(exactly = 0) { playlistDao.upsertEntries(any()) }
+    }
+
+    @Test
+    fun `refreshFromServer applies legitimate server shrink`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 2)
+        val localEntries = listOf(
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0),
+            PlaylistEntryEntity(playlistId = "pl-1", trackId = "t2", position = 1),
+        )
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { playlistDao.getEntries("pl-1") } returns localEntries
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(
+            TrackEntity(id = "t1", title = "A"),
+            TrackEntity(id = "t2", title = "B"),
+        )
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Cached",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "t1", "title" to "A")),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify { playlistDao.clearEntries("pl-1") }
+        coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].trackId == "t1" }) }
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
     }
 
     private fun setupTracks(

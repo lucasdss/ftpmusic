@@ -141,11 +141,8 @@ class PlaylistRepositoryTest {
         repo.importPlaylist(playlistId)
 
         coVerify {
-            playlistDao.upsertAll(match { it.size == 1 && it[0].id == playlistId && it[0].name == "Server Mix" })
-        }
-        coVerify {
-            playlistDao.replaceEntries(
-                eq(playlistId),
+            playlistDao.upsertImportedPlaylist(
+                match { it.id == playlistId && it.name == "Server Mix" },
                 match {
                     it.size == 2 && it[0].trackId == "t1" &&
                         it[1].trackId == "t2"
@@ -255,8 +252,12 @@ class PlaylistRepositoryTest {
 
         coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
         // Metadata/entries are still persisted regardless of the toggle
-        coVerify { playlistDao.upsertAll(match { it[0].name == "NoDL" }) }
-        coVerify { playlistDao.replaceEntries(eq(playlistId), match { it.size == 2 }) }
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.name == "NoDL" },
+                match { it.size == 2 },
+            )
+        }
     }
 
     @Test
@@ -268,7 +269,7 @@ class PlaylistRepositoryTest {
         repo.importPlaylist("pl-bad")
 
         coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
-        coVerify(exactly = 0) { playlistDao.replaceEntries(any(), any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
     }
 
     @Test
@@ -287,8 +288,12 @@ class PlaylistRepositoryTest {
 
         repo.importPlaylist("pl-empty")
 
-        coVerify { playlistDao.upsertAll(match { it[0].name == "Empty" }) }
-        coVerify { playlistDao.clearEntries("pl-empty") }
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.name == "Empty" },
+                match { it.isEmpty() },
+            )
+        }
     }
 
     @Test
@@ -326,8 +331,8 @@ class PlaylistRepositoryTest {
                 ),
             ),
         )
-        val upserted = slot<List<PlaylistEntity>>()
-        coEvery { playlistDao.upsertAll(capture(upserted)) } returns Unit
+        val upserted = slot<PlaylistEntity>()
+        coEvery { playlistDao.upsertImportedPlaylist(capture(upserted), any()) } returns Unit
 
         repo.refreshImportedPlaylists()
 
@@ -336,7 +341,7 @@ class PlaylistRepositoryTest {
         coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-conflict") }
         coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-remote-only") }
         coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
-        assertEquals("OK Updated", upserted.captured[0].name)
+        assertEquals("OK Updated", upserted.captured.name)
     }
 
     @Test
@@ -370,6 +375,7 @@ class PlaylistRepositoryTest {
         repo.refreshImportedPlaylists()
 
         coVerify { api.getPlaylist(any(), id = "pl-race") }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
         coVerify(exactly = 0) { playlistDao.replaceEntries(any(), any()) }
         coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
     }
@@ -442,6 +448,7 @@ class PlaylistRepositoryTest {
         coVerify(exactly = 0) { playlistDao.clearEntries(any()) }
         coVerify(exactly = 0) { playlistDao.replaceEntries(any(), any()) }
         coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
     }
 
     @Test
@@ -461,6 +468,7 @@ class PlaylistRepositoryTest {
 
         coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
         coVerify(exactly = 0) { playlistDao.clearEntries(any()) }
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
     }
 
     @Test
@@ -672,5 +680,217 @@ class PlaylistRepositoryTest {
         coEvery { playlistDao.getById("missing") } returns null
         assertNull(repo.setPlaylistVisibility("missing", true))
         coVerify(exactly = 0) { pendingChangeDao.insert(any()) }
+    }
+
+    @Test
+    fun `importPlaylist persists before enqueueing downloads`() = runTest {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-order",
+                    "name" to "Order",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "t1", "title" to "T1")),
+                ),
+            ),
+        )
+        coEvery { api.getPlaylist(any(), id = "pl-order") } returns response
+
+        repo.importPlaylist("pl-order")
+
+        coVerifyOrder {
+            trackDao.upsertTracksPreserveCache(any())
+            playlistDao.upsertImportedPlaylist(any(), any())
+            downloadManager.requestDownload("t1", any(), any())
+        }
+    }
+
+    @Test
+    fun `importPlaylist failure before commit enqueues no downloads`() = runTest {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-fail",
+                    "name" to "Fail",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "t1", "title" to "T1")),
+                ),
+            ),
+        )
+        coEvery { api.getPlaylist(any(), id = "pl-fail") } returns response
+        coEvery { playlistDao.upsertImportedPlaylist(any(), any()) } throws RuntimeException("db")
+
+        val result = runCatching { repo.importPlaylist("pl-fail") }
+
+        assertTrue(result.isFailure)
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
+    }
+
+    @Test
+    fun `importPlaylist uses canonical server id for entries`() = runTest {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "server-id",
+                    "name" to "Canonical",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "t1", "title" to "T1")),
+                ),
+            ),
+        )
+        coEvery { api.getPlaylist(any(), id = "requested-id") } returns response
+
+        repo.importPlaylist("requested-id")
+
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.id == "server-id" },
+                match { it.size == 1 && it[0].playlistId == "server-id" },
+            )
+        }
+    }
+
+    @Test
+    fun `refreshImportedPlaylists applies legitimate server shrink`() = runTest {
+        coEvery { api.getPlaylists(any()) } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlists" to mapOf(
+                    "playlist" to listOf(mapOf("id" to "pl-shrink", "name" to "Shrink")),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getAll() } returns listOf(PlaylistEntity(id = "pl-shrink", name = "Shrink"))
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-shrink") } returns 0
+        coEvery { playlistDao.getById("pl-shrink") } returns PlaylistEntity(id = "pl-shrink", name = "Shrink")
+        coEvery { playlistDao.getEntries("pl-shrink") } returns (0 until 10).map {
+            PlaylistEntryEntity(playlistId = "pl-shrink", trackId = "old-$it", position = it)
+        }
+        coEvery { api.getPlaylist(any(), id = "pl-shrink") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-shrink",
+                    "name" to "Shrink",
+                    "songCount" to 2,
+                    "entry" to listOf(
+                        mapOf("id" to "new-0", "title" to "N0"),
+                        mapOf("id" to "new-1", "title" to "N1"),
+                    ),
+                ),
+            ),
+        )
+        val entries = slot<List<PlaylistEntryEntity>>()
+        coEvery { playlistDao.upsertImportedPlaylist(any(), capture(entries)) } returns Unit
+
+        repo.refreshImportedPlaylists()
+
+        assertEquals(listOf("new-0", "new-1"), entries.captured.map { it.trackId })
+    }
+
+    @Test
+    fun `refreshImportedPlaylists clears local entries when server playlist emptied`() = runTest {
+        coEvery { api.getPlaylists(any()) } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlists" to mapOf(
+                    "playlist" to listOf(mapOf("id" to "pl-empty2", "name" to "Emptied")),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getAll() } returns listOf(
+            PlaylistEntity(id = "pl-empty2", name = "Emptied", trackCount = 3),
+        )
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-empty2") } returns 0
+        coEvery { playlistDao.getById("pl-empty2") } returns
+            PlaylistEntity(id = "pl-empty2", name = "Emptied", trackCount = 3)
+        coEvery { playlistDao.getEntries("pl-empty2") } returns (0 until 3).map {
+            PlaylistEntryEntity(playlistId = "pl-empty2", trackId = "old-$it", position = it)
+        }
+        coEvery { api.getPlaylist(any(), id = "pl-empty2") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf("id" to "pl-empty2", "name" to "Emptied", "songCount" to 0),
+            ),
+        )
+        val entries = slot<List<PlaylistEntryEntity>>()
+        coEvery { playlistDao.upsertImportedPlaylist(any(), capture(entries)) } returns Unit
+
+        repo.refreshImportedPlaylists()
+
+        assertTrue(entries.captured.isEmpty())
+    }
+
+    @Test
+    fun `refreshImportedPlaylists skips entries when local changes during fetch`() = runTest {
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-race2", trackId = "old", position = 0))
+        val after = before + PlaylistEntryEntity(playlistId = "pl-race2", trackId = "added", position = 1)
+        coEvery { api.getPlaylists(any()) } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlists" to mapOf(
+                    "playlist" to listOf(mapOf("id" to "pl-race2", "name" to "Race")),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getAll() } returns listOf(PlaylistEntity(id = "pl-race2", name = "Race"))
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-race2") } returns 0
+        coEvery { playlistDao.getById("pl-race2") } returns PlaylistEntity(id = "pl-race2", name = "Race")
+        coEvery { playlistDao.getEntries("pl-race2") } returnsMany listOf(before, after)
+        coEvery { api.getPlaylist(any(), id = "pl-race2") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-race2",
+                    "name" to "Server Name",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+        val upserted = slot<List<PlaylistEntity>>()
+        coEvery { playlistDao.upsertAll(capture(upserted)) } returns Unit
+
+        repo.refreshImportedPlaylists()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        assertEquals("Server Name", upserted.captured[0].name)
+    }
+
+    @Test
+    fun `parser accepts single object playlist and entry shapes`() = runTest {
+        coEvery { api.getPlaylists(any()) } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlists" to mapOf(
+                    "playlist" to mapOf("id" to "single", "name" to "Only One", "songCount" to 1),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getAll() } returns emptyList()
+        val serverList = repo.loadServerPlaylists()
+        assertEquals(listOf("single"), serverList.map { it.id })
+
+        coEvery { api.getPlaylist(any(), id = "single") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "single",
+                    "name" to "Only One",
+                    "songCount" to 1,
+                    "entry" to mapOf("id" to "t-only", "title" to "Only Track"),
+                ),
+            ),
+        )
+        repo.importPlaylist("single")
+        coVerify {
+            playlistDao.upsertImportedPlaylist(
+                match { it.id == "single" },
+                match { it.size == 1 && it[0].trackId == "t-only" },
+            )
+        }
     }
 }

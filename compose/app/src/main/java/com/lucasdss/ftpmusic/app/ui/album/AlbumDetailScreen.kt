@@ -1003,75 +1003,18 @@ private fun CreatePlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Un
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddFromServerSheet(onImport: (String, String) -> Unit, onDismiss: () -> Unit) {
     val viewModel: AlbumDetailViewModel = hiltViewModel()
-    val serverPlaylists by viewModel.serverPlaylists.collectAsStateWithLifecycle()
+    val pickerState by viewModel.serverPlaylistPickerState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.loadServerPlaylists() }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = LocalFtpColors.current.surface,
-        shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
-    ) {
-        Column(
-            Modifier
-                .ftpSheetBody()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Box(Modifier.fillMaxWidth().padding(top = spacingS()), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.width(
-                        adp(32f),
-                    ).height(adp(4f)).clip(RoundedCornerShape(adp(2f))).background(Color(0xFF444444)),
-                )
-            }
-            Text(
-                "Add from Server",
-                color = Color.White,
-                fontSize = textHeadingM(),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = spacingL(), vertical = spacingM()),
-            )
-            Spacer(Modifier.height(spacingS()))
-            if (serverPlaylists.isEmpty()) {
-                Text(
-                    "All playlists already imported",
-                    color = Color(0xFF888888),
-                    modifier = Modifier.padding(horizontal = spacingL(), vertical = spacing3XL()),
-                )
-            } else {
-                LazyColumn {
-                    serverPlaylists.forEach { pl ->
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onImport(pl.id, pl.name) }
-                                    .padding(horizontal = spacingL(), vertical = spacingM()),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Default.CloudDownload,
-                                    null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(iconSmall()),
-                                )
-                                Spacer(Modifier.width(spacingM()))
-                                Text(
-                                    pl.name,
-                                    color = Color.White,
-                                    fontSize = textBodyM(),
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text("${pl.trackCount} tracks", color = Color(0xFF888888), fontSize = textLabelM())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    com.lucasdss.ftpmusic.app.ui.library.ServerPlaylistImportSheet(
+        state = pickerState,
+        onImport = { pl -> onImport(pl.id, pl.name) },
+        onRetry = viewModel::loadServerPlaylists,
+        onDismiss = onDismiss,
+        emptyMessage = "All playlists already imported",
+    )
 }
