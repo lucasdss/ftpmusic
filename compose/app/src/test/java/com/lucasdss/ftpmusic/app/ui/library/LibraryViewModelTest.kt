@@ -3905,8 +3905,20 @@ class LibraryViewModelTest {
 
         coVerify { playlistRepo.addToPlaylist("new-1", listOf("t1", "t2")) }
         // Auto-download mirrors PlaylistDetailViewModel when the setting is on
-        coVerify { downloadManager.requestDownload("t1", any(), any()) }
-        coVerify { downloadManager.requestDownload("t2", any(), any()) }
+        coVerify {
+            downloadManager.requestDownload(
+                "t1",
+                match { it.contains("id=t1") && !it.contains("maxBitRate") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            )
+        }
+        coVerify {
+            downloadManager.requestDownload(
+                "t2",
+                match { it.contains("id=t2") && !it.contains("maxBitRate") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            )
+        }
         // Local list refreshed from DB with the new track count
         assertEquals(2, viewModel.state.value.playlists.firstOrNull { it.id == "new-1" }?.trackCount)
     }

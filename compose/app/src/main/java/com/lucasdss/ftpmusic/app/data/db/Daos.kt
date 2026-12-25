@@ -791,7 +791,7 @@ interface TrackDao {
     /** Clear stale cache path when file missing on disk (keep is_downloaded for re-fetch). */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
-            "is_auto_cached = 0, cached_format = NULL WHERE id = :trackId",
+            "is_auto_cached = 0, cached_format = NULL, download_quality = NULL WHERE id = :trackId",
     )
     suspend fun clearStaleCachePath(trackId: String)
 

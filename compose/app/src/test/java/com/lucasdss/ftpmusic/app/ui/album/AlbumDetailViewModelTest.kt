@@ -713,8 +713,51 @@ class AlbumDetailViewModelTest {
         viewModel.downloadTrack(track)
         advanceUntilIdle()
 
-        coVerify { downloadManager.requestDownload("dt2", any(), any()) }
+        coVerify {
+            downloadManager.requestDownload(
+                "dt2",
+                match { it.contains("id=dt2") && !it.contains("maxBitRate") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            )
+        }
         coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
+    }
+
+    @Test
+    fun `downloadAlbum passes High and Saver ceilings on the stream URL`() = runTest {
+        coEvery { repository.getAlbum("al-qceil", any(), any()) } returns AlbumWithTracks(
+            Album("al-qceil", "Album"),
+            listOf(Track("c1", "C1", duration = 100)),
+        )
+        coEvery { cacheService.getTracksByIds(any()) } returns emptyList()
+        coEvery { trackDao.watchTracksByIds(any()) } returns kotlinx.coroutines.flow.flowOf(emptyList())
+        coEvery { cacheQueueDao.watchByTrackIds(any()) } returns kotlinx.coroutines.flow.flowOf(emptyList())
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
+
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "high"
+        viewModel.loadAlbum("al-qceil", "user", "pass")
+        advanceUntilIdle()
+        viewModel.downloadAlbum()
+        advanceUntilIdle()
+        coVerify {
+            downloadManager.requestDownload(
+                "c1",
+                match { it.contains("maxBitRate=320") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH,
+            )
+        }
+
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+        viewModel.downloadAlbum()
+        advanceUntilIdle()
+        coVerify {
+            downloadManager.requestDownload(
+                "c1",
+                match { it.contains("maxBitRate=96") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
+            )
+        }
     }
 
     @Test

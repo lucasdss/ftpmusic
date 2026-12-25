@@ -154,7 +154,7 @@ object ServerPlaylistParser {
     }
 
     /** Subsonic JSON servers may emit a single element as an object or array. */
-    private fun asList(value: Any?): List<*> = when (value) {
+    internal fun asList(value: Any?): List<*> = when (value) {
         is List<*> -> value
         is Map<*, *> -> listOf<Any?>(value)
         else -> emptyList<Any?>()

@@ -126,8 +126,32 @@ class LibraryConfigWarningTest {
         coVerify(exactly = 1) {
             downloadManager.requestDownload(
                 "t1",
-                match { it.startsWith("https://music.example.com/rest/stream?id=t1") },
-                any(),
+                match {
+                    it.startsWith("https://music.example.com/rest/stream?id=t1") &&
+                        !it.contains("maxBitRate")
+                },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            )
+        }
+    }
+
+    @Test
+    fun `download action with Saver quality passes 96 kbps ceiling`() = runTest(testDispatcher) {
+        viewModel = newViewModel()
+        DynamicBaseUrl.url = "https://music.example.com"
+        every { storage.get(SecureStorage.KEY_USERNAME) } returns "lucas"
+        every { storage.get(SecureStorage.KEY_PASSWORD) } returns "pw"
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+        coEvery { trackDao.getTracksByAlbumIds(listOf("al1")) } returns listOf(
+            TrackEntity(id = "t1", title = "T1", artist = "A", albumId = "al1", durationSeconds = 100),
+        )
+        viewModel.albumAction("al1", "download")
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            downloadManager.requestDownload(
+                "t1",
+                match { it.contains("maxBitRate=96") },
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
             )
         }
     }

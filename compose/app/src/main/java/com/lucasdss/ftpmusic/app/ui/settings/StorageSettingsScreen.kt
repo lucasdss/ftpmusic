@@ -107,6 +107,7 @@ import com.lucasdss.ftpmusic.app.ui.components.settingsTextFieldColors
 import com.lucasdss.ftpmusic.app.ui.components.timeAgo
 import com.lucasdss.ftpmusic.app.ui.cornerL
 import com.lucasdss.ftpmusic.app.ui.cornerS
+import com.lucasdss.ftpmusic.app.ui.ftpSheetBody
 import com.lucasdss.ftpmusic.app.ui.iconSmall
 import com.lucasdss.ftpmusic.app.ui.spacingL
 import com.lucasdss.ftpmusic.app.ui.spacingM
@@ -399,7 +400,7 @@ fun StorageSettingsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = spacingL())
-                    .padding(bottom = spacingXL()),
+                    .ftpSheetBody(),
             ) {
                 Text(
                     stringResource(R.string.settings_download_quality),
@@ -473,7 +474,8 @@ private fun DownloadQualityRedownloadSheet(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = spacingL())
-                .padding(top = spacingXL(), bottom = spacingXL()),
+                .padding(top = spacingXL())
+                .ftpSheetBody(),
         ) {
             Text(
                 stringResource(R.string.settings_download_quality_redownload_title),

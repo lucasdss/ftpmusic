@@ -946,4 +946,54 @@ class PlaylistRepositoryTest {
         coVerify { playlistDao.upsertImportedPlaylist(any(), any()) }
         coVerify { downloadManager.requestDownload("t2", any(), any()) }
     }
+
+    @Test
+    fun `importPlaylist skips overwrite when outbound pending exists`() = runTest {
+        coEvery { playlistDao.getById("pl-p") } returns PlaylistEntity(id = "pl-p", name = "Local", trackCount = 1)
+        coEvery { playlistDao.getEntries("pl-p") } returns listOf(
+            PlaylistEntryEntity(playlistId = "pl-p", trackId = "local", position = 0),
+        )
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-p") } returns 1
+        coEvery { api.getPlaylist(any(), id = "pl-p") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-p",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        repo.importPlaylist("pl-p")
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
+    }
+
+    @Test
+    fun `importPlaylist keeps local entries when they change during fetch`() = runTest {
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-race", trackId = "old", position = 0))
+        val after = before + PlaylistEntryEntity(playlistId = "pl-race", trackId = "added", position = 1)
+        coEvery { playlistDao.getById("pl-race") } returns PlaylistEntity(id = "pl-race", name = "Race", trackCount = 1)
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-race") } returns 0
+        coEvery { playlistDao.getEntries("pl-race") } returnsMany listOf(before, after, after)
+        coEvery { api.getPlaylist(any(), id = "pl-race") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-race",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        repo.importPlaylist("pl-race")
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        coVerify { playlistDao.upsertAll(any()) }
+    }
 }

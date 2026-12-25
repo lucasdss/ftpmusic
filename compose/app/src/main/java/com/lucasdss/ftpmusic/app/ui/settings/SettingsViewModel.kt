@@ -529,7 +529,8 @@ class SettingsViewModel @Inject constructor(
             val count = try {
                 trackDao.getDownloadedCount()
             } catch (_: Exception) {
-                0
+                _persistToast.value = context.getString(R.string.settings_persist_failed)
+                return@launch
             }
             _downloadQualityPrompt.value = if (count > 0) {
                 DownloadQualityPrompt(quality, count)
@@ -549,6 +550,7 @@ class SettingsViewModel @Inject constructor(
             try {
                 downloadManager.redownloadAll(trackDao.getDownloadedTrackIds(), prompt.quality)
             } catch (_: Exception) {
+                _persistToast.value = context.getString(R.string.settings_persist_failed)
             }
         }
     }

@@ -2147,7 +2147,7 @@ class DaosRoomTest {
         assertNull(row.cachedFilePath)
         assertNull(row.cacheSizeBytes)
         assertNull(row.cachedFormat)
-        assertEquals("original", row.downloadQuality) // stale path keeps level until refetch
+        assertNull(row.downloadQuality) // stale span must not keep claiming Original
 
         tracks.markDownloadIntent("c1")
         row = tracks.getTrack("c1")!!

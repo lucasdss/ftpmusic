@@ -331,10 +331,10 @@ class DownloadManagerTest {
 
         m.enqueue("tr-7", "http://d", priority = 1)
 
-        coVerify { cacheService.promoteToDownload("tr-7", any()) }
-        coVerify { dao.updateRequestedQuality(eq(6), any()) }
-        coVerify { dao.markAsDownload(6) }
-        coVerify(exactly = 0) { dao.updateStatus(any(), "pending") }
+        // Unknown stored span is the High baseline: Original/default enqueue
+        // must not promote a missing track row.
+        coVerify(exactly = 0) { cacheService.promoteToDownload(any(), any()) }
+        coVerify { dao.updateStatus(6, "pending") }
         coVerify(exactly = 0) { dao.insertIgnore(any()) }
     }
 

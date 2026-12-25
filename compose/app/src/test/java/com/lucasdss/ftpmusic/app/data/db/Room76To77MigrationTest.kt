@@ -146,6 +146,45 @@ class Room76To77MigrationTest {
     }
 
     @Test
+    fun `migrated file exposes new columns to a DAO-style read and VERSION stays 77`() {
+        val name = "mig-76-77-dao-${System.nanoTime()}.db"
+        val helper = openAt76(name)
+        val db = helper.writableDatabase
+        db.execSQL(
+            "INSERT INTO tracks (id, title, artist, cached_file_path, cache_size_bytes, " +
+                "is_downloaded, is_auto_cached) VALUES ('t1', 'Song', 'Artist', '/cache/t1', 1234, 1, 0)",
+        )
+        db.execSQL(
+            "INSERT INTO cache_queue_items (track_id, remote_url, status, priority, is_download, created_at) " +
+                "VALUES ('t1', 'http://s/rest/stream?id=t1', 'pending', 1, 1, 99)",
+        )
+
+        AppDatabase.MIGRATION_76_77.migrate(db)
+
+        db.query(
+            "SELECT download_quality, cached_format FROM tracks WHERE id = 't1'",
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.isNull(0))
+            assertTrue(c.isNull(1))
+        }
+        db.query(
+            "SELECT requested_quality FROM cache_queue_items WHERE track_id = 't1'",
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.isNull(0))
+        }
+        assertEquals(77, AppDatabase.VERSION)
+        assertTrue(
+            "AppDatabaseVersionSyncTest must stay aligned with VERSION 77",
+            AppDatabase.VERSION == 77,
+        )
+
+        helper.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
     fun `76 to 77 migration is idempotent per column and null-safe on empty tables`() {
         val name = "mig-76-77-empty-${System.nanoTime()}.db"
         val helper = openAt76(name)

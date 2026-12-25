@@ -264,11 +264,10 @@ class PlaylistSyncWorker(
                             anyNetworkFailure = true
                             continue
                         }
-                        val sr = serverList["subsonic-response"] as? Map<*, *>
-                        val pl = sr?.get("playlist") as? Map<*, *>
-                        val plSongCount = (pl?.get("songCount") as? Number)?.toInt()
-                        val entryCount = (pl?.get("entry") as? List<*>)?.size
-                        val serverCount = plSongCount ?: entryCount
+                        val parsed = com.lucasdss.ftpmusic.app.data.repository.ServerPlaylistParser
+                            .parsePlaylist(serverList, playlistId)
+                        val serverCount = parsed?.songCount
+                            ?: parsed?.songs?.takeIf { it.isNotEmpty() }?.size
                         // Fail-closed: unknown server count cannot compute remove indices
                         // safely. Never append-only on a full-replace intent.
                         if (serverCount == null) {

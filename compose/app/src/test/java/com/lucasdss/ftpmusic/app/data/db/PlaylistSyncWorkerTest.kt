@@ -368,6 +368,33 @@ class PlaylistSyncWorkerTest {
     }
 
     @Test
+    fun `sync_tracks accepts a single playlist entry object when songCount is absent`() = runTest {
+        val change =
+            PendingPlaylistChangeEntity(id = 62, playlistId = "pl-one", changeType = "sync_tracks", payload = "t1")
+        coEvery { pendingDao.getPending() } returns listOf(change)
+        coEvery { playlistDao.getEntries("pl-one") } returns
+            listOf(PlaylistEntryEntity(playlistId = "pl-one", trackId = "t1", position = 0))
+        coEvery { api.getPlaylist(any(), id = "pl-one") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-one",
+                    "entry" to mapOf("id" to "old", "title" to "Old"),
+                ),
+            ),
+        )
+        coEvery { playlistDao.getById("pl-one") } returns PlaylistEntity(id = "pl-one", name = "One")
+
+        worker.flushNow()
+        advanceUntilIdle()
+
+        coVerify {
+            api.updatePlaylist(any(), "pl-one", removeIndices = listOf(0), addIds = listOf("t1"))
+        }
+        coVerify { pendingDao.markFlushed(62) }
+    }
+
+    @Test
     fun `create ok without server id marks conflicted without remap`() = runTest {
         val change =
             PendingPlaylistChangeEntity(id = 61, playlistId = "new-61", changeType = "create", payload = "name=NoId")

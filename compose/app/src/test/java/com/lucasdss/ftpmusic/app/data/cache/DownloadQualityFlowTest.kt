@@ -556,4 +556,71 @@ class DownloadQualityFlowTest {
         assertFalse(log.contains("pass@"))
         verify(exactly = 0) { context.getSharedPreferences("ftpmusic_sync", any()) }
     }
+
+    @Test
+    fun `failed re-download with playable old file re-queues without dropping the pin`() = runTest {
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(
+            id = "t1", title = "T", isDownloaded = true, downloadQuality = "high",
+        )
+        coEvery { cacheService.isPlayableCached("t1") } returns true
+        coEvery { dao.getByTrackId("t1") } returns CacheQueueItemEntity(
+            id = 31, trackId = "t1", remoteUrl = "http://old", status = "failed",
+            priority = 1, isDownload = true, requestedQuality = "original", retryCount = 3,
+        )
+
+        val result = manager.requestDownload("t1", "http://new?id=t1", DownloadQuality.ORIGINAL)
+
+        assertEquals(DownloadManager.RequestResult.QUEUED, result)
+        coVerify { dao.updateStatus(31, "pending") }
+        coVerify { dao.updateRetryCount(31, 0) }
+        coVerify { dao.updateRemoteUrl(31, "http://new?id=t1") }
+        coVerify(exactly = 0) { cacheService.promoteToDownload(any(), any()) }
+        coVerify(exactly = 0) { trackDao.clearCacheState(any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `failed_ct re-download with playable old file also re-queues`() = runTest {
+        coEvery { trackDao.getTrack("t1") } returns TrackEntity(
+            id = "t1", title = "T", isDownloaded = true, downloadQuality = "saver",
+        )
+        coEvery { cacheService.isPlayableCached("t1") } returns true
+        coEvery { dao.getByTrackId("t1") } returns CacheQueueItemEntity(
+            id = 32, trackId = "t1", remoteUrl = "http://old", status = "failed_ct",
+            priority = 1, isDownload = true, requestedQuality = "saver",
+        )
+
+        val result = manager.requestDownload(
+            "t1",
+            "http://s/rest/stream?id=t1&maxBitRate=96",
+            DownloadQuality.SAVER,
+        )
+
+        assertEquals(DownloadManager.RequestResult.QUEUED, result)
+        coVerify { dao.updateStatus(32, "pending") }
+        coVerify { dao.updateRetryCount(32, 0) }
+        coVerify { dao.updateRemoteUrl(32, "http://s/rest/stream?id=t1&maxBitRate=96") }
+        coVerify(exactly = 0) { cacheService.promoteToDownload(any(), any()) }
+        coVerify(exactly = 0) { trackDao.clearCacheState(any()) }
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `redownload insert race resets the winning row quality and URL`() = runTest {
+        coEvery { dao.getByTrackId("r9") } returnsMany listOf(
+            null,
+            CacheQueueItemEntity(
+                id = 40, trackId = "r9", remoteUrl = "http://prefetch", status = "pending",
+                priority = 2, isDownload = false, requestedQuality = "high",
+            ),
+        )
+        coEvery { dao.insertIgnore(any()) } returns -1L
+
+        manager.redownload("r9", "http://s/rest/stream?id=r9", DownloadQuality.ORIGINAL)
+
+        coVerify {
+            dao.resetForDownload(40, 1, "original", "http://s/rest/stream?id=r9", any())
+        }
+        coVerify { dao.markAsDownload(40) }
+    }
 }

@@ -196,7 +196,7 @@ class SearchRepository @Inject constructor(private val api: SubsonicApi) {
             with(ReplayGainParse) { base.withReplayGain(fromSongMap(m)) }
         } ?: emptyList()
 
-        val playlists = (searchResult["playlist"] as? List<*>)?.mapNotNull { p ->
+        val playlists = ServerPlaylistParser.asList(searchResult["playlist"]).mapNotNull { p ->
             val m = p as? Map<*, *> ?: return@mapNotNull null
             Playlist(
                 id = m["id"] as? String ?: return@mapNotNull null,

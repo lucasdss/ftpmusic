@@ -17,6 +17,7 @@ import java.io.File
 import java.util.TreeSet
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -389,6 +390,44 @@ class CacheServiceBranchTest {
         coVerify(exactly = 1) { audioCache.releaseHoleSpan(writeHole) }
         coVerify(exactly = 0) { audioCache.releaseHoleSpan(partial) }
         coVerify { audioCache.removeResource("t1") }
+    }
+
+    @Test
+    fun `failed replacement import restores the previous download bytes`() = runTest {
+        val oldBytes = fakeAudioBytes()
+        val oldFile = File(tempDir, "old-download.span").apply { writeBytes(oldBytes) }
+        val probe = cachedSpan(oldFile)
+        val restoreProbe = holeSpan()
+        val restoreWrite = holeSpan()
+        val restored = File(tempDir, "restored.span")
+        coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returnsMany listOf(
+            probe,
+            null,
+            restoreProbe,
+            restoreWrite,
+        )
+        var removed = false
+        coEvery { audioCache.removeResource("t1") } answers { removed = true }
+        coEvery { audioCache.getCachedSpans("t1") } answers {
+            when {
+                removed && restored.exists() -> spansOf(cachedSpan(restored))
+                removed -> TreeSet()
+                else -> spansOf(probe)
+            }
+        }
+        coEvery { audioCache.getContentMetadata(any()) } returns mockk(relaxed = true)
+        coEvery { audioCache.startFile(any(), any(), any()) } returns restored
+        every { audioCache.applyContentMetadataMutations(any(), any()) } returns Unit
+        every { audioCache.commitFile(any(), any()) } returns Unit
+        val source = File(tempDir, "replacement.tmp").apply { writeBytes(fakeAudioBytes(fill = 0x55)) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("t1", source, isDownload = true)
+
+        assertEquals(CacheWriteOutcome.BUSY, outcome)
+        assertTrue(restored.exists())
+        assertArrayEquals(oldBytes, restored.readBytes())
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+        assertFalse(File(service.tempDirectory, "t1.replace.bak").exists())
     }
 
     @Test

@@ -321,4 +321,25 @@ class RepositoriesTest {
         assertEquals(listOf("pl-1", "pl-2"), r.playlists.map { it.id })
         assertEquals(0, r.playlists[1].songCount)
     }
+
+    @Test
+    fun `search accepts a single playlist object instead of an array`() = runTest {
+        val response = mapOf(
+            "subsonic-response" to mapOf(
+                "searchResult3" to mapOf(
+                    "playlist" to mapOf<String, Any?>(
+                        "id" to "pl-one",
+                        "name" to "Solo",
+                        "songCount" to 3,
+                    ),
+                ),
+            ),
+        )
+        coEvery { api.search3(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
+
+        val r = searchRepository.search("solo", "u", "p")
+
+        assertEquals(listOf("pl-one"), r.playlists.map { it.id })
+        assertEquals(3, r.playlists[0].songCount)
+    }
 }

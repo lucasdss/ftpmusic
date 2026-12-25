@@ -468,4 +468,65 @@ class CacheServiceTest {
         simpleCache.commitFile(cacheFile, length)
         simpleCache.releaseHoleSpan(hole)
     }
+
+    @Test
+    fun `replacement import swaps to the new download bytes`() = runTest {
+        val trackId = "rep-ok"
+        val oldBytes = fakeAudioBytes(fill = 0x11)
+        plantSpan(trackId, oldBytes)
+        coEvery { trackDao.getTrack(trackId) } returns
+            TrackEntity(id = trackId, title = "R", isDownloaded = true)
+        val newer = fakeAudioBytes(fill = 0x22)
+        val tmp = File(service.tempDirectory, "$trackId.tmp").apply { writeBytes(newer) }
+
+        val ok = service.writeCachedTrackFromFile(trackId, tmp, isDownload = true, requestedQuality = "original")
+
+        assertTrue(ok)
+        val path = service.getCachedPath(trackId)
+        assertNotNull(path)
+        assertArrayEquals(newer, File(path!!).readBytes())
+    }
+
+    @Test
+    fun `failed replacement import restores the previous download bytes`() = runTest {
+        val trackId = "rep-fail"
+        val oldBytes = fakeAudioBytes(fill = 0x33)
+        plantSpan(trackId, oldBytes)
+        evictor.pin(trackId)
+        coEvery { trackDao.getTrack(trackId) } returns
+            TrackEntity(id = trackId, title = "R", isDownloaded = true, downloadQuality = "high")
+        var probes = 0
+        val failingCache = spyk(simpleCache)
+        every { failingCache.startReadWriteNonBlocking(any(), any(), any()) } answers {
+            probes++
+            // Probe sees the existing span. After removeResource the replacement
+            // lock fails; later restore probes must still reach SimpleCache.
+            if (probes == 2) null else callOriginal()
+        }
+        val failingService = CacheService(
+            trackDao,
+            waveformRepo,
+            tempDir,
+            failingCache,
+            evictor,
+            mockk(relaxed = true),
+        )
+        val newer = fakeAudioBytes(fill = 0x44)
+        val tmp = File(failingService.tempDirectory, "$trackId.tmp").apply { writeBytes(newer) }
+
+        val outcome = failingService.writeCachedTrackFromFileDetailed(
+            trackId,
+            tmp,
+            isDownload = true,
+            requestedQuality = "original",
+        )
+
+        assertEquals(CacheWriteOutcome.BUSY, outcome)
+        assertTrue(failingService.isStoredInCache(trackId))
+        val path = failingService.getCachedPath(trackId)
+        assertNotNull(path)
+        assertArrayEquals(oldBytes, File(path!!).readBytes())
+        coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any(), any(), any()) }
+        assertFalse(File(failingService.tempDirectory, "$trackId.replace.bak").exists())
+    }
 }

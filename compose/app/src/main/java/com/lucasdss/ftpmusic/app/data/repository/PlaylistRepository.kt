@@ -100,12 +100,43 @@ class PlaylistRepository @Inject constructor(
     }
 
     private suspend fun importPlaylistInternal(playlistId: String) {
+        val preexisting = try {
+            playlistDao.getById(playlistId)
+        } catch (_: Exception) {
+            null
+        }
+        val beforeEntries = if (preexisting?.id == playlistId) {
+            try {
+                playlistDao.getEntries(playlistId).entrySnapshot()
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
         val params = authParams()
         val response = api.getPlaylist(params, id = playlistId)
         if (!auth.checkResponseStatus(response)) return
         val parsed = ServerPlaylistParser.parsePlaylist(response, playlistId) ?: return
         val canonicalId = parsed.id
-        val existing = playlistDao.getById(canonicalId)
+        val existing = playlistDao.getById(canonicalId) ?: preexisting
+        val alreadyImported = existing?.id == canonicalId
+        if (alreadyImported) {
+            if (existing!!.isConflicted) {
+                Log.d("ftpmusic-playlist", "import abort — conflicted playlistId=$canonicalId")
+                return
+            }
+            val pendingAfter = try {
+                pendingChangeDao.pendingCountForPlaylist(canonicalId)
+            } catch (e: Exception) {
+                Log.w("ftpmusic-playlist", "pending re-check failed for $canonicalId: ${e.message}")
+                return
+            }
+            if (pendingAfter > 0) {
+                Log.d("ftpmusic-playlist", "import abort — pending outbound playlistId=$canonicalId")
+                return
+            }
+        }
         val existingEntries = try {
             playlistDao.getEntries(canonicalId)
         } catch (_: Exception) {
@@ -140,8 +171,27 @@ class PlaylistRepository @Inject constructor(
         // Persist tracks first, then playlist + entries atomically. Downloads are
         // queued only after the playlist is committed so workers never race a
         // half-imported playlist.
-        if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
-        playlistDao.upsertImportedPlaylist(entity, entryEntities)
+        if (alreadyImported) {
+            val afterEntries = try {
+                playlistDao.getEntries(canonicalId).entrySnapshot()
+            } catch (_: Exception) {
+                Log.w("ftpmusic-playlist", "entry re-check failed for $canonicalId")
+                return
+            }
+            if (beforeEntries == null || afterEntries != beforeEntries) {
+                Log.d(
+                    "ftpmusic-playlist",
+                    "import local_changed_during_fetch playlistId=$canonicalId",
+                )
+                playlistDao.upsertAll(listOf(entity.copy(updatedAt = System.currentTimeMillis())))
+            } else {
+                if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
+                playlistDao.upsertImportedPlaylist(entity, entryEntities)
+            }
+        } else {
+            if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
+            playlistDao.upsertImportedPlaylist(entity, entryEntities)
+        }
 
         val autoDownload = storage.get(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS)?.toBooleanStrictOrNull() ?: true
         if (autoDownload) {

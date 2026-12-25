@@ -1414,8 +1414,9 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setDownloadQuality prompt count failure falls back to no prompt`() = runTest {
+    fun `setDownloadQuality prompt count failure surfaces toast and no prompt`() = runTest {
         coEvery { trackDao.getDownloadedCount() } throws RuntimeException("db down")
+        every { context.getString(com.lucasdss.ftpmusic.app.R.string.settings_persist_failed) } returns "failed"
         viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD)
         advanceUntilIdle()
 
@@ -1424,6 +1425,7 @@ class SettingsViewModelTest {
             viewModel.state.value.downloadQuality,
         )
         assertNull(viewModel.downloadQualityPrompt.value)
+        assertEquals("failed", viewModel.persistToast.value)
     }
 
     @Test
@@ -1463,6 +1465,7 @@ class SettingsViewModelTest {
         assertNull(viewModel.downloadQualityPrompt.value)
         coVerify(exactly = 0) { downloadManager.redownloadAll(any(), any()) }
         coVerify(exactly = 0) { trackDao.getDownloadedTrackIds() }
+        coVerify(exactly = 0) { downloadManager.redownload(any(), any(), any()) }
         // Setting itself stays persisted after "Keep existing".
         assertEquals(
             com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH,
@@ -1471,10 +1474,11 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `confirmRedownload swallows redownload failure and still clears prompt`() = runTest {
+    fun `confirmRedownload surfaces redownload failure and still clears prompt`() = runTest {
         coEvery { trackDao.getDownloadedCount() } returns 1
         coEvery { trackDao.getDownloadedTrackIds() } returns listOf("t1")
         coEvery { downloadManager.redownloadAll(any(), any()) } throws RuntimeException("io")
+        every { context.getString(com.lucasdss.ftpmusic.app.R.string.settings_persist_failed) } returns "failed"
         viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD)
         advanceUntilIdle()
 
@@ -1482,6 +1486,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.downloadQualityPrompt.value)
+        assertEquals("failed", viewModel.persistToast.value)
         coVerify(exactly = 1) { downloadManager.redownloadAll(listOf("t1"), com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD) }
     }
 

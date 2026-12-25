@@ -299,6 +299,8 @@ class CacheService @Inject constructor(
     /** Moves [sourceFile] into the SimpleCache as a single full span for [trackId]. */
     private fun importIntoCache(trackId: String, sourceFile: File, length: Long): CacheWriteOutcome {
         var holeSpan: CacheSpan? = null
+        var backup: File? = null
+        var removedExisting = false
         return try {
             // Never contend with another writer. SimpleCache has no
             // isResourceLocked(), so probe with a non-blocking acquisition.
@@ -320,9 +322,14 @@ class CacheService @Inject constructor(
             // releaseHoleSpan(cachedSpan) throws IllegalStateException.
             if (probe.isHoleSpan) {
                 audioCache.releaseHoleSpan(probe)
+            } else {
+                // ADR-0197 Q2/Q3: keep the old playable file until the
+                // replacement write commits. Copy aside before removeResource.
+                backup = backupExistingSpan(trackId, probe)
             }
             // Drop stale/partial spans so we get a hole covering the full resource
             audioCache.removeResource(trackId)
+            removedExisting = true
             val span = audioCache.startReadWriteNonBlocking(trackId, 0, length)
             if (span == null || span.isCached) {
                 // Another writer holds the lock (or content re-appeared) — abort
@@ -332,6 +339,7 @@ class CacheService @Inject constructor(
                     "ftpmusic-cache",
                     "cacheImport trackId=$trackId bytes=$length result=${result.reason()}",
                 )
+                restoreBackupIfVacant(trackId, backup, result)
                 sourceFile.delete()
                 return result
             }
@@ -354,8 +362,83 @@ class CacheService @Inject constructor(
                 "ftpmusic-cache",
                 "cacheImport trackId=$trackId bytes=$length result=io err=${e.javaClass.simpleName}",
             )
+            if (removedExisting) restoreBackupIfVacant(trackId, backup, CacheWriteOutcome.IO)
             sourceFile.delete()
             CacheWriteOutcome.IO
+        } finally {
+            holeSpan?.let {
+                try {
+                    audioCache.releaseHoleSpan(it)
+                } catch (_: Exception) {}
+            }
+            backup?.delete()
+        }
+    }
+
+    /**
+     * Copy a playable/existing span to the scratch dir so a failed replacement
+     * can put the old bytes back. Missing or unreadable files skip the backup
+     * and fall through to the previous replace path.
+     */
+    private fun backupExistingSpan(trackId: String, probe: CacheSpan): File? {
+        return try {
+            val src = probe.file?.takeIf { it.isFile && it.length() > 0L }
+                ?: getSpanFile(trackId)?.takeIf { it.isFile && it.length() > 0L }
+                ?: return null
+            val dest = File(tempDirectory, "$trackId.replace.bak")
+            src.copyTo(dest, overwrite = true)
+            dest.takeIf { it.isFile && it.length() > 0L }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * After [removeResource], put the copied span back when the cache is vacant.
+     * A reappeared cached span is left alone. Room metadata is not touched.
+     */
+    private fun restoreBackupIfVacant(trackId: String, backup: File?, reason: CacheWriteOutcome) {
+        if (backup == null || !backup.isFile || backup.length() <= 0L) return
+        if (reason == CacheWriteOutcome.OK_ALREADY_CACHED) return
+        try {
+            if (getSpanFile(trackId) != null) return
+            val occupied = try {
+                audioCache.getCachedSpans(trackId).any { it.isCached && it.position == 0L }
+            } catch (_: Exception) {
+                false
+            }
+            if (occupied) return
+            restoreSpanFromFile(trackId, backup)
+        } catch (e: Exception) {
+            android.util.Log.w("ftpmusic-cache", "[import] restore failed for $trackId: ${e.message}")
+        }
+    }
+
+    /** Commit [source] into SimpleCache without updating Room. */
+    private fun restoreSpanFromFile(trackId: String, source: File) {
+        val length = source.length()
+        if (length <= 0L) return
+        var holeSpan: CacheSpan? = null
+        try {
+            val probe = audioCache.startReadWriteNonBlocking(trackId, 0, length) ?: return
+            if (!probe.isHoleSpan) return
+            audioCache.releaseHoleSpan(probe)
+            val span = audioCache.startReadWriteNonBlocking(trackId, 0, length)
+            if (span == null || span.isCached) {
+                if (span?.isHoleSpan == true) {
+                    try {
+                        audioCache.releaseHoleSpan(span)
+                    } catch (_: Exception) {}
+                }
+                return
+            }
+            holeSpan = span
+            val mutations = ContentMetadataMutations()
+            ContentMetadataMutations.setContentLength(mutations, length)
+            audioCache.applyContentMetadataMutations(trackId, mutations)
+            val cacheFile = audioCache.startFile(trackId, 0, length)
+            source.copyTo(cacheFile, overwrite = true)
+            audioCache.commitFile(cacheFile, length)
         } finally {
             holeSpan?.let {
                 try {

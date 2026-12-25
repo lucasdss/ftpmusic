@@ -1391,6 +1391,61 @@ class PlaylistDetailViewModelTest {
     }
 
     @Test
+    fun `refreshFromServer skips entry wipe when local entries change during fetch`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
+        val before = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
+        val after = before + PlaylistEntryEntity(playlistId = "pl-1", trackId = "added", position = 1)
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        var entryReads = 0
+        coEvery { playlistDao.getEntries("pl-1") } answers {
+            entryReads++
+            if (entryReads <= 2) before else after
+        }
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf(
+                    "id" to "pl-1",
+                    "name" to "Server",
+                    "songCount" to 1,
+                    "entry" to listOf(mapOf("id" to "server", "title" to "S")),
+                ),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        coVerify { playlistDao.upsertAll(any()) }
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun `refreshFromServer malformed missing songCount with local entries keeps entries`() = runTest {
+        val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
+        val localEntries = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
+        coEvery { playlistDao.getById("pl-1") } returns cached
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(TrackEntity(id = "t1", title = "A"))
+        coEvery { playlistDao.getEntries("pl-1") } returns localEntries
+        coEvery { pendingChangeDao.pendingCountForPlaylist("pl-1") } returns 0
+        coEvery { api.getPlaylist(any(), id = "pl-1") } returns mapOf(
+            "subsonic-response" to mapOf(
+                "status" to "ok",
+                "playlist" to mapOf("id" to "pl-1", "name" to "Server"),
+            ),
+        )
+
+        viewModel.loadPlaylist("pl-1")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { playlistDao.upsertImportedPlaylist(any(), any()) }
+        assertEquals(listOf("t1"), viewModel.state.value.tracks.map { it.id })
+    }
+
+    @Test
     fun `refreshFromServer pending query failure does not replace entries`() = runTest {
         val cached = PlaylistEntity(id = "pl-1", name = "Cached", trackCount = 1)
         val localEntries = listOf(PlaylistEntryEntity(playlistId = "pl-1", trackId = "t1", position = 0))
