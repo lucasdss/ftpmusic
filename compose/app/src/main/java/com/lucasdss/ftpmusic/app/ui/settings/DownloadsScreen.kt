@@ -62,6 +62,7 @@ import com.lucasdss.ftpmusic.app.ui.components.CoverArtImage
 import com.lucasdss.ftpmusic.app.ui.components.DetailBackButton
 import com.lucasdss.ftpmusic.app.ui.components.FittingText
 import com.lucasdss.ftpmusic.app.ui.components.SongListRow
+import com.lucasdss.ftpmusic.app.ui.components.formatBytes
 import com.lucasdss.ftpmusic.app.ui.components.formatSongDuration
 import com.lucasdss.ftpmusic.app.ui.library.rememberCoverArtUrl
 import com.lucasdss.ftpmusic.app.ui.textBodyM
@@ -89,6 +90,8 @@ data class DownloadsUiState(
     /** Track list reactions (ADR-0104). */
     val likedTrackIds: Set<String> = emptySet(),
     val dislikedTrackIds: Set<String> = emptySet(),
+    /** ADR-0197: in-flight requested quality key per track (cache_queue_items.requested_quality). */
+    val queuedLevels: Map<String, String> = emptyMap(),
 )
 
 @HiltViewModel
@@ -99,6 +102,7 @@ class DownloadsViewModel @Inject constructor(
     private val authHelper: SubsonicAuthHelper,
     private val storage: SecureStorage,
     private val favoriteRepository: com.lucasdss.ftpmusic.app.data.repository.FavoriteRepository,
+    private val cacheQueueDao: com.lucasdss.ftpmusic.app.data.db.CacheQueueDao,
 ) : ViewModel() {
     private val _state = MutableStateFlow(DownloadsUiState())
     val state: StateFlow<DownloadsUiState> = _state.asStateFlow()
@@ -246,10 +250,19 @@ class DownloadsViewModel @Inject constructor(
             }
         }
         if (generation != loadGeneration) return
+        val queued = try {
+            cacheQueueDao.getByTrackIds(page.map { it.id })
+                .filter { it.status == "pending" || it.status == "processing" }
+                .mapNotNull { row -> row.requestedQuality?.let { row.trackId to it } }
+                .toMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
         offset = if (reset) healedPage.size else offset + healedPage.size
         _state.value = _state.value.copy(
             tracks = if (reset) healedPage else _state.value.tracks + healedPage,
             staleIds = if (reset) stale else _state.value.staleIds + stale,
+            queuedLevels = if (reset) queued else _state.value.queuedLevels + queued,
             loading = false,
             endReached = page.size < PAGE,
         )
@@ -410,6 +423,7 @@ fun DownloadsScreen(onBack: () -> Unit, viewModel: DownloadsViewModel = hiltView
                             onRemove = { viewModel.remove(track.id) },
                             onToggleLike = { viewModel.toggleTrackLike(track.id) },
                             onToggleDislike = { viewModel.toggleTrackDislike(track.id) },
+                            queuedLevel = state.queuedLevels[track.id],
                         )
                     }
                 }
@@ -447,13 +461,29 @@ private fun DownloadRow(
     onRemove: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleDislike: () -> Unit,
+    queuedLevel: String? = null,
 ) {
     val coverUrl = rememberCoverArtUrl(track.coverArtUrl, 48)
+    val context = androidx.compose.ui.platform.LocalContext.current
     val subtitle = buildString {
         append(listOfNotNull(track.artist, track.album).joinToString(" · "))
         if (stale) {
             if (isNotEmpty()) append(" · ")
             append("File missing — play may re-cache")
+        }
+        // ADR-0197: codec · size from the last stored span (legacy rows: size only).
+        val meta = listOfNotNull(track.cachedFormat, track.cacheSizeBytes?.toLong()?.let(::formatBytes))
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append(meta)
+        }
+        if (!queuedLevel.isNullOrBlank()) {
+            if (isNotEmpty()) append(" · ")
+            val label = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
+                .fromKeyOrNull(queuedLevel)?.let { context.getString(it.labelRes) } ?: queuedLevel
+            append("Downloading · $label")
         }
     }.ifBlank { null }
     SongListRow(

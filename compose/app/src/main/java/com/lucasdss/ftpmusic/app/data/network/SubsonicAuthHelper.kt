@@ -21,18 +21,24 @@ class SubsonicAuthHelper @Inject constructor() {
         )
     }
 
+    /**
+     * Build a stream URL. [maxBitRate] is a quality ceiling (ADR-0197):
+     * `null` = Original → omit `maxBitRate` entirely (server-native file).
+     * The default 320 keeps streaming/prefetch/warm-up URLs byte-identical.
+     */
     fun buildStreamUrl(
         serverUrl: String,
         trackId: String,
         username: String,
         password: String,
-        maxBitRate: Int = 320,
+        maxBitRate: Int? = 320,
         format: String? = null,
     ): String {
         val auth = buildAuthParams(username, password)
         val params = auth.entries.joinToString("&") { "${it.key}=${it.value}" }
+        val bitRatePart = maxBitRate?.let { "&maxBitRate=$it" }.orEmpty()
         val formatPart = format?.takeIf { it.isNotBlank() }?.let { "&format=$it" }.orEmpty()
-        return "$serverUrl/rest/stream?id=$trackId&$params&maxBitRate=$maxBitRate$formatPart"
+        return "$serverUrl/rest/stream?id=$trackId&$params$bitRatePart$formatPart"
     }
 
     /**

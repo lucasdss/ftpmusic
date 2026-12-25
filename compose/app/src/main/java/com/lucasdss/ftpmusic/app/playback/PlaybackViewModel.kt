@@ -339,17 +339,28 @@ class PlaybackViewModel @Inject constructor(
      */
     fun downloadTrack(trackId: String, context: android.content.Context? = null) {
         if (trackId.isBlank()) return
-        val cache = cacheService ?: return
         val downloads = downloadManager ?: return
         viewModelScope.launch {
             try {
                 val alreadyPinned = trackDao.getTracksByIds(listOf(trackId))
                     .any { it.id == trackId && it.isDownloaded }
                 if (alreadyPinned) return@launch
-                val savedFromCache = cache.promoteToDownload(trackId)
-                if (!savedFromCache) {
-                    downloads.enqueue(trackId, buildStreamUrl(trackId), priority = 1)
-                }
+                val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                    storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+                )
+                val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
+                val username = storage.get(SecureStorage.KEY_USERNAME) ?: ""
+                val password = storage.get(SecureStorage.KEY_PASSWORD) ?: ""
+                val url = authHelper.buildStreamUrl(
+                    base,
+                    trackId,
+                    username,
+                    password,
+                    maxBitRate = quality.maxBitRate,
+                )
+                val savedFromCache =
+                    downloads.requestDownload(trackId, url, quality) ==
+                        com.lucasdss.ftpmusic.app.data.cache.DownloadManager.RequestResult.PROMOTED
                 val toastContext = context ?: return@launch
                 val message = toastContext.getString(
                     if (savedFromCache) R.string.player_downloaded else R.string.player_download_queued,

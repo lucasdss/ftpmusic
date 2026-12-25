@@ -135,6 +135,7 @@ class AppUpdateSettingsViewModelTest {
             coEvery { probe.probe() } returns null
         },
         mockk(relaxed = true), // partySessionController
+        mockk(relaxed = true), // downloadManager
     )
 
     @Test

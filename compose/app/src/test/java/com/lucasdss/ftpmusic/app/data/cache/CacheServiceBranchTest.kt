@@ -42,7 +42,7 @@ class CacheServiceBranchTest {
     @Before
     fun setup() {
         tempDir = File(System.getProperty("java.io.tmpdir"), "ftpmusic-branch-${System.nanoTime()}").apply { mkdirs() }
-        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor)
+        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor, mockk(relaxed = true))
     }
 
     @After
@@ -159,7 +159,7 @@ class CacheServiceBranchTest {
 
         assertFalse("legacy parking dir must be dropped after import", legacyDir.exists())
         coVerify { trackDao.ensureTrackRow("trackA") }
-        coVerify { trackDao.markCachedAsAuto("trackA", any(), any(), any()) }
+        coVerify { trackDao.markCachedAsAuto("trackA", any(), any(), any(), any(), any()) }
     }
 
     // ── clearAutoCache / clearDownloads ─────────────────────────────────────
@@ -270,7 +270,7 @@ class CacheServiceBranchTest {
         // Make the temp directory path collide with an existing FILE so the
         // FileOutputStream constructor throws → no cache writes happen.
         val blocker = File(tempDir, "collision_tmp").apply { writeBytes(ByteArray(1)) }
-        val brokenService = CacheService(trackDao, waveformRepo, File(tempDir, "collision"), audioCache, evictor)
+        val brokenService = CacheService(trackDao, waveformRepo, File(tempDir, "collision"), audioCache, evictor, mockk(relaxed = true))
 
         brokenService.writeCachedTrack("t1", ByteArray(5))
 
@@ -295,7 +295,7 @@ class CacheServiceBranchTest {
         assertTrue(ok)
         // Auto-cache marker carries the CASE guard that preserves the download;
         // the DAO test verifies the resulting flags.
-        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any()) }
+        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackDao.markCachedAsDownload(any(), any(), any(), any()) }
     }
 
@@ -312,7 +312,7 @@ class CacheServiceBranchTest {
 
         service.writeCachedTrackFromFile("t1", source, isDownload = false)
 
-        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any()) }
+        coVerify { trackDao.markCachedAsAuto("t1", any(), any(), any(), any(), any()) }
     }
 
     // ── importIntoCache lock/busy/exception paths ───────────────────────────
@@ -462,6 +462,199 @@ class CacheServiceBranchTest {
         val hole = CacheSpan("t1", 0L, 10L) // hole span → isCached == false
         coEvery { audioCache.getCachedSpans("t1") } returns spansOf(hole)
         assertFalse(service.isStoredInCache("t1"))
+    }
+
+    // ── ADR-0197: container format + quality level recorded on write ────────
+
+    private fun stubSuccessfulImport(trackId: String) {
+        val created = File(tempDir, "$trackId.span")
+        coEvery { trackDao.getTrack(trackId) } returns TrackEntity(id = trackId, title = "T")
+        coEvery { audioCache.keys } returns linkedSetOf(trackId)
+        coEvery { audioCache.startReadWriteNonBlocking(any(), any(), any()) } returns holeSpan()
+        coEvery { audioCache.startFile(any(), any(), any()) } answers {
+            created
+        }
+        coEvery { audioCache.getCachedSpans(trackId) } returns spansOf(cachedSpan(created))
+        coEvery { audioCache.getContentMetadata(any()) } returns mockk(relaxed = true)
+        every { audioCache.applyContentMetadataMutations(any(), any()) } returns Unit
+        coEvery { trackDao.upsert(any()) } just runs
+    }
+
+    private fun flacBytes(size: Int = AudioCacheValidation.MIN_CACHED_AUDIO_BYTES.toInt()): ByteArray =
+        ByteArray(size) { 0x7F }.also { bytes ->
+            bytes[0] = 'f'.code.toByte()
+            bytes[1] = 'L'.code.toByte()
+            bytes[2] = 'a'.code.toByte()
+            bytes[3] = 'C'.code.toByte()
+        }
+
+    @Test
+    fun `download write records detected codec and explicit requested level`() = runTest {
+        stubSuccessfulImport("flac1")
+        val source = File(tempDir, "flac1.tmp").apply { writeBytes(flacBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed(
+            "flac1",
+            source,
+            isDownload = true,
+            requestedQuality = "original",
+        )
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "flac1",
+                path = any(),
+                size = flacBytes().size,
+                cachedAt = any(),
+                cachedFormat = "FLAC",
+                downloadQuality = "original",
+            )
+        }
+    }
+
+    @Test
+    fun `download write without explicit level falls back to current setting`() = runTest {
+        val store: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+        every { store.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "standard"
+        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor, store)
+        stubSuccessfulImport("dl2")
+        val source = File(tempDir, "dl2.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("dl2", source, isDownload = true)
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "dl2",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "MP3",
+                downloadQuality = "standard",
+            )
+        }
+    }
+
+    @Test
+    fun `download write falls back to Original when setting is unknown`() = runTest {
+        val store: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+        every { store.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "bogus"
+        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor, store)
+        stubSuccessfulImport("dl3")
+        val source = File(tempDir, "dl3.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("dl3", source, isDownload = true)
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "dl3",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "MP3",
+                downloadQuality = "original",
+            )
+        }
+    }
+
+    @Test
+    fun `stream auto-cache write records stream baseline HIGH and ignores setting`() = runTest {
+        val store: com.lucasdss.ftpmusic.app.data.security.SecureStorage = mockk(relaxed = true)
+        every { store.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor, store)
+        stubSuccessfulImport("auto1")
+        val source = File(tempDir, "auto1.tmp").apply { writeBytes(flacBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("auto1", source, isDownload = false)
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsAuto(
+                trackId = "auto1",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "FLAC",
+                downloadQuality = "high",
+            )
+        }
+    }
+
+    @Test
+    fun `auto-cache write with explicit requested level records that level`() = runTest {
+        stubSuccessfulImport("auto2")
+        val source = File(tempDir, "auto2.tmp").apply { writeBytes(fakeAudioBytes()) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed(
+            "auto2",
+            source,
+            isDownload = false,
+            requestedQuality = "saver",
+        )
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsAuto(
+                trackId = "auto2",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "MP3",
+                downloadQuality = "saver",
+            )
+        }
+    }
+
+    @Test
+    fun `near-miss audio header writes cache but records null format`() = runTest {
+        stubSuccessfulImport("odd1")
+        // "ftyp" at offset 4 is the M4A/MP4 signature checked by codecOf, but
+        // hasAudioMagic also requires an audio container. A real payload with
+        // a near-miss header (e.g. an ID3 prefix without numeric version) is
+        // what the null branch covers; use a plain 0x7F header: classify() is
+        // UNKNOWN rather than POISON, so it is cached without a codec token.
+        val bytes = ByteArray(AudioCacheValidation.MIN_CACHED_AUDIO_BYTES.toInt()) { 0x7F }
+        val source = File(tempDir, "odd1.tmp").apply { writeBytes(bytes) }
+
+        val outcome = service.writeCachedTrackFromFileDetailed("odd1", source, isDownload = true)
+
+        assertTrue(outcome.isSuccess())
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "odd1",
+                path = any(),
+                size = bytes.size,
+                cachedAt = any(),
+                cachedFormat = null,
+                downloadQuality = "original",
+            )
+        }
+    }
+
+    @Test
+    fun `codec is recorded for m4a ftyp header`() = runTest {
+        stubSuccessfulImport("m4a1")
+        val bytes = ByteArray(AudioCacheValidation.MIN_CACHED_AUDIO_BYTES.toInt()) { 0x7F }.also { b ->
+            b[4] = 'f'.code.toByte()
+            b[5] = 't'.code.toByte()
+            b[6] = 'y'.code.toByte()
+            b[7] = 'p'.code.toByte()
+        }
+        val source = File(tempDir, "m4a1.tmp").apply { writeBytes(bytes) }
+        val dbgOut = service.writeCachedTrackFromFileDetailed("m4a1", source, isDownload = true)
+        assertTrue(dbgOut.isSuccess())
+        coVerify {
+            trackDao.markCachedAsDownload(
+                trackId = "m4a1",
+                path = any(),
+                size = any(),
+                cachedAt = any(),
+                cachedFormat = "M4A",
+                downloadQuality = any(),
+            )
+        }
     }
 
     @Test

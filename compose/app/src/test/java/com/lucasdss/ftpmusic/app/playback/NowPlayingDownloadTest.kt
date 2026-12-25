@@ -39,9 +39,9 @@ class NowPlayingDownloadTest {
 
     @Test
     fun `downloadCurrentTrack enqueues when the track is not pinned`() = runTest {
-        val cache = mockk<CacheService>()
-        coEvery { cache.promoteToDownload("t1") } returns false
+        val cache = mockk<CacheService>(relaxed = true)
         val downloads = mockk<DownloadManager>(relaxed = true)
+        coEvery { downloads.requestDownload(match { it == "t1" }, any(), any()) } returns DownloadManager.RequestResult.QUEUED
         val (viewModel, provider) = viewModel(
             trackDao = trackDao(pinned = false),
             cache = cache,
@@ -54,8 +54,8 @@ class NowPlayingDownloadTest {
         viewModel.downloadCurrentTrack()
         advanceUntilIdle()
 
-        coVerify { cache.promoteToDownload("t1") }
-        coVerify { downloads.enqueue("t1", any(), 1, true) }
+        coVerify { downloads.requestDownload("t1", any(), any()) }
+        coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
     }
 
     @Test
@@ -74,15 +74,16 @@ class NowPlayingDownloadTest {
         viewModel.downloadCurrentTrack()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { cache.promoteToDownload(any()) }
+        coVerify(exactly = 0) { downloads.requestDownload(any(), any(), any()) }
         coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
     }
 
     @Test
     fun `downloadCurrentTrack skips enqueue when promote already has the file`() = runTest {
-        val cache = mockk<CacheService>()
-        coEvery { cache.promoteToDownload("t1") } returns true
+        val cache = mockk<CacheService>(relaxed = true)
         val downloads = mockk<DownloadManager>(relaxed = true)
+        coEvery { downloads.requestDownload(match { it == "t1" }, any(), any()) } returns
+            DownloadManager.RequestResult.PROMOTED
         val (viewModel, provider) = viewModel(
             trackDao = trackDao(pinned = false),
             cache = cache,
@@ -94,15 +95,16 @@ class NowPlayingDownloadTest {
         viewModel.downloadCurrentTrack()
         advanceUntilIdle()
 
-        coVerify { cache.promoteToDownload("t1") }
+        coVerify { downloads.requestDownload("t1", any(), any()) }
         coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
     }
 
     @Test
     fun `downloadTrack still promotes when the file is only cached`() = runTest {
-        val cache = mockk<CacheService>()
-        coEvery { cache.promoteToDownload("t1") } returns true
+        val cache = mockk<CacheService>(relaxed = true)
         val downloads = mockk<DownloadManager>(relaxed = true)
+        coEvery { downloads.requestDownload(match { it == "t1" }, any(), any()) } returns
+            DownloadManager.RequestResult.PROMOTED
         val dao = mockk<TrackDao>(relaxed = true)
         every { dao.watchTracksByIds(any()) } returns flowOf(emptyList())
         coEvery { dao.getTracksByIds(any()) } returns listOf(
@@ -113,7 +115,7 @@ class NowPlayingDownloadTest {
         viewModel.downloadTrack("t1")
         advanceUntilIdle()
 
-        coVerify { cache.promoteToDownload("t1") }
+        coVerify { downloads.requestDownload("t1", any(), any()) }
         coVerify(exactly = 0) { downloads.enqueue(any(), any(), any(), any()) }
     }
 

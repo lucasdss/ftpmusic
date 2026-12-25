@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.playlist
 
 import com.lucasdss.ftpmusic.app.data.cache.CacheService
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.db.CacheQueueDao
 import com.lucasdss.ftpmusic.app.data.db.PendingPlaylistChangeDao
 import com.lucasdss.ftpmusic.app.data.db.PlaylistDao
@@ -428,13 +429,14 @@ class PlaylistDetailViewModelTest {
                 Track("t2", "Second", duration = 300),
             ),
         )
-        coEvery { cacheService.promoteToDownload(any()) } returns false
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
 
         viewModel.downloadAll()
         advanceUntilIdle()
 
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
-        coVerify { downloadManager.enqueue("t2", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
     }
 
     @Test
@@ -828,7 +830,7 @@ class PlaylistDetailViewModelTest {
         coVerify { playlistDao.upsertAll(match { it.size == 1 && it[0].trackCount == 2 }) }
         coVerify { pendingChangeDao.insert(match { it.changeType == "add_tracks" && it.payload == "t1" }) }
         coVerify { syncWorker.flushNow() }
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
     }
 
     @Test
@@ -845,7 +847,7 @@ class PlaylistDetailViewModelTest {
         // No new entries added — t1 already exists
         coVerify(exactly = 0) { playlistDao.upsertEntries(any()) }
         coVerify(exactly = 0) { pendingChangeDao.insert(any()) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
         assertEquals("Already in playlist", viewModel.toast.value)
     }
 
@@ -867,7 +869,7 @@ class PlaylistDetailViewModelTest {
         // nextPosition = (-1) + 1 = 0
         coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].position == 0 }) }
         coVerify { playlistDao.upsertAll(match { it.size == 1 && it[0].trackCount == 1 }) }
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
     }
 
     @Test
@@ -1011,8 +1013,9 @@ class PlaylistDetailViewModelTest {
         coVerify { playlistDao.upsertAll(match { it.size == 1 && it[0].trackCount == 2 }) }
         coVerify { pendingChangeDao.insert(match { it.changeType == "add_tracks" && it.payload == "t1,t2" }) }
         coVerify { syncWorker.flushNow() }
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
-        coVerify { downloadManager.enqueue("t2", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
+        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
         // Local state updated immediately
         assertEquals(2, viewModel.state.value.tracks.size)
         assertEquals("Song One", viewModel.state.value.tracks[0].title)
@@ -1040,7 +1043,7 @@ class PlaylistDetailViewModelTest {
         coVerify { playlistDao.upsertEntries(match { it.size == 1 && it[0].trackId == "t2" && it[0].position == 1 }) }
         coVerify { playlistDao.upsertAll(match { it.size == 1 && it[0].trackCount == 2 }) }
         coVerify { pendingChangeDao.insert(match { it.changeType == "add_tracks" && it.payload == "t2" }) }
-        coVerify(exactly = 0) { downloadManager.enqueue("t1", any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload("t1", any(), any()) }
         assertEquals(2, viewModel.state.value.tracks.size)
     }
 
@@ -1053,7 +1056,7 @@ class PlaylistDetailViewModelTest {
 
         coVerify(exactly = 0) { playlistDao.upsertEntries(any()) }
         coVerify(exactly = 0) { pendingChangeDao.insert(any()) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test
@@ -1105,7 +1108,7 @@ class PlaylistDetailViewModelTest {
         coVerify(exactly = 0) { playlistDao.upsertEntries(any()) }
         coVerify(exactly = 0) { playlistDao.upsertAll(any()) }
         coVerify(exactly = 0) { pendingChangeDao.insert(any()) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test
@@ -1127,7 +1130,7 @@ class PlaylistDetailViewModelTest {
         advanceUntilIdle()
 
         coVerify { pendingChangeDao.insert(match { it.changeType == "add_tracks" && it.payload == "t1" }) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test

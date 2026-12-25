@@ -28,7 +28,7 @@ class CacheServiceTest {
 
     @Suppress("DEPRECATION")
     private val simpleCache = SimpleCache(tempDir.apply { mkdirs() }, evictor)
-    private val service = CacheService(trackDao, waveformRepo, tempDir, simpleCache, evictor)
+    private val service = CacheService(trackDao, waveformRepo, tempDir, simpleCache, evictor, mockk(relaxed = true))
 
     @After
     fun tearDown() {
@@ -55,7 +55,7 @@ class CacheServiceTest {
         assertNotNull(path)
         assertArrayEquals(data, File(path!!).readBytes())
         coVerify { trackDao.ensureTrackRow(trackId) }
-        coVerify { trackDao.markCachedAsAuto(trackId, any(), any(), any()) }
+        coVerify { trackDao.markCachedAsAuto(trackId, any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -192,7 +192,7 @@ class CacheServiceTest {
         // MET-9: metadata preservation is now structural (INSERT OR IGNORE +
         // cache-column UPDATE), not "copy the entity and hope it is current".
         coVerify { trackDao.ensureTrackRow(trackId) }
-        coVerify { trackDao.markCachedAsAuto(trackId, any(), any(), any()) }
+        coVerify { trackDao.markCachedAsAuto(trackId, any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackDao.upsert(any()) }
         coVerify(exactly = 0) { trackDao.update(any()) }
     }

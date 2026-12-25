@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -53,6 +54,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -79,6 +82,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasdss.ftpmusic.app.R
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
+import com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
 import com.lucasdss.ftpmusic.app.playback.BatteryOptimizationHelper
 import com.lucasdss.ftpmusic.app.playback.DefaultMusicRoleHelper
 import com.lucasdss.ftpmusic.app.ui.LocalFtpColors
@@ -117,6 +121,7 @@ import com.lucasdss.ftpmusic.app.ui.textLabelL
 import com.lucasdss.ftpmusic.app.ui.textLabelM
 import com.lucasdss.ftpmusic.app.ui.textLabelS
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorageSettingsScreen(
     onBack: () -> Unit = {},
@@ -127,7 +132,9 @@ fun StorageSettingsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val qualityPrompt by viewModel.downloadQualityPrompt.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showQualitySheet by remember { mutableStateOf(false) }
 
     SettingsPageScaffold(title = stringResource(R.string.settings_page_storage), onBack = onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -173,6 +180,22 @@ fun StorageSettingsScreen(
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = LocalFtpColors.current.navUnselected, modifier = Modifier.size(iconSmall()))
                 }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Download quality (ADR-0197)
+            SectionLabel(stringResource(R.string.settings_download_quality))
+            SectionCard(
+                Modifier
+                    .settingsScrollAnchor(SettingsAnchors.DOWNLOAD_QUALITY, scrollToAnchor)
+                    .clickable { showQualitySheet = true }
+                    .testTag("settings_download_quality"),
+            ) {
+                SectionRow(
+                    stringResource(R.string.settings_download_quality),
+                    stringResource(state.downloadQuality.labelRes),
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -361,6 +384,130 @@ fun StorageSettingsScreen(
                     },
                     onDismiss = { showClearCoverArtConfirm = false },
                 )
+            }
+        }
+    }
+
+    if (showQualitySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQualitySheet = false },
+            containerColor = LocalFtpColors.current.surface,
+            shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacingL())
+                    .padding(bottom = spacingXL()),
+            ) {
+                Text(
+                    stringResource(R.string.settings_download_quality),
+                    color = Color.White,
+                    fontSize = textHeadingL(),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = spacingXL(), bottom = spacingM()),
+                )
+                DownloadQuality.entries.forEach { q ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showQualitySheet = false
+                                viewModel.setDownloadQuality(q)
+                            }
+                            .padding(vertical = spacingM())
+                            .testTag("settings_download_quality_${q.key}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = state.downloadQuality == q,
+                            onClick = {
+                                showQualitySheet = false
+                                viewModel.setDownloadQuality(q)
+                            },
+                        )
+                        Spacer(Modifier.width(spacingM()))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(q.labelRes),
+                                color = Color.White,
+                                fontSize = textHeadingS(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                stringResource(q.hintRes),
+                                color = LocalFtpColors.current.muted,
+                                fontSize = textLabelM(),
+                            )
+                        }
+                    }
+                    SectionDivider()
+                }
+            }
+        }
+    }
+
+    qualityPrompt?.let { prompt ->
+        DownloadQualityRedownloadSheet(
+            prompt = prompt,
+            onConfirm = { viewModel.confirmRedownload() },
+            onDismiss = { viewModel.dismissRedownload() },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadQualityRedownloadSheet(
+    prompt: DownloadQualityPrompt,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LocalFtpColors.current.surface,
+        shape = RoundedCornerShape(topStart = spacingXL(), topEnd = spacingXL()),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacingL())
+                .padding(top = spacingXL(), bottom = spacingXL()),
+        ) {
+            Text(
+                stringResource(R.string.settings_download_quality_redownload_title),
+                color = Color.White,
+                fontSize = textHeadingL(),
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(
+                    R.string.settings_download_quality_redownload_msg,
+                    stringResource(prompt.quality.labelRes),
+                    prompt.count,
+                ),
+                color = Color(0xFFAAAAAA),
+                fontSize = textBodyM(),
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacingS())) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalFtpColors.current.muted),
+                    border = BorderStroke(1.dp, Color(0xFF333333)),
+                ) { Text(stringResource(R.string.settings_download_quality_keep)) }
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f).testTag("settings_download_quality_redownload_confirm"),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_download_quality_redownload_confirm, prompt.count),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }

@@ -250,6 +250,21 @@
     <string name="settings_storage_clear_cover">Clear cover art cache</string>
     <string name="settings_storage_quota_mb">%1$d MB</string>
 
+    <!-- Download quality (ADR-0197) -->
+    <string name="settings_download_quality">Download quality</string>
+    <string name="settings_download_quality_original">Original</string>
+    <string name="settings_download_quality_high">High</string>
+    <string name="settings_download_quality_standard">Standard</string>
+    <string name="settings_download_quality_saver">Saver</string>
+    <string name="settings_download_quality_original_hint">Original files from the server (largest)</string>
+    <string name="settings_download_quality_high_hint">Up to 320 kbps</string>
+    <string name="settings_download_quality_standard_hint">Up to 160 kbps</string>
+    <string name="settings_download_quality_saver_hint">Up to 96 kbps (smallest)</string>
+    <string name="settings_download_quality_redownload_title">Download quality changed</string>
+    <string name="settings_download_quality_redownload_msg">New downloads will use %1$s. Re-download existing downloads (%2$d) at this quality?</string>
+    <string name="settings_download_quality_redownload_confirm">Re-download %1$d</string>
+    <string name="settings_download_quality_keep">Keep existing</string>
+
     <!-- Playback page (smoke + continuous) -->
     <string name="settings_playback_queue_journal">Queue Journal</string>
     <string name="settings_playback_continuous">Continuous Play</string>

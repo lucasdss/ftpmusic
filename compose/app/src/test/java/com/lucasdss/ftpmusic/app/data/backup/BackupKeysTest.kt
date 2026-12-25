@@ -20,4 +20,10 @@ class BackupKeysTest {
         assertTrue(SecureStorage.KEY_USERNAME in BackupKeys.PREF_KEYS)
         assertFalse(SecureStorage.KEY_URL in BackupKeys.SECRET_KEYS)
     }
+
+    @Test
+    fun `download quality is a pref backed up but not a secret`() {
+        assertTrue(SecureStorage.KEY_DOWNLOAD_QUALITY in BackupKeys.PREF_KEYS)
+        assertFalse(SecureStorage.KEY_DOWNLOAD_QUALITY in BackupKeys.SECRET_KEYS)
+    }
 }

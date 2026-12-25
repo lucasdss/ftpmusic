@@ -1002,10 +1002,23 @@ class MixDetailViewModel @Inject constructor(
     fun downloadTrack(track: Track) {
         viewModelScope.launch {
             try {
-                if (cacheService.promoteToDownload(track.id)) return@launch
-                downloadManager.enqueue(track.id, buildStreamUrl(track.id), priority = 1)
+                val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                    storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY),
+                )
+                downloadManager.requestDownload(track.id, buildDownloadUrl(track.id, quality), quality)
             } catch (_: Exception) {}
         }
+    }
+
+    /** Download URL at the current global ceiling (ADR-0197). */
+    private fun buildDownloadUrl(
+        trackId: String,
+        quality: com.lucasdss.ftpmusic.app.data.cache.DownloadQuality,
+    ): String {
+        val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
+        val username = storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_USERNAME) ?: ""
+        val password = storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_PASSWORD) ?: ""
+        return authHelper.buildStreamUrl(base, trackId, username, password, maxBitRate = quality.maxBitRate)
     }
 
     /** Download all mix tracks. */
@@ -1024,10 +1037,18 @@ class MixDetailViewModel @Inject constructor(
                         trackNumber = t.trackNumber,
                         coverArt = t.coverArt,
                     )
-                    if (cacheService.promoteToDownload(t.id)) {
-                        if (!_downloadedTrackIds.contains(t.id)) _downloadedTrackIds.add(t.id)
-                    } else {
-                        downloadManager.enqueue(t.id, buildStreamUrl(t.id), priority = 1)
+                    val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                        storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_DOWNLOAD_QUALITY),
+                    )
+                    val result = downloadManager.requestDownload(
+                        t.id,
+                        buildDownloadUrl(t.id, quality),
+                        quality,
+                    )
+                    if (result == com.lucasdss.ftpmusic.app.data.cache.DownloadManager.RequestResult.PROMOTED &&
+                        !_downloadedTrackIds.contains(t.id)
+                    ) {
+                        _downloadedTrackIds.add(t.id)
                     }
                 } catch (_: Exception) {}
             }

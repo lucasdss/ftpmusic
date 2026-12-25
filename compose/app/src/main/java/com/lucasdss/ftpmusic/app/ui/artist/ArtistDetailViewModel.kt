@@ -773,13 +773,17 @@ class ArtistDetailViewModel @Inject constructor(
 
     private suspend fun downloadTrackInternal(track: Track) {
         try {
-            if (cacheService.promoteToDownload(track.id)) {
+            val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+            )
+            val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
+            val url = auth.buildStreamUrl(base, track.id, username, password, maxBitRate = quality.maxBitRate)
+            val result = downloadManager.requestDownload(track.id, url, quality)
+            if (result == com.lucasdss.ftpmusic.app.data.cache.DownloadManager.RequestResult.PROMOTED) {
                 if (!_downloadedTrackIds.contains(track.id)) _downloadedTrackIds.add(track.id)
                 _queuedTrackIds.remove(track.id)
                 return
             }
-            val streamUrl = buildStreamUrl(track.id)
-            downloadManager.enqueue(track.id, streamUrl, priority = 1)
             if (track.id !in _queuedTrackIds) _queuedTrackIds.add(track.id)
             // Poll Room until download lands so badge does not stick on "queued".
             viewModelScope.launch {

@@ -34,6 +34,9 @@ class DownloadManagerBranchTest {
         cacheService,
         mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
         context,
+    mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true),
+    mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true),
+    com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
     )
 
     private fun constraints(manager: DownloadManager): Boolean {
@@ -195,7 +198,7 @@ class DownloadManagerBranchTest {
     fun `checkConstraints false when offline mode enabled`() {
         val offline = mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true)
         every { offline.isOfflineEnabled() } returns true
-        val mgr = DownloadManager(dao, cacheService, offline, context)
+        val mgr = DownloadManager(dao, cacheService, offline, context, mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true), mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true), com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),)
         assertFalse(constraints(mgr))
     }
 
@@ -321,6 +324,9 @@ class DownloadManagerBranchTest {
                 cacheService,
                 mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
                 context,
+            mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true),
+            mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true),
+            com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
             )
         coEvery { dao.getNextPendingByPriority(any()) } returns null
         try {

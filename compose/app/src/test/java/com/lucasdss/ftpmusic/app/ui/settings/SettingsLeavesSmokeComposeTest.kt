@@ -39,6 +39,7 @@ class SettingsLeavesSmokeComposeTest {
         every { vm.shareDiagnosticsEvents } returns emptyFlow()
         every { vm.appUpdateEvents } returns emptyFlow()
         every { vm.appVersionLabel() } returns "1.0"
+        every { vm.downloadQualityPrompt } returns MutableStateFlow(null)
         return vm
     }
 
@@ -150,6 +151,57 @@ class SettingsLeavesSmokeComposeTest {
         composeRule.onNodeWithTag("settings_anchor_clear_cache").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.settings_storage_clear_cache))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `storage leaf shows download quality row with current level`() {
+        val vm = mockViewModel(SettingsUiState(downloadQuality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH))
+        composeRule.setContent {
+            StorageSettingsScreen(
+                viewModel = vm,
+                scrollToAnchor = SettingsAnchors.DOWNLOAD_QUALITY,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_page_storage)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_download_quality_high))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `storage leaf anchors at download quality`() {
+        val vm = mockViewModel(SettingsUiState(downloadQuality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER))
+        composeRule.setContent {
+            StorageSettingsScreen(
+                viewModel = vm,
+                scrollToAnchor = SettingsAnchors.DOWNLOAD_QUALITY,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_download_quality_saver))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `storage leaf shows redownload prompt when downloads exist`() {
+        val vm = mockViewModel()
+        every { vm.downloadQualityPrompt } returns MutableStateFlow(
+            DownloadQualityPrompt(
+                quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+                count = 3,
+            ),
+        )
+        composeRule.setContent {
+            StorageSettingsScreen(viewModel = vm)
+        }
+        composeRule.waitForIdle()
+        // ModalBottomSheet renders in a separate dialog window; keep this a
+        // semantics smoke check (the button wiring is covered in
+        // StorageSettingsScreen's own unit if added, and SettingsViewModelTest
+        // covers confirmRedownload's behaviour).
+        composeRule.onNodeWithTag("settings_download_quality_redownload_confirm").assertIsDisplayed()
     }
 
     @Test

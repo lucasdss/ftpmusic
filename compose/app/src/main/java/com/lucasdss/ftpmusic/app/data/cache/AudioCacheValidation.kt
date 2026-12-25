@@ -105,6 +105,48 @@ object AudioCacheValidation {
     }
 
     /**
+     * Compact container format token derived from the file header magic
+     * (ADR-0197 DownloadRow subtitle). Null when the payload has no
+     * recognized audio magic (exotic codec / legacy row → size only).
+     */
+    fun codecOf(file: File): String? {
+        if (!file.exists() || !file.isFile || file.length() < 4) return null
+        return try {
+            val len = file.length().coerceAtMost(512).toInt()
+            val header = ByteArray(len)
+            RandomAccessFile(file, "r").use { raf ->
+                val read = raf.read(header)
+                if (read < 4) return null
+                codecOfBytes(if (read == header.size) header else header.copyOf(read))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Header-magic codec token; see [codecOf]. */
+    fun codecOfBytes(header: ByteArray): String? {
+        if (header.size < 4) return null
+        val four = String(header, 0, 4, ASCII)
+        if (four.startsWith("ID3")) return "MP3"
+        if (header[0] == 0xFF.toByte() && (header[1].toInt() and 0xE0) == 0xE0) return "MP3"
+        if (four == "fLaC") return "FLAC"
+        if (four == "OggS") return "OGG"
+        if (four == "wvpk") return "WV"
+        if (header.size >= 12 && four == "FORM") {
+            val formType = String(header, 8, 4, ASCII)
+            if (formType == "AIFF" || formType == "AIFC") return "AIFF"
+        }
+        if (header.size >= 12 && four == "RIFF" &&
+            String(header, 8, 4, ASCII) == "WAVE"
+        ) {
+            return "WAV"
+        }
+        if (header.size >= 8 && String(header, 4, 4, ASCII) == "ftyp") return "M4A"
+        return null
+    }
+
+    /**
      * Soft Content-Type gate for download responses. Unknown/empty/octet-stream
      * pass through (magic check is authoritative). Explicit non-audio types fail
      * except common m4a/flac server mislabels.

@@ -159,6 +159,58 @@ class ConfigBackupRestoreRoundTripTest {
     }
 
     @Test
+    fun `download quality pref round-trips and unknown value falls back to Original`() = runBlocking {
+        for (level in com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.entries) {
+            every { storage.read(any()) } answers {
+                when (firstArg<String>()) {
+                    SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")
+                    SecureStorage.KEY_USERNAME -> SecretRead.Ok("alice")
+                    SecureStorage.KEY_DOWNLOAD_QUALITY -> SecretRead.Ok(level.key)
+                    else -> SecretRead.Missing
+                }
+            }
+            val out = File(context.cacheDir, "dq-${level.key}-${System.currentTimeMillis()}.zip")
+            val result = service().exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null)
+            assertTrue("export failed for ${level.key}: $result", result is BackupExportResult.Ok)
+            val staging = File(context.cacheDir, "dq-stage-${level.key}-${System.currentTimeMillis()}")
+            staging.mkdirs()
+            val extracted = out.inputStream().use { BackupZipExtractor.extract(it, staging) }
+            assertTrue(extracted is BackupZipExtractor.Result.Ok)
+            val prefs = org.json.JSONObject(
+                File((extracted as BackupZipExtractor.Result.Ok).root, ConfigBackupService.ENTRY_PREFS).readText(),
+            )
+            val key = SecureStorage.KEY_DOWNLOAD_QUALITY
+            assertTrue("expected $key in prefs", prefs.has(key))
+            assertEquals(level.key, prefs.optString(key))
+            assertEquals(level, com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(prefs.optString(key)))
+        }
+
+        // Unknown / corrupt value in an old backup parses to Original (the default).
+        every { storage.read(any()) } answers {
+            when (firstArg<String>()) {
+                SecureStorage.KEY_URL -> SecretRead.Ok("https://music.example")
+                SecureStorage.KEY_USERNAME -> SecretRead.Ok("alice")
+                SecureStorage.KEY_DOWNLOAD_QUALITY -> SecretRead.Ok("lossless-2000")
+                else -> SecretRead.Missing
+            }
+        }
+        val out = File(context.cacheDir, "dq-unknown-${System.currentTimeMillis()}.zip")
+        assertTrue(service().exportToUri(Uri.fromFile(out), includeSecrets = false, passphrase = null) is BackupExportResult.Ok)
+        val staging = File(context.cacheDir, "dq-unknown-stage-${System.currentTimeMillis()}")
+        staging.mkdirs()
+        val extracted = out.inputStream().use { BackupZipExtractor.extract(it, staging) }
+        assertTrue(extracted is BackupZipExtractor.Result.Ok)
+        val prefs = org.json.JSONObject(
+            File((extracted as BackupZipExtractor.Result.Ok).root, ConfigBackupService.ENTRY_PREFS).readText(),
+        )
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(prefs.optString(SecureStorage.KEY_DOWNLOAD_QUALITY)),
+        )
+        assertEquals(SecureStorage.KEY_DOWNLOAD_QUALITY, "download_quality")
+    }
+
+    @Test
     fun `export with secrets writes decryptable secrets blob`() = runBlocking {
         every { storage.read(any()) } answers {
             when (firstArg<String>()) {

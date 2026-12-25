@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.data.network
 
+import com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -74,5 +75,46 @@ class SubsonicAuthHelperTest {
         val first = helper.buildCoverArtUrl("https://a.example", "user", "pass", "ca-42", 300)
         val second = helper.buildCoverArtUrl("https://a.example", "user", "pass", "ca-42", 300)
         assertEquals(first, second)
+    }
+
+    @Test
+    fun `default buildStreamUrl keeps stream baseline 320 and never emits format`() {
+        val url = helper.buildStreamUrl("https://s.example", "t1", "u", "p")
+        assertTrue(url.contains("maxBitRate=320"))
+        assertFalse(url.contains("format="))
+    }
+
+    @Test
+    fun `Original omits maxBitRate and format params`() {
+        val url = helper.buildStreamUrl(
+            "https://s.example", "t1", "u", "p",
+            maxBitRate = DownloadQuality.ORIGINAL.maxBitRate,
+        )
+        assertFalse(url.contains("maxBitRate"))
+        assertFalse(url.contains("format="))
+        assertTrue(url.contains("id=t1"))
+        assertTrue(url.endsWith("&c=ftpmusic&f=json"))
+    }
+
+    @Test
+    fun `High Standard Saver emit the matching maxBitRate`() {
+        val expected = mapOf(
+            DownloadQuality.HIGH to 320,
+            DownloadQuality.STANDARD to 160,
+            DownloadQuality.SAVER to 96,
+        )
+        for ((q, rate) in expected) {
+            val url = helper.buildStreamUrl("https://s.example", "t1", "u", "p", maxBitRate = q.maxBitRate)
+            assertTrue(url.contains("maxBitRate=$rate"))
+            assertFalse(url.contains("maxBitRate=null"))
+            assertFalse(url.contains("format="))
+        }
+    }
+
+    @Test
+    fun `buildStreamUrlStable is unchanged by quality support`() {
+        val url = helper.buildStreamUrlStable("https://s.example", "t1", "u", "p", 320)
+        assertTrue(url.contains("maxBitRate=320"))
+        assertFalse(url.contains("format="))
     }
 }

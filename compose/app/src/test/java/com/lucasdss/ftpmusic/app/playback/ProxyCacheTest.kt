@@ -51,7 +51,7 @@ class ProxyCacheTest {
             coEvery { trackDao.getRecentlyPlayedCached(any()) } returns emptyList()
 
             val cacheService =
-                CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), tmpDir, simpleCache, evictor)
+                CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), tmpDir, simpleCache, evictor, mockk(relaxed = true))
             val trackId = "cached-track-1"
             val data = fakeAudioBytes()
 

@@ -300,16 +300,16 @@ class ConfigRestoreServiceTest {
             password = "secret",
         )
         every {
-            authHelper.buildStreamUrl(any(), any(), any(), any())
+            authHelper.buildStreamUrl(any(), any(), any(), any(), maxBitRate = any())
         } returns "https://example.com/stream?id=track-1"
-        coEvery { downloadManager.enqueue(any(), any(), any(), any()) } just Runs
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns DownloadManager.RequestResult.QUEUED
         coEvery { trackDao.markDownloadIntent(any()) } just Runs
 
         service.healPendingDownloadsAfterInit()
 
         coVerify { trackDao.markDownloadIntent("track-1") }
         coVerify {
-            downloadManager.enqueue("track-1", "https://example.com/stream?id=track-1", 1, true)
+            downloadManager.requestDownload("track-1", "https://example.com/stream?id=track-1", any())
         }
         assertFalse(pendingStore.hasPendingHeal())
     }
@@ -327,9 +327,80 @@ class ConfigRestoreServiceTest {
         service.healPendingDownloadsAfterInit()
 
         coVerify { trackDao.markDownloadIntent("track-2") }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
         assertTrue(pendingStore.hasPendingHeal())
         assertTrue(pendingStore.peekPendingDownloadIds() == listOf("track-2"))
+    }
+
+    @Test
+    fun `heal with Original quality omits maxBitRate and passes level`() = runBlocking {
+        pendingStore.setPendingDownloadIds(listOf("track-3"))
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "original"
+        every { serverConfigStore.initialize(force = false) } returns ServerConfig(
+            url = "https://example.com",
+            username = "u",
+            password = "secret",
+        )
+        every {
+            authHelper.buildStreamUrl(any(), any(), any(), any(), maxBitRate = null)
+        } returns "https://example.com/rest/stream?id=track-3"
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns DownloadManager.RequestResult.QUEUED
+        coEvery { trackDao.markDownloadIntent(any()) } just Runs
+
+        service.healPendingDownloadsAfterInit()
+
+        verify {
+            authHelper.buildStreamUrl(
+                "https://example.com",
+                "track-3",
+                "u",
+                "secret",
+                maxBitRate = null,
+            )
+        }
+        coVerify {
+            downloadManager.requestDownload(
+                "track-3",
+                "https://example.com/rest/stream?id=track-3",
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            )
+        }
+        assertFalse(pendingStore.hasPendingHeal())
+    }
+
+    @Test
+    fun `heal with SAVER quality passes 96 kbps limit`() = runBlocking {
+        pendingStore.setPendingDownloadIds(listOf("track-4"))
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+        every { serverConfigStore.initialize(force = false) } returns ServerConfig(
+            url = "https://example.com",
+            username = "u",
+            password = "secret",
+        )
+        every {
+            authHelper.buildStreamUrl(any(), any(), any(), any(), maxBitRate = 96)
+        } returns "https://example.com/rest/stream?id=track-4&maxBitRate=96"
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns DownloadManager.RequestResult.QUEUED
+        coEvery { trackDao.markDownloadIntent(any()) } just Runs
+
+        service.healPendingDownloadsAfterInit()
+
+        verify {
+            authHelper.buildStreamUrl(
+                "https://example.com",
+                "track-4",
+                "u",
+                "secret",
+                maxBitRate = 96,
+            )
+        }
+        coVerify {
+            downloadManager.requestDownload(
+                "track-4",
+                "https://example.com/rest/stream?id=track-4&maxBitRate=96",
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
+            )
+        }
     }
 
     private fun writeZip(

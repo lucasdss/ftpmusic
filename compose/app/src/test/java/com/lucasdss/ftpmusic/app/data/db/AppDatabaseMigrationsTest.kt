@@ -757,6 +757,14 @@ class AppDatabaseMigrationsTest {
     }
 
     @Test
+    fun `migration 76 to 77 adds download quality and codec columns`() {
+        run(AppDatabase.MIGRATION_76_77)
+        verify(exactly = 1) { db.execSQL("ALTER TABLE tracks ADD COLUMN download_quality TEXT") }
+        verify(exactly = 1) { db.execSQL("ALTER TABLE tracks ADD COLUMN cached_format TEXT") }
+        verify(exactly = 1) { db.execSQL("ALTER TABLE cache_queue_items ADD COLUMN requested_quality TEXT") }
+    }
+
+    @Test
     fun `FTS5 callback creates table on create and open`() {
         AppDatabase.FTS5_CALLBACK.onCreate(db)
         AppDatabase.FTS5_CALLBACK.onOpen(db)
@@ -789,6 +797,10 @@ class AppDatabaseMigrationsTest {
         assertEquals(74, AppDatabase.ALL_MIGRATIONS_74.last().endVersion)
         assertEquals(75, AppDatabase.ALL_MIGRATIONS_75.last().endVersion)
         assertEquals(76, AppDatabase.ALL_MIGRATIONS_76.last().endVersion)
+        assertEquals(77, AppDatabase.ALL_MIGRATIONS_77.last().endVersion)
+        assertEquals(76, AppDatabase.MIGRATION_76_77.startVersion)
+        assertEquals(77, AppDatabase.MIGRATION_76_77.endVersion)
+        assertEquals(AppDatabase.ALL_MIGRATIONS_76.size + 1, AppDatabase.ALL_MIGRATIONS_77.size)
         // Referencing every array ensures the construction lines are covered
         val all = listOf(
             AppDatabase.ALL_MIGRATIONS_10, AppDatabase.ALL_MIGRATIONS_11,
@@ -824,9 +836,9 @@ class AppDatabaseMigrationsTest {
             AppDatabase.ALL_MIGRATIONS_70, AppDatabase.ALL_MIGRATIONS_71,
             AppDatabase.ALL_MIGRATIONS_72, AppDatabase.ALL_MIGRATIONS_73,
             AppDatabase.ALL_MIGRATIONS_74, AppDatabase.ALL_MIGRATIONS_75,
-            AppDatabase.ALL_MIGRATIONS_76,
+            AppDatabase.ALL_MIGRATIONS_76, AppDatabase.ALL_MIGRATIONS_77,
         )
-        assertEquals(67, all.size)
+        assertEquals(68, all.size)
         for (m in all) {
             assertEquals(m.first().startVersion + m.size, m.last().endVersion)
         }

@@ -161,8 +161,11 @@ class PlaylistRepository @Inject constructor(
         // playlist is always ready to play (respects the auto-download toggle,
         // mirroring PlaylistDetailViewModel.syncFromServer).
         if (autoDownload) {
+            val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+            )
             for (tid in entryEntities.map { it.trackId }) {
-                downloadManager.enqueue(tid, buildStreamUrl(tid), priority = 1)
+                downloadManager.requestDownload(tid, buildStreamUrl(tid, quality), quality)
             }
         }
         if (trackEntities.isNotEmpty()) trackDao.upsertTracksPreserveCache(trackEntities)
@@ -178,11 +181,17 @@ class PlaylistRepository @Inject constructor(
         )
     }
 
-    private fun buildStreamUrl(trackId: String): String {
+    private fun buildStreamUrl(
+        trackId: String,
+        quality: com.lucasdss.ftpmusic.app.data.cache.DownloadQuality =
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+            ),
+    ): String {
         val base = DynamicBaseUrl.url.trimEnd('/')
         val username = storage.get(SecureStorage.KEY_USERNAME) ?: ""
         val password = storage.get(SecureStorage.KEY_PASSWORD) ?: ""
-        return auth.buildStreamUrl(base, trackId, username, password)
+        return auth.buildStreamUrl(base, trackId, username, password, maxBitRate = quality.maxBitRate)
     }
 
     /**

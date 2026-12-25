@@ -1672,11 +1672,14 @@ class LibraryViewModel @Inject constructor(
                     storage.get(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS)?.toBooleanStrictOrNull() ?: true
                 if (autoDownload && added > 0) {
                     val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
+                    val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                        storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+                    )
                     distinctIds.forEach { tid ->
-                        downloadManager.enqueue(
+                        downloadManager.requestDownload(
                             tid,
-                            authHelper.buildStreamUrl(base, tid, username(), password()),
-                            priority = 1,
+                            authHelper.buildStreamUrl(base, tid, username(), password(), maxBitRate = quality.maxBitRate),
+                            quality,
                         )
                     }
                 }
@@ -2822,9 +2825,16 @@ class LibraryViewModel @Inject constructor(
                     "playnext" -> tracks.zip(urls).reversed().forEach { (t, u) -> playbackManager.playNext(t, u) }
 
                     "download" -> if (com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.isConfigured()) {
+                        val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                            storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+                        )
                         tracks.forEach { t ->
                             try {
-                                downloadManager.enqueue(t.id, baseUrl + "/rest/stream?id=" + t.id, priority = 1)
+                                downloadManager.requestDownload(
+                                    t.id,
+                                    authHelper.buildStreamUrl(baseUrl, t.id, username(), password(), maxBitRate = quality.maxBitRate),
+                                    quality,
+                                )
                             } catch (_: Exception) {}
                         }
                     } else {

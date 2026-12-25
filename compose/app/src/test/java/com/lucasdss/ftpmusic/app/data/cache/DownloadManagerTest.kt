@@ -19,6 +19,9 @@ class DownloadManagerTest {
             cacheService,
             mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
             context,
+            mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true),
+        mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true),
+        com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
         )
 
     @Test
@@ -313,11 +316,23 @@ class DownloadManagerTest {
             isDownload = false,
         )
         coEvery { cacheService.isPlayableCached("tr-7") } returns true
-        coEvery { cacheService.promoteToDownload("tr-7") } returns true
+        val trackDao = mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true)
+        coEvery { trackDao.getTrack("tr-7") } returns null
+        val m = DownloadManager(
+            dao,
+            cacheService,
+            mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
+            context,
+            trackDao,
+            mockk(relaxed = true),
+            com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
+        )
+        coEvery { cacheService.promoteToDownload("tr-7", any()) } returns true
 
-        manager.enqueue("tr-7", "http://d", priority = 1)
+        m.enqueue("tr-7", "http://d", priority = 1)
 
-        coVerify { cacheService.promoteToDownload("tr-7") }
+        coVerify { cacheService.promoteToDownload("tr-7", any()) }
+        coVerify { dao.updateRequestedQuality(eq(6), any()) }
         coVerify { dao.markAsDownload(6) }
         coVerify(exactly = 0) { dao.updateStatus(any(), "pending") }
         coVerify(exactly = 0) { dao.insertIgnore(any()) }
@@ -352,7 +367,7 @@ class DownloadManagerTest {
             priority = 2,
             isDownload = false,
         )
-        coEvery { cacheService.promoteToDownload("tr-8") } returns false // content evicted
+        coEvery { cacheService.promoteToDownload("tr-8", any()) } returns false // content evicted
 
         manager.enqueue("tr-8", "http://e", priority = 1)
 
@@ -380,6 +395,9 @@ class DownloadManagerTest {
                 cacheService,
                 mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
                 context,
+            mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true),
+            mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true),
+            com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
             )
         try {
             mgr.start()
@@ -406,6 +424,9 @@ class DownloadManagerTest {
                 cacheService,
                 mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true),
                 context,
+            mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true),
+            mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true),
+            com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),
             )
         try {
             val stale = File(tmpDir, "stale.tmp").apply { writeText("x") }
@@ -430,7 +451,7 @@ class DownloadManagerTest {
     fun `worker skips even urgent priority-0 items while offline mode is on`() {
         val offline = mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true)
         every { offline.isOfflineEnabled() } returns true
-        val mgr = DownloadManager(dao, cacheService, offline, context)
+        val mgr = DownloadManager(dao, cacheService, offline, context, mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true), mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true), com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),)
         every { cacheService.tempDirectory } returns File(System.getProperty("java.io.tmpdir"))
         coEvery { dao.getNextPendingByPriority(0) } returns CacheQueueItemEntity(
             id = 99,
@@ -470,7 +491,7 @@ class DownloadManagerTest {
             wifiOrEthernet = true,
         )
         com.lucasdss.ftpmusic.app.di.NetworkAvailabilityHolder.resetForTests(true)
-        val mgr = DownloadManager(dao, cacheService, offline, context)
+        val mgr = DownloadManager(dao, cacheService, offline, context, mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true), mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true), com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),)
         every { cacheService.tempDirectory } returns File(System.getProperty("java.io.tmpdir"))
         coEvery { dao.getNextPendingByPriority(0) } returns CacheQueueItemEntity(
             id = 97,
@@ -494,7 +515,7 @@ class DownloadManagerTest {
     fun `worker processes urgent priority-0 items when online`() {
         val offline = mockk<com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager>(relaxed = true)
         every { offline.isOfflineEnabled() } returns false
-        val mgr = DownloadManager(dao, cacheService, offline, context)
+        val mgr = DownloadManager(dao, cacheService, offline, context, mockk<com.lucasdss.ftpmusic.app.data.db.TrackDao>(relaxed = true), mockk<com.lucasdss.ftpmusic.app.data.security.SecureStorage>(relaxed = true), com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper(),)
         val item = CacheQueueItemEntity(id = 98, trackId = "urgent", remoteUrl = "http://x", priority = 0)
         every { cacheService.tempDirectory } returns File(System.getProperty("java.io.tmpdir"))
         // Pick the item once, then idle — avoids respawning download coroutines

@@ -42,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtPaletteCacheEntity::class,
         // search_fts is FTS5 managed outside Room entities (ADR 0084) — see FTS5_CALLBACK
     ],
-    version = 76,
+    version = 77,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -72,7 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Keep in sync with `@Database(version = …)`. Used by config backup/restore. */
-        const val VERSION = 76
+        const val VERSION = 77
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -1470,6 +1470,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
         val ALL_MIGRATIONS_76 = ALL_MIGRATIONS_75 + MIGRATION_75_76
+
+        /** ADR-0197: download quality level, detected codec and in-flight requested level. */
+        val MIGRATION_76_77 = object : Migration(76, 77) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE tracks ADD COLUMN download_quality TEXT")
+                database.execSQL("ALTER TABLE tracks ADD COLUMN cached_format TEXT")
+                database.execSQL("ALTER TABLE cache_queue_items ADD COLUMN requested_quality TEXT")
+            }
+        }
+        val ALL_MIGRATIONS_77 = ALL_MIGRATIONS_76 + MIGRATION_76_77
 
         /**
          * Fresh installs + repair: create FTS5 (not a Room entity).

@@ -29,6 +29,20 @@
 
 - **Cover Art Cache Quota**: User-configurable maximum storage (in MB) for cached cover art on disk. Default 300MB. Evicted via LRU by last-modified time when writing a new file exceeds the cap. Separate from audio Cache Quota.
 
+## Download Quality (ADR-0197)
+
+- **Download Quality**: User-selected transcode ceiling for explicit downloads, sent to Navidrome as `maxBitRate`. Four ordered levels: Original (no cap), High (320 kbps), Standard (160 kbps), Saver (96 kbps). Default is Original. Stored in `SecureStorage` key `download_quality`.
+  _Avoid_: Bitrate setting, audio quality (ambiguous with playback equalizer)
+- **Stream Baseline**: Fixed quality for auto-cache/stream writes — always High (320 kbps), independent of the Download Quality setting. Changing Download Quality never re-fetches auto-cached tracks; it only prompts to re-download explicit Downloads.
+  _Avoid_: Stream quality setting
+- **Requested Quality**: The level a cache queue item was enqueued with, persisted on `cache_queue_items.requested_quality` and copied to `tracks.download_quality` on completion. Null for legacy rows → falls back to the current Download Quality for downloads, High for streams.
+  _Avoid_: Target quality
+- **Stored Quality**: `tracks.download_quality` — the level of the file actually on disk (promoted auto-cache keeps the level it was written at; an explicit download records the level it requested). Null on pre-v77 rows (unknown/legacy).
+- **Stored Format**: `tracks.cached_format` — container token sniffed from the cached file header (MP3, FLAC, OGG, M4A, WAV, AIFF, WV) for the Downloads list subtitle; null when the header is not a recognized audio container.
+- **Promotion**: Converting an auto-cached track into a Download without re-fetching when the cached level already satisfies the requested one and the file is playable; otherwise the cached file is replaced by a fresh download at the requested level (re-fetch).
+  _Avoid_: Upgrade (implies only higher quality)
+- **Re-download**: Explicit refresh of already-downloaded tracks after the user changes Download Quality and confirms the prompt (only shown when downloads exist).
+
 ## Metadata Sync
 
 - **Metadata Sync**: Background pipeline that fetches and caches library structure (albums, artists, genres, album tracks) from the Subsonic server for offline availability. Runs on first install, on user Resync, and periodically via WorkManager at the Settings Sync Interval (default 12h): **DELTA** (newest albums upsert) normally, **FULL** catalog replace about every 7 days. Not to be confused with playlist sync or lyrics sync.

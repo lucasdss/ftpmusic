@@ -102,12 +102,12 @@ class PlaylistRepositoryBranchTest {
         )
         coEvery { api.getPlaylist(any(), id = "pl-1") } returns response
         repo.importPlaylist("pl-1")
-        coVerify(exactly = 1) { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify(exactly = 1) { downloadManager.requestDownload("t1", any(), any()) }
 
         every { storage.get(com.lucasdss.ftpmusic.app.data.security.SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS) } returns
             "garbage"
         repo.importPlaylist("pl-1")
-        coVerify(exactly = 2) { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify(exactly = 2) { downloadManager.requestDownload("t1", any(), any()) }
     }
 
     @Test

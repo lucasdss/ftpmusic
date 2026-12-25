@@ -3899,8 +3899,8 @@ class LibraryViewModelTest {
 
         coVerify { playlistRepo.addToPlaylist("new-1", listOf("t1", "t2")) }
         // Auto-download mirrors PlaylistDetailViewModel when the setting is on
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
-        coVerify { downloadManager.enqueue("t2", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
         // Local list refreshed from DB with the new track count
         assertEquals(2, viewModel.state.value.playlists.firstOrNull { it.id == "new-1" }?.trackCount)
     }
@@ -3914,7 +3914,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { playlistRepo.addToPlaylist(any(), any()) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test
@@ -3931,7 +3931,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         coVerify { playlistRepo.addToPlaylist("new-1", listOf("t1")) }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test

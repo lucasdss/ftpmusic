@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui.artist
 
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.AlbumYearRow
 import com.lucasdss.ftpmusic.app.data.db.CachedAlbumEntity
@@ -1440,7 +1441,8 @@ class ArtistDetailViewModelTest {
     @Test
     fun `downloadTrack marks downloaded when promoted`() = runTest(testDispatcher) {
         seedTracksForQueue()
-        coEvery { cacheService.promoteToDownload("t1") } returns true
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } returns
+            DownloadManager.RequestResult.PROMOTED
         assertFalse(viewModel.isDownloaded("t1"))
 
         viewModel.downloadTrack(Track(id = "t1", title = "T1"))
@@ -1453,7 +1455,8 @@ class ArtistDetailViewModelTest {
     @Test
     fun `downloadTrack enqueues when not promoted`() = runTest(testDispatcher) {
         seedTracksForQueue()
-        coEvery { cacheService.promoteToDownload("t1") } returns false
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
         // Poll sees nothing yet so queued stays true for this assertion window.
         coEvery { trackDao.getTracksByIds(match { it == listOf("t1") }) } returns emptyList()
 
@@ -1462,7 +1465,8 @@ class ArtistDetailViewModelTest {
         testDispatcher.scheduler.advanceTimeBy(1)
         testDispatcher.scheduler.runCurrent()
 
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
         assertTrue(viewModel.isQueued("t1"))
     }
 
@@ -1470,7 +1474,8 @@ class ArtistDetailViewModelTest {
     fun `downloadTrack queued clears once Room shows downloaded`() = runTest(testDispatcher) {
         // B2: sticky queued badge must clear when cache/download lands.
         seedTracksForQueue()
-        coEvery { cacheService.promoteToDownload("t1") } returns false
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
         coEvery { trackDao.getTracksByIds(match { it == listOf("t1") }) } returns listOf(
             TrackEntity(
                 id = "t1",
@@ -1493,7 +1498,7 @@ class ArtistDetailViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
-        coVerify(exactly = 0) { cacheService.promoteToDownload(any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     // ── Queue single-track helpers ─────────────────────────────────────────
@@ -1603,19 +1608,21 @@ class ArtistDetailViewModelTest {
     @Test
     fun `downloadAll enqueues each track when promoted`() = runTest(testDispatcher) {
         seedTracksForQueue()
-        coEvery { cacheService.promoteToDownload(any()) } returns false
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
 
         viewModel.downloadAll()
         advanceUntilIdle()
 
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
-        coVerify { downloadManager.enqueue("t2", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify { downloadManager.requestDownload("t2", any(), any()) }
+        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
     }
 
     @Test
     fun `downloadTrack tolerates cache service failure`() = runTest(testDispatcher) {
         seedTracksForQueue()
-        coEvery { cacheService.promoteToDownload("t1") } throws RuntimeException("cache broken")
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } throws RuntimeException("broken")
 
         viewModel.downloadTrack(Track(id = "t1", title = "T1"))
         advanceUntilIdle()

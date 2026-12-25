@@ -2045,4 +2045,242 @@ class DaosRoomTest {
         assertEquals(listOf("a"), tracks.getRandomCachedTracks(10).map { it.id })
         assertTrue(tracks.getRandomTracks(10).isNotEmpty())
     }
+
+    // ── v77 download quality columns (ADR-0197) ─────────────────────────────
+
+    @Test
+    fun `markCachedAsDownload and markCachedAsAuto record format and level`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "q1", title = "Q1"))
+
+        tracks.markCachedAsDownload("q1", "/c/q1", 1200, 10L, "FLAC", "original")
+        var row = tracks.getTrack("q1")!!
+        assertEquals("/c/q1", row.cachedFilePath)
+        assertEquals(1200, row.cacheSizeBytes)
+        assertTrue(row.isDownloaded)
+        assertFalse(row.isAutoCached)
+        assertEquals("FLAC", row.cachedFormat)
+        assertEquals("original", row.downloadQuality)
+
+        // Fresh auto-cache row records the stream baseline level + codec.
+        tracks.upsert(TrackEntity(id = "q2", title = "Q2"))
+        tracks.markCachedAsAuto("q2", "/c/q2", 900, 11L, "MP3", "high")
+        val auto = tracks.getTrack("q2")!!
+        assertFalse(auto.isDownloaded)
+        assertTrue(auto.isAutoCached)
+        assertEquals("MP3", auto.cachedFormat)
+        assertEquals("high", auto.downloadQuality)
+    }
+
+    @Test
+    fun `markCachedAsAuto preserves download level and format when already downloaded`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "q1", title = "Q1"))
+        tracks.markCachedAsDownload("q1", "/c/q1", 5000, 10L, "FLAC", "original")
+
+        // A prefetch/auto-cache write on the same row must not downgrade it.
+        tracks.markCachedAsAuto("q1", "/c/q1", 5000, 20L, "MP3", "high")
+
+        val row = tracks.getTrack("q1")!!
+        assertTrue(row.isDownloaded)
+        assertFalse(row.isAutoCached)
+        assertEquals("FLAC", row.cachedFormat)
+        assertEquals("original", row.downloadQuality)
+        assertEquals(20L, row.cachedAt)
+
+        // Auto-cache on a legacy downloaded row (null level/format) leaves them null.
+        tracks.upsert(TrackEntity(id = "q3", title = "Q3", isDownloaded = true))
+        tracks.markCachedAsAuto("q3", "/c/q3", 100, 30L, "MP3", "high")
+        val legacy = tracks.getTrack("q3")!!
+        assertTrue(legacy.isDownloaded)
+        assertNull(legacy.cachedFormat)
+        assertNull(legacy.downloadQuality)
+    }
+
+    @Test
+    fun `promoteAutoCacheToDownload sets level with COALESCE and keeps recorded level`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "p1", title = "P1"))
+        tracks.markCachedAsAuto("p1", "/c/p1", 1000, 1L, "MP3", "high")
+        tracks.upsert(TrackEntity(id = "p2", title = "P2"))
+        tracks.markCachedAsAuto("p2", "/c/p2", 1000, 1L, "MP3", null)
+        tracks.upsert(TrackEntity(id = "p3", title = "P3", isDownloaded = true))
+
+        assertEquals(1, tracks.promoteAutoCacheToDownload("p1", "original"))
+        var p1 = tracks.getTrack("p1")!!
+        assertTrue(p1.isDownloaded)
+        assertFalse(p1.isAutoCached)
+        // Recorded HIGH span is kept even when promoted with Original.
+        assertEquals("high", p1.downloadQuality)
+
+        assertEquals(1, tracks.promoteAutoCacheToDownload("p2", "saver"))
+        val p2 = tracks.getTrack("p2")!!
+        assertTrue(p2.isDownloaded)
+        assertEquals("saver", p2.downloadQuality)
+
+        // Already-downloaded and missing rows are not touched.
+        assertEquals(0, tracks.promoteAutoCacheToDownload("p3", "saver"))
+        assertEquals(0, tracks.promoteAutoCacheToDownload("ghost", "saver"))
+        assertNull(tracks.getTrack("p3")!!.downloadQuality)
+    }
+
+    @Test
+    fun `clear methods reset new columns`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "c1", title = "C1"))
+        tracks.markCachedAsDownload("c1", "/c/c1", 100, 1L, "FLAC", "original")
+
+        tracks.clearStaleCachePath("c1")
+        var row = tracks.getTrack("c1")!!
+        assertTrue(row.isDownloaded)
+        assertNull(row.cachedFilePath)
+        assertNull(row.cacheSizeBytes)
+        assertNull(row.cachedFormat)
+        assertEquals("original", row.downloadQuality) // stale path keeps level until refetch
+
+        tracks.markDownloadIntent("c1")
+        row = tracks.getTrack("c1")!!
+        assertNull(row.cachedFormat)
+        assertNull(row.downloadQuality)
+        assertNull(row.cachedFilePath)
+        assertNull(row.cacheSizeBytes)
+
+        tracks.markCachedAsDownload("c1", "/c/c1", 100, 2L, "MP3", "standard")
+        tracks.clearAutoCacheState("c1")
+        row = tracks.getTrack("c1")!!
+        assertTrue(row.isDownloaded)
+        assertNull(row.cachedFormat)
+        assertNull(row.downloadQuality)
+
+        tracks.markCachedAsDownload("c1", "/c/c1", 100, 3L, "MP3", "saver")
+        tracks.clearDownloadState("c1")
+        row = tracks.getTrack("c1")!!
+        assertFalse(row.isDownloaded)
+        assertNull(row.cachedFormat)
+        assertNull(row.downloadQuality)
+
+        tracks.markCachedAsDownload("c1", "/c/c1", 100, 4L, "OGG", "high")
+        tracks.clearCacheState("c1")
+        row = tracks.getTrack("c1")!!
+        assertFalse(row.isDownloaded)
+        assertNull(row.cachedFilePath)
+        assertNull(row.cachedFormat)
+        assertNull(row.downloadQuality)
+    }
+
+    @Test
+    fun `populate queries preserve download_quality and cached_format`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "g1", title = "G1", genre = "old"))
+        tracks.markCachedAsDownload("g1", "/c/g1", 100, 1L, "FLAC", "original")
+        tracks.upsert(TrackEntity(id = "g2", title = "G2"))
+        tracks.markCachedAsAuto("g2", "/c/g2", 50, 1L, "MP3", "high")
+
+        db.genreMixDao().upsertSongs(
+            listOf(
+                CachedGenreSongEntity(id = "g1", genre = "Rock", title = "G1"),
+                CachedGenreSongEntity(id = "g2", genre = "Rock", title = "G2"),
+            ),
+        )
+        tracks.populateGenresFromCachedGenreSongs()
+        var g1 = tracks.getTrack("g1")!!
+        assertEquals("Rock", g1.genre)
+        assertEquals("FLAC", g1.cachedFormat)
+        assertEquals("original", g1.downloadQuality)
+        assertTrue(g1.isDownloaded)
+        var g2 = tracks.getTrack("g2")!!
+        assertEquals("MP3", g2.cachedFormat)
+        assertEquals("high", g2.downloadQuality)
+        assertTrue(g2.isAutoCached)
+
+        db.cachedMetadataDao().upsertAlbums(listOf(CachedAlbumEntity(id = "al1", name = "Album", genre = "Jazz")))
+        db.cachedMetadataDao().upsertAlbumTracks(listOf(CachedAlbumTrackEntity(id = "g1", albumId = "al1", title = "G1")))
+        tracks.populateAllTrackGenres()
+        g1 = tracks.getTrack("g1")!!
+        assertEquals("Jazz", g1.genre)
+        assertEquals("FLAC", g1.cachedFormat)
+        assertEquals("original", g1.downloadQuality)
+        g2 = tracks.getTrack("g2")!!
+        assertEquals("MP3", g2.cachedFormat)
+        assertEquals("high", g2.downloadQuality)
+    }
+
+    @Test
+    fun `resetForDownload rewrites queue row fields and leaves tracks untouched`() = runBlocking {
+        val dao = db.cacheQueueDao()
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "r1", title = "R1"))
+        tracks.markCachedAsDownload("r1", "/c/r1", 777, 42L, "MP3", "saver")
+        val id = dao.insertIgnore(
+            CacheQueueItemEntity(
+                trackId = "r1",
+                remoteUrl = "http://old",
+                status = "completed",
+                priority = 2,
+                isDownload = false,
+                requestedQuality = "saver",
+                createdAt = 1L,
+                downloadedBytes = 777L,
+                totalBytes = 777L,
+            ),
+        ).toInt()
+        dao.updateRetryCount(id, 3)
+
+        dao.resetForDownload(
+            id = id,
+            priority = 1,
+            quality = "original",
+            url = "http://new?id=r1",
+            now = 999L,
+        )
+
+        val row = dao.getByTrackId("r1")!!
+        assertEquals("pending", row.status)
+        assertEquals(0, row.retryCount)
+        assertEquals(1, row.priority)
+        assertTrue(row.isDownload)
+        assertEquals("original", row.requestedQuality)
+        assertEquals("http://new?id=r1", row.remoteUrl)
+        assertEquals(999L, row.createdAt)
+
+        // Old download stays playable until the worker swaps in the new span.
+        val track = tracks.getTrack("r1")!!
+        assertTrue(track.isDownloaded)
+        assertEquals("/c/r1", track.cachedFilePath)
+        assertEquals(777, track.cacheSizeBytes)
+        assertEquals("MP3", track.cachedFormat)
+        assertEquals("saver", track.downloadQuality)
+    }
+
+    @Test
+    fun `updateRequestedQuality and getByTrackIds`() = runBlocking {
+        val dao = db.cacheQueueDao()
+        val a = dao.insertIgnore(
+            CacheQueueItemEntity(trackId = "m1", remoteUrl = "u1", status = "pending", requestedQuality = "high"),
+        ).toInt()
+        dao.insertIgnore(CacheQueueItemEntity(trackId = "m2", remoteUrl = "u2", status = "completed", requestedQuality = "saver"))
+
+        dao.updateRequestedQuality(a, "original")
+        assertEquals("original", dao.getByTrackId("m1")!!.requestedQuality)
+        dao.updateRequestedQuality(a, null)
+        assertNull(dao.getByTrackId("m1")!!.requestedQuality)
+
+        val rows = dao.getByTrackIds(listOf("m1", "m2")).associateBy { it.trackId }
+        assertEquals(setOf("m1", "m2"), rows.keys)
+        assertEquals("saver", rows["m2"]!!.requestedQuality)
+        assertTrue(dao.getByTrackIds(listOf("missing")).isEmpty())
+        assertTrue(dao.getByTrackIds(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `getDownloadedCount and ids reflect v77 rows`() = runBlocking {
+        val tracks = db.trackDao()
+        tracks.upsert(TrackEntity(id = "d1", title = "D1"))
+        tracks.markCachedAsDownload("d1", "/c/d1", 10, 1L, "MP3", "high")
+        tracks.upsert(TrackEntity(id = "d2", title = "D2"))
+        tracks.markCachedAsAuto("d2", "/c/d2", 10, 1L, "MP3", "high")
+
+        assertEquals(1, tracks.getDownloadedCount())
+        assertEquals(listOf("d1"), tracks.getDownloadedTrackIds())
+    }
 }

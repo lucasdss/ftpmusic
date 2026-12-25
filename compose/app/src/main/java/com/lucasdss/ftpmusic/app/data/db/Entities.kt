@@ -143,6 +143,12 @@ data class TrackEntity(
     // v76: Optional on-device LUFS fill for untagged local files (never overwrites tags)
     @ColumnInfo(name = "rg_local_gain") val rgLocalGain: Float? = null,
     @ColumnInfo(name = "rg_local_peak") val rgLocalPeak: Float? = null,
+
+    // v77 (ADR-0197): recorded download quality level key (original|high|standard|saver)
+    // and detected container format from file magic (MP3/FLAC/OGG/M4A/WAV/AIFF/WV).
+    // Null for legacy rows and stream-only (ExoPlayer CacheDataSink) spans.
+    @ColumnInfo(name = "download_quality") val downloadQuality: String? = null,
+    @ColumnInfo(name = "cached_format") val cachedFormat: String? = null,
 )
 
 // --- v3: Playlists ---
@@ -347,6 +353,8 @@ data class CacheQueueItemEntity(
     @ColumnInfo(name = "downloaded_bytes", defaultValue = "0") val downloadedBytes: Long = 0,
     @ColumnInfo(name = "total_bytes", defaultValue = "0") val totalBytes: Long = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    /** v77 (ADR-0197): requested download quality key for an in-flight download. */
+    @ColumnInfo(name = "requested_quality") val requestedQuality: String? = null,
 )
 
 // --- v6: Session State ---

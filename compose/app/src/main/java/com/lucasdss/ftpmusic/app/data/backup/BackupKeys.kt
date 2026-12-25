@@ -42,6 +42,7 @@ object BackupKeys {
         SecureStorage.KEY_ARTIST_SONGS_SORT,
         SecureStorage.KEY_ALBUM_TRACK_SORT,
         SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS,
+        SecureStorage.KEY_DOWNLOAD_QUALITY,
         SecureStorage.KEY_OFFLINE_MODE,
         SecureStorage.KEY_HOME_SHOW_PLAYLISTS,
         SecureStorage.KEY_HOME_SHOW_FAV_ARTISTS,

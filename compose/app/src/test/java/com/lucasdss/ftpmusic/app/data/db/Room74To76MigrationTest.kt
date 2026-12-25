@@ -158,9 +158,11 @@ class Room74To76MigrationTest {
     }
 
     @Test
-    fun `ALL_MIGRATIONS_76 matches AppDatabase VERSION and DatabaseModule wiring`() {
-        assertEquals(76, AppDatabase.VERSION)
-        assertEquals(AppDatabase.VERSION, AppDatabase.ALL_MIGRATIONS_76.last().endVersion)
+    fun `ALL_MIGRATIONS_77 matches AppDatabase VERSION and DatabaseModule wiring`() {
+        assertEquals(77, AppDatabase.VERSION)
+        assertEquals(AppDatabase.VERSION, AppDatabase.ALL_MIGRATIONS_77.last().endVersion)
+        assertEquals(76, AppDatabase.MIGRATION_76_77.startVersion)
+        assertEquals(77, AppDatabase.MIGRATION_76_77.endVersion)
         assertEquals(74, AppDatabase.MIGRATION_74_75.startVersion)
         assertEquals(75, AppDatabase.MIGRATION_74_75.endVersion)
         assertEquals(75, AppDatabase.MIGRATION_75_76.startVersion)
@@ -177,8 +179,8 @@ class Room74To76MigrationTest {
             ?: resolveDatabaseModuleFromCwd()
         val src = module.readText()
         assertTrue(
-            "DatabaseModule must register ALL_MIGRATIONS_76 (found in ${module.path})",
-            src.contains("ALL_MIGRATIONS_76"),
+            "DatabaseModule must register ALL_MIGRATIONS_77 (found in ${module.path})",
+            src.contains("ALL_MIGRATIONS_77"),
         )
         assertFalse(
             "DatabaseModule must not call fallbackToDestructiveMigration",

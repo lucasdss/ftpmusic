@@ -1,6 +1,7 @@
 package com.lucasdss.ftpmusic.app.ui.album
 
 import com.lucasdss.ftpmusic.app.data.cache.CacheService
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.db.PlaylistEntity
 import com.lucasdss.ftpmusic.app.data.model.Album
 import com.lucasdss.ftpmusic.app.data.model.AlbumWithTracks
@@ -683,8 +684,8 @@ class AlbumDetailViewModelTest {
     @Test
     fun `downloadTrack promotes an auto-cached track without re-enqueue`() = runTest {
         val track = Track("dt1", "DL", duration = 200)
-        coEvery { cacheService.promoteToDownload("dt1") } returns true
-        coEvery { downloadManager.enqueue(any(), any(), priority = any()) } just runs
+        coEvery { downloadManager.requestDownload(eq("dt1"), any(), any()) } returns
+            DownloadManager.RequestResult.PROMOTED
 
         viewModel.downloadTrack(track)
         advanceUntilIdle()
@@ -696,13 +697,14 @@ class AlbumDetailViewModelTest {
     @Test
     fun `downloadTrack enqueues a download when there is nothing to promote`() = runTest {
         val track = Track("dt2", "DL2", duration = 200)
-        coEvery { cacheService.promoteToDownload("dt2") } returns false
-        coEvery { downloadManager.enqueue(any(), any(), priority = any()) } just runs
+        coEvery { downloadManager.requestDownload(eq("dt2"), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
 
         viewModel.downloadTrack(track)
         advanceUntilIdle()
 
-        coVerify { downloadManager.enqueue("dt2", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("dt2", any(), any()) }
+        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
     }
 
     @Test
@@ -718,20 +720,24 @@ class AlbumDetailViewModelTest {
             listOf(com.lucasdss.ftpmusic.app.data.db.TrackEntity(id = "a1", title = "A1", isDownloaded = true)),
         )
         coEvery { cacheQueueDao.watchByTrackIds(any()) } returns kotlinx.coroutines.flow.flowOf(emptyList())
-        // a1 is already downloaded → promoteToDownload succeeds (skip);
+        // a1 is already downloaded → requestDownload promotes (skip);
         // a2 needs a real enqueue.
-        coEvery { cacheService.promoteToDownload("a1") } returns true
-        coEvery { cacheService.promoteToDownload("a2") } returns false
-        coEvery { downloadManager.enqueue(any(), any(), priority = any()) } just runs
+        coEvery { downloadManager.requestDownload(eq("a1"), any(), any()) } returns
+            DownloadManager.RequestResult.PROMOTED
+        coEvery { downloadManager.requestDownload(eq("a2"), any(), any()) } returns
+            DownloadManager.RequestResult.QUEUED
 
         viewModel.loadAlbum("al-da", "user", "pass")
         advanceUntilIdle()
         viewModel.downloadAlbum()
         advanceUntilIdle()
 
-        // a1 already downloaded → skipped; a2 enqueued
-        coVerify(exactly = 1) { downloadManager.enqueue("a2", any(), priority = 1) }
-        coVerify(exactly = 0) { downloadManager.enqueue("a1", any(), priority = 1) }
+        // a1 already downloaded → promoted (skip); a2 queued via requestDownload
+        coVerify(exactly = 1) { downloadManager.requestDownload("a2", any(), any()) }
+        coVerify(exactly = 1) { downloadManager.requestDownload("a1", any(), any()) }
+        // cache-warming prefetch is not a download request; only the album download uses pri 1
+        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = 1) }
+        assertTrue(viewModel.isDownloaded("a1"))
     }
 
     @Test

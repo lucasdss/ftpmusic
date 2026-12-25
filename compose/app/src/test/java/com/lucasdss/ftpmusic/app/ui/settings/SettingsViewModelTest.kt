@@ -42,7 +42,22 @@ class SettingsViewModelTest {
     private val cacheService: CacheService = mockk(relaxed = true)
     private val audioCacheEvictor: AdjustableCacheEvictor = mockk(relaxed = true)
     private val castPreferences: CastPreferences = mockk(relaxed = true)
-    private val storage: SecureStorage = mockk(relaxed = true)
+    /** In-memory store so per-test `put`/`get` stubs never collide with a setUp default. */
+    private val persistedValues = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val storage: SecureStorage = mockk<SecureStorage>(relaxed = true).also { s ->
+        every { s.get(any()) } answers { persistedValues[firstArg<String>()] }
+        every { s.put(any(), any()) } answers {
+            val k: String = firstArg()
+            val v: String = secondArg()
+            persistedValues[k] = v
+            true
+        }
+        every { s.putAll(any()) } answers {
+            persistedValues.putAll(firstArg<Map<String, String>>())
+            true
+        }
+        every { s.remove(any()) } answers { persistedValues.remove(firstArg<String>()) }
+    }
     private val offlineModeManager: OfflineModeManager = mockk(relaxed = true)
     private val networkPolicyHolder: NetworkPolicyHolder = mockk(relaxed = true)
     private val coverArtFallback: CoverArtFallbackService = mockk(relaxed = true)
@@ -58,14 +73,13 @@ class SettingsViewModelTest {
     private val metadataSyncWorker: MetadataSyncWorker = mockk(relaxed = true)
     private val serverConfigStore: com.lucasdss.ftpmusic.app.di.ServerConfigStore = mockk(relaxed = true)
     private val serverProbe: com.lucasdss.ftpmusic.app.data.network.ServerProbe = mockk(relaxed = true)
+    private val downloadManager: DownloadManager = mockk(relaxed = true)
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var viewModel: SettingsViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        every { storage.put(any(), any()) } returns true
-        every { storage.putAll(any()) } returns true
         every { coverArtFallback.maxCacheBytes } returns 300L * 1024 * 1024
         every { context.getSharedPreferences("ftpmusic_sync", any()) } returns prefs
         every { prefs.edit() } returns prefsEditor
@@ -140,6 +154,7 @@ class SettingsViewModelTest {
             coEvery { probe.probe() } returns null
         },
         mockk(relaxed = true), // partySessionController
+        downloadManager,
     )
 
     @Test
@@ -1243,6 +1258,7 @@ class SettingsViewModelTest {
                 coEvery { probe.probe() } returns null
             },
             mockk(relaxed = true),
+            downloadManager,
         )
         assertEquals("anime", vm.state.value.coverStylePackId)
         assertEquals(
@@ -1276,6 +1292,164 @@ class SettingsViewModelTest {
 
         verify(exactly = 0) { pref.set(any()) }
         assertEquals("classic", vm.state.value.coverStylePackId)
+    }
+
+    // ── Download quality (ADR-0197) ─────────────────────────────────────────
+
+    @Test
+    fun `download quality state is seeded from storage and unknown falls back to Original`() {
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "saver"
+        val vm = createViewModel()
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
+            vm.state.value.downloadQuality,
+        )
+
+        every { storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY) } returns "legacy-bogus"
+        val vm2 = createViewModel()
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            vm2.state.value.downloadQuality,
+        )
+    }
+
+    @Test
+    fun `setDownloadQuality persists updates state and emits prompt when downloads exist`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 3
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { storage.put(SecureStorage.KEY_DOWNLOAD_QUALITY, "saver") }
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
+            viewModel.state.value.downloadQuality,
+        )
+        assertEquals(
+            DownloadQualityPrompt(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER, 3),
+            viewModel.downloadQualityPrompt.value,
+        )
+        assertNull(viewModel.persistToast.value)
+    }
+
+    @Test
+    fun `setDownloadQuality does not prompt when no downloads exist`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 0
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { storage.put(SecureStorage.KEY_DOWNLOAD_QUALITY, "high") }
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH,
+            viewModel.state.value.downloadQuality,
+        )
+        assertNull(viewModel.downloadQualityPrompt.value)
+    }
+
+    @Test
+    fun `setDownloadQuality persist failure is fail-closed state unchanged no prompt`() = runTest {
+        every { context.getString(com.lucasdss.ftpmusic.app.R.string.settings_persist_failed) } returns "failed"
+        val blocked = createViewModel()
+        // Drain the init-time refresh() before re-stubbing so the recorded
+        // getDownloadedCount() call belongs to init, not to setDownloadQuality.
+        advanceUntilIdle()
+        clearMocks(trackDao)
+        every { storage.put(SecureStorage.KEY_DOWNLOAD_QUALITY, com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER.key) } returns false
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            blocked.state.value.downloadQuality,
+        )
+
+        blocked.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER)
+        advanceUntilIdle()
+
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.ORIGINAL,
+            blocked.state.value.downloadQuality,
+        )
+        assertNull(blocked.downloadQualityPrompt.value)
+        assertEquals("failed", blocked.persistToast.value)
+        // The failed put short-circuits before the prompt-count query.
+        coVerify(exactly = 0) { trackDao.getDownloadedCount() }
+    }
+
+    @Test
+    fun `setDownloadQuality prompt count failure falls back to no prompt`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } throws RuntimeException("db down")
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD)
+        advanceUntilIdle()
+
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD,
+            viewModel.state.value.downloadQuality,
+        )
+        assertNull(viewModel.downloadQualityPrompt.value)
+    }
+
+    @Test
+    fun `confirmRedownload calls redownloadAll once with ids and prompt quality then clears`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 2
+        coEvery { trackDao.getDownloadedTrackIds() } returns listOf("t1", "t2")
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER)
+        advanceUntilIdle()
+        assertEquals(2, viewModel.downloadQualityPrompt.value?.count)
+
+        viewModel.confirmRedownload()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            downloadManager.redownloadAll(
+                listOf("t1", "t2"),
+                com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.SAVER,
+            )
+        }
+        assertNull(viewModel.downloadQualityPrompt.value)
+        // Second call is a no-op once the prompt is cleared.
+        viewModel.confirmRedownload()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { downloadManager.redownloadAll(any(), any()) }
+    }
+
+    @Test
+    fun `dismissRedownload clears prompt without calling redownloadAll`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 1
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH)
+        advanceUntilIdle()
+        assertNotNull(viewModel.downloadQualityPrompt.value)
+
+        viewModel.dismissRedownload()
+        advanceUntilIdle()
+
+        assertNull(viewModel.downloadQualityPrompt.value)
+        coVerify(exactly = 0) { downloadManager.redownloadAll(any(), any()) }
+        coVerify(exactly = 0) { trackDao.getDownloadedTrackIds() }
+        // Setting itself stays persisted after "Keep existing".
+        assertEquals(
+            com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.HIGH,
+            viewModel.state.value.downloadQuality,
+        )
+    }
+
+    @Test
+    fun `confirmRedownload swallows redownload failure and still clears prompt`() = runTest {
+        coEvery { trackDao.getDownloadedCount() } returns 1
+        coEvery { trackDao.getDownloadedTrackIds() } returns listOf("t1")
+        coEvery { downloadManager.redownloadAll(any(), any()) } throws RuntimeException("io")
+        viewModel.setDownloadQuality(com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD)
+        advanceUntilIdle()
+
+        viewModel.confirmRedownload()
+        advanceUntilIdle()
+
+        assertNull(viewModel.downloadQualityPrompt.value)
+        coVerify(exactly = 1) { downloadManager.redownloadAll(listOf("t1"), com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.STANDARD) }
+    }
+
+    @Test
+    fun `confirmRedownload without prompt is a no-op`() = runTest {
+        viewModel.confirmRedownload()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { downloadManager.redownloadAll(any(), any()) }
+        coVerify(exactly = 0) { trackDao.getDownloadedTrackIds() }
     }
 
     @Test

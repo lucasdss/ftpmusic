@@ -46,7 +46,7 @@ class CacheServiceMockTest {
     @Before
     fun setup() {
         tempDir = File(System.getProperty("java.io.tmpdir"), "ftpmusic-mock-${System.nanoTime()}").apply { mkdirs() }
-        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor)
+        service = CacheService(trackDao, waveformRepo, tempDir, audioCache, evictor, mockk(relaxed = true))
     }
 
     @After
@@ -149,6 +149,8 @@ class CacheServiceMockTest {
                 "t1",
                 any(),
                 AudioCacheValidation.MIN_CACHED_AUDIO_BYTES.toInt(),
+                any(),
+                any(),
                 any(),
             )
         }

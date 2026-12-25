@@ -195,12 +195,18 @@ object SettingsIndex {
             groupRes = R.string.settings_group_storage,
             route = SettingsRoutes.STORAGE,
             icon = Icons.Default.Storage,
-            keywords = listOf("storage", "cache", "quota", "clear cache", "cover art", "cache size"),
+            keywords = listOf(
+                "storage", "cache", "quota", "clear cache", "cover art", "cache size",
+                "download quality", "quality", "bitrate",
+            ),
             testTag = "settings_nav_storage",
             defaultAnchor = SettingsAnchors.CLEAR_CACHE,
             keywordAnchors = mapOf(
                 "clear cache" to SettingsAnchors.CLEAR_CACHE,
                 "cache size" to SettingsAnchors.CLEAR_CACHE,
+                "download quality" to SettingsAnchors.DOWNLOAD_QUALITY,
+                "quality" to SettingsAnchors.DOWNLOAD_QUALITY,
+                "bitrate" to SettingsAnchors.DOWNLOAD_QUALITY,
             ),
             summaryProvider = { state, _ ->
                 formatBytes(state.autoCacheBytes + state.downloadBytes)

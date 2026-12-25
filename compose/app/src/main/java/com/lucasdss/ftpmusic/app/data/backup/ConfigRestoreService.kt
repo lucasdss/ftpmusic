@@ -177,10 +177,19 @@ class ConfigRestoreService @Inject constructor(
             return
         }
         val base = config.url.trimEnd('/')
+        val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+            storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+        )
         for (id in ids) {
             try {
-                val url = authHelper.buildStreamUrl(base, id, config.username, config.password)
-                downloadManager.enqueue(id, url, priority = 1, isDownload = true)
+                val url = authHelper.buildStreamUrl(
+                    base,
+                    id,
+                    config.username,
+                    config.password,
+                    maxBitRate = quality.maxBitRate,
+                )
+                downloadManager.requestDownload(id, url, quality)
             } catch (e: Exception) {
                 Log.w(TAG, "enqueue $id failed: ${e.message}")
             }

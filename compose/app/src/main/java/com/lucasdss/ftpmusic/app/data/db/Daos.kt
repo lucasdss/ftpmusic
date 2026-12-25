@@ -131,7 +131,7 @@ interface TrackDao {
      *  for these; preserve the existing tracks-table values instead of overwriting
      *  valid album/artist associations established by the album-track sync. */
     @Query(
-        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak) SELECT cgs.id, '' as server_id, cgs.title, COALESCE(cgs.artist, t.artist), t.album, COALESCE(cgs.album_id, t.album_id), COALESCE(cgs.artist_id, t.artist_id), cgs.genre, cgs.duration, COALESCE(cgs.track_number, t.track_number), COALESCE(t.disc_number, 1), cgs.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak FROM cached_genre_songs cgs LEFT JOIN tracks t ON cgs.id = t.id",
+        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak, download_quality, cached_format) SELECT cgs.id, '' as server_id, cgs.title, COALESCE(cgs.artist, t.artist), t.album, COALESCE(cgs.album_id, t.album_id), COALESCE(cgs.artist_id, t.artist_id), cgs.genre, cgs.duration, COALESCE(cgs.track_number, t.track_number), COALESCE(t.disc_number, 1), cgs.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak, t.download_quality, t.cached_format FROM cached_genre_songs cgs LEFT JOIN tracks t ON cgs.id = t.id",
     )
     suspend fun populateGenresFromCachedGenreSongs()
 
@@ -142,7 +142,7 @@ interface TrackDao {
      *  tracks-table values when the album source lacks them (defensive; keeps the
      *  two populate* queries idempotent regardless of execution order). */
     @Query(
-        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak) SELECT cat.id, '' as server_id, cat.title, COALESCE(cat.artist, t.artist), COALESCE(ca.name, t.album), cat.album_id, COALESCE(cat.artist_id, t.artist_id), COALESCE(ca.genre, ''), cat.duration, cat.track_number, COALESCE(cat.disc_number, t.disc_number, 1), cat.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak FROM cached_album_tracks cat JOIN cached_albums ca ON cat.album_id = ca.id LEFT JOIN tracks t ON cat.id = t.id",
+        "INSERT OR REPLACE INTO tracks (id, server_id, title, artist, album, album_id, artist_id, genre, duration_seconds, track_number, disc_number, cover_art_url, play_count, user_rating, starred_at, cached_file_path, is_downloaded, is_auto_cached, cache_size_bytes, cached_at, last_played_at, bitrate, suffix, content_type, path, size_bytes, created_at, is_disliked, disliked_at, pending_unstar_at, musicbrainz_id, public_rating, public_rating_votes, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, rg_local_gain, rg_local_peak, download_quality, cached_format) SELECT cat.id, '' as server_id, cat.title, COALESCE(cat.artist, t.artist), COALESCE(ca.name, t.album), cat.album_id, COALESCE(cat.artist_id, t.artist_id), COALESCE(ca.genre, ''), cat.duration, cat.track_number, COALESCE(cat.disc_number, t.disc_number, 1), cat.cover_art, COALESCE(t.play_count, 0), t.user_rating, t.starred_at, t.cached_file_path, COALESCE(t.is_downloaded, 0), COALESCE(t.is_auto_cached, 0), t.cache_size_bytes, t.cached_at, t.last_played_at, t.bitrate, t.suffix, t.content_type, t.path, t.size_bytes, t.created_at, COALESCE(t.is_disliked, 0), t.disliked_at, t.pending_unstar_at, t.musicbrainz_id, t.public_rating, t.public_rating_votes, t.rg_track_gain, t.rg_album_gain, t.rg_track_peak, t.rg_album_peak, t.rg_local_gain, t.rg_local_peak, t.download_quality, t.cached_format FROM cached_album_tracks cat JOIN cached_albums ca ON cat.album_id = ca.id LEFT JOIN tracks t ON cat.id = t.id",
     )
     suspend fun populateAllTrackGenres()
 
@@ -791,7 +791,7 @@ interface TrackDao {
     /** Clear stale cache path when file missing on disk (keep is_downloaded for re-fetch). */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
-            "is_auto_cached = 0 WHERE id = :trackId",
+            "is_auto_cached = 0, cached_format = NULL WHERE id = :trackId",
     )
     suspend fun clearStaleCachePath(trackId: String)
 
@@ -801,7 +801,8 @@ interface TrackDao {
      */
     @Query(
         "UPDATE tracks SET is_downloaded = 1, is_auto_cached = 0, " +
-            "cached_file_path = NULL, cache_size_bytes = NULL WHERE id = :trackId",
+            "cached_file_path = NULL, cache_size_bytes = NULL, " +
+            "cached_format = NULL, download_quality = NULL WHERE id = :trackId",
     )
     suspend fun markDownloadIntent(trackId: String)
 
@@ -813,47 +814,67 @@ interface TrackDao {
     /** Mark a fully cached payload as an explicit download (wins over auto-cache). */
     @Query(
         "UPDATE tracks SET cached_file_path = :path, cache_size_bytes = :size, " +
-            "cached_at = :cachedAt, is_downloaded = 1, is_auto_cached = 0 " +
+            "cached_at = :cachedAt, is_downloaded = 1, is_auto_cached = 0, " +
+            "cached_format = :cachedFormat, download_quality = :downloadQuality " +
             "WHERE id = :trackId",
     )
-    suspend fun markCachedAsDownload(trackId: String, path: String?, size: Int?, cachedAt: Long)
+    suspend fun markCachedAsDownload(
+        trackId: String,
+        path: String?,
+        size: Int?,
+        cachedAt: Long,
+        cachedFormat: String? = null,
+        downloadQuality: String? = null,
+    )
 
     /** Mark a cached payload as auto-cache; preserves an existing explicit download. */
     @Query(
         "UPDATE tracks SET cached_file_path = :path, cache_size_bytes = :size, " +
             "cached_at = :cachedAt, " +
-            "is_auto_cached = CASE WHEN is_downloaded = 1 THEN 0 ELSE 1 END " +
+            "is_auto_cached = CASE WHEN is_downloaded = 1 THEN 0 ELSE 1 END, " +
+            "cached_format = CASE WHEN is_downloaded = 1 THEN cached_format ELSE :cachedFormat END, " +
+            "download_quality = CASE WHEN is_downloaded = 1 THEN download_quality ELSE :downloadQuality END " +
             "WHERE id = :trackId",
     )
-    suspend fun markCachedAsAuto(trackId: String, path: String?, size: Int?, cachedAt: Long)
+    suspend fun markCachedAsAuto(
+        trackId: String,
+        path: String?,
+        size: Int?,
+        cachedAt: Long,
+        cachedFormat: String? = null,
+        downloadQuality: String? = null,
+    )
 
     /** Clear all cache state (poison payload, stale span, removed download). */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
-            "is_auto_cached = 0, is_downloaded = 0 WHERE id = :trackId",
+            "is_auto_cached = 0, is_downloaded = 0, " +
+            "download_quality = NULL, cached_format = NULL WHERE id = :trackId",
     )
     suspend fun clearCacheState(trackId: String)
 
     /** Clear auto-cache state only; explicit downloads are filtered by the caller. */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
-            "is_auto_cached = 0 WHERE id = :trackId",
+            "is_auto_cached = 0, cached_format = NULL, download_quality = NULL WHERE id = :trackId",
     )
     suspend fun clearAutoCacheState(trackId: String)
 
     /** Clear an explicit download without touching local-weight columns. */
     @Query(
         "UPDATE tracks SET cached_file_path = NULL, cache_size_bytes = NULL, " +
-            "is_downloaded = 0, is_auto_cached = 0 WHERE id = :trackId",
+            "is_downloaded = 0, is_auto_cached = 0, " +
+            "download_quality = NULL, cached_format = NULL WHERE id = :trackId",
     )
     suspend fun clearDownloadState(trackId: String)
 
     /** Promote auto-cache → explicit download. Guarded so a removed row is not resurrected. */
     @Query(
-        "UPDATE tracks SET is_downloaded = 1, is_auto_cached = 0 " +
+        "UPDATE tracks SET is_downloaded = 1, is_auto_cached = 0, " +
+            "download_quality = COALESCE(download_quality, :level) " +
             "WHERE id = :trackId AND is_downloaded = 0 AND is_auto_cached = 1",
     )
-    suspend fun promoteAutoCacheToDownload(trackId: String): Int
+    suspend fun promoteAutoCacheToDownload(trackId: String, level: String? = null): Int
 }
 
 @Dao
@@ -923,6 +944,26 @@ interface CacheQueueDao {
 
     @Query("UPDATE cache_queue_items SET retry_count = :count WHERE id = :id")
     suspend fun updateRetryCount(id: Int, count: Int)
+
+    @Query("UPDATE cache_queue_items SET requested_quality = :quality WHERE id = :id")
+    suspend fun updateRequestedQuality(id: Int, quality: String?)
+
+    /** One-shot read for the Downloads screen in-flight level subtitle (ADR-0197). */
+    @Query("SELECT * FROM cache_queue_items WHERE track_id IN (:trackIds)")
+    suspend fun getByTrackIds(trackIds: List<String>): List<CacheQueueItemEntity>
+
+    /**
+     * Re-download an existing queue row at [quality] (ADR-0197): reset status /
+     * retries, pin as download, store the requested level, new URL, fresh
+     * created_at (used for durationMs + reconnect ordering). Tracks row is
+     * untouched until the worker imports the new span.
+     */
+    @Query(
+        "UPDATE cache_queue_items SET status = 'pending', retry_count = 0, " +
+            "priority = :priority, is_download = 1, requested_quality = :quality, " +
+            "remote_url = :url, created_at = :now WHERE id = :id",
+    )
+    suspend fun resetForDownload(id: Int, priority: Int, quality: String, url: String, now: Long)
 }
 
 // ── Genre DAO ──────────────────────────────────────────────────────────────────

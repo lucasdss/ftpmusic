@@ -1,5 +1,6 @@
 package com.lucasdss.ftpmusic.app.ui.library
 
+import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
 import com.lucasdss.ftpmusic.app.data.db.*
 import com.lucasdss.ftpmusic.app.data.model.Track
 import com.lucasdss.ftpmusic.app.data.network.SubsonicAuthHelper
@@ -360,24 +361,26 @@ class MixDetailViewModelTest {
     }
 
     @Test fun `downloadTrack promotes cached content instead of re-enqueueing`() = runTest(testDispatcher) {
-        coEvery { cacheService.promoteToDownload("t1") } returns true
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } returns DownloadManager.RequestResult.PROMOTED
         viewModel.downloadTrack(Track("t1", "T1"))
         advanceUntilIdle()
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
         coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
     }
 
     @Test fun `downloadTrack enqueues a permanent download when not cached`() = runTest(testDispatcher) {
-        coEvery { cacheService.promoteToDownload("t1") } returns false
+        coEvery { downloadManager.requestDownload(eq("t1"), any(), any()) } returns DownloadManager.RequestResult.QUEUED
         viewModel.downloadTrack(Track("t1", "T1"))
         advanceUntilIdle()
-        coVerify { downloadManager.enqueue("t1", any(), priority = 1) }
+        coVerify { downloadManager.requestDownload("t1", any(), any()) }
     }
 
     @Test fun `downloadAll skips empty mix and marks promoted tracks downloaded`() = runTest(testDispatcher) {
         loadMixIntoTracks()
-        coEvery { cacheService.promoteToDownload(any()) } returns true
+        coEvery { downloadManager.requestDownload(any(), any(), any()) } returns DownloadManager.RequestResult.PROMOTED
         viewModel.downloadAll()
         advanceUntilIdle()
+        coVerify(exactly = 2) { downloadManager.requestDownload(any(), any(), any()) }
         coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
         assertEquals(2, viewModel.downloadedTrackIds.size)
     }

@@ -109,7 +109,7 @@ class LibraryConfigWarningTest {
         )
         viewModel.albumAction("al1", "download")
         advanceUntilIdle()
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
     }
 
     @Test
@@ -124,7 +124,11 @@ class LibraryConfigWarningTest {
         viewModel.albumAction("al1", "download")
         advanceUntilIdle()
         coVerify(exactly = 1) {
-            downloadManager.enqueue("t1", match { it.startsWith("https://music.example.com/rest/stream?id=t1") }, 1)
+            downloadManager.requestDownload(
+                "t1",
+                match { it.startsWith("https://music.example.com/rest/stream?id=t1") },
+                any(),
+            )
         }
     }
 }

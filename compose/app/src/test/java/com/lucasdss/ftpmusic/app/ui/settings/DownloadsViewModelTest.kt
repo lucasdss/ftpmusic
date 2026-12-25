@@ -31,6 +31,7 @@ class DownloadsViewModelTest {
     private lateinit var trackDao: TrackDao
     private lateinit var cacheService: CacheService
     private lateinit var playbackManager: PlaybackManager
+    private lateinit var cacheQueueDao: com.lucasdss.ftpmusic.app.data.db.CacheQueueDao
 
     @Before
     fun setup() {
@@ -38,6 +39,8 @@ class DownloadsViewModelTest {
         trackDao = mockk(relaxed = true)
         cacheService = mockk(relaxed = true)
         playbackManager = mockk(relaxed = true)
+        cacheQueueDao = mockk(relaxed = true)
+        coEvery { cacheQueueDao.getByTrackIds(any()) } returns emptyList()
         coEvery { trackDao.getDownloadedPaged(any(), any()) } returns emptyList()
         every { trackDao.watchTracksByIds(any()) } returns kotlinx.coroutines.flow.flowOf(emptyList())
         every { cacheService.isStoredInCache(any()) } returns true
@@ -56,6 +59,7 @@ class DownloadsViewModelTest {
         authHelper = SubsonicAuthHelper(),
         storage = mockk(relaxed = true),
         favoriteRepository = mockk(relaxed = true),
+        cacheQueueDao = cacheQueueDao,
     )
 
     @Test
@@ -141,12 +145,90 @@ class DownloadsViewModelTest {
             authHelper = SubsonicAuthHelper(),
             storage = mockk(relaxed = true),
             favoriteRepository = mockk(relaxed = true),
+            cacheQueueDao = mockk(relaxed = true),
         )
         viewModel.clearAll()
         latch.complete(Unit)
         // Allow hung refresh to finish
         testScheduler.advanceUntilIdle()
         assertTrue(viewModel.state.value.tracks.isEmpty())
+    }
+
+    @Test
+    fun `queuedLevels maps pending and processing rows with a requested quality`() = runTest {
+        coEvery { trackDao.getDownloadedPaged(50, 0) } returns listOf(
+            TrackEntity(id = "d1", title = "A", isDownloaded = true, cachedFormat = "FLAC", cacheSizeBytes = 1024),
+            TrackEntity(id = "d2", title = "B", isDownloaded = true, cachedFormat = "MP3"),
+        )
+        coEvery { cacheQueueDao.getByTrackIds(listOf("d1", "d2")) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 1, trackId = "d1", remoteUrl = "http://s/rest/stream?id=d1",
+                status = "pending", requestedQuality = "original",
+            ),
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 2, trackId = "d2", remoteUrl = "http://s/rest/stream?id=d2",
+                status = "processing", requestedQuality = "saver",
+            ),
+        )
+        val viewModel = vm()
+        assertEquals(mapOf("d1" to "original", "d2" to "saver"), viewModel.state.value.queuedLevels)
+    }
+
+    @Test
+    fun `queuedLevels ignores completed failed and legacy null-quality rows`() = runTest {
+        coEvery { trackDao.getDownloadedPaged(50, 0) } returns listOf(
+            TrackEntity(id = "d1", title = "A", isDownloaded = true),
+            TrackEntity(id = "d2", title = "B", isDownloaded = true),
+            TrackEntity(id = "d3", title = "C", isDownloaded = true),
+            TrackEntity(id = "d4", title = "D", isDownloaded = true),
+        )
+        coEvery { cacheQueueDao.getByTrackIds(any()) } returns listOf(
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 1, trackId = "d1", remoteUrl = "u", status = "completed", requestedQuality = "high",
+            ),
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 2, trackId = "d2", remoteUrl = "u", status = "failed", requestedQuality = "high",
+            ),
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 3, trackId = "d3", remoteUrl = "u", status = "pending", requestedQuality = null,
+            ),
+            com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                id = 4, trackId = "d4", remoteUrl = "u", status = "pending", requestedQuality = "standard",
+            ),
+        )
+        val viewModel = vm()
+        assertEquals(mapOf("d4" to "standard"), viewModel.state.value.queuedLevels)
+    }
+
+    @Test
+    fun `queuedLevels falls back to empty map when queue query throws`() = runTest {
+        coEvery { trackDao.getDownloadedPaged(50, 0) } returns listOf(
+            TrackEntity(id = "d1", title = "A", isDownloaded = true),
+        )
+        coEvery { cacheQueueDao.getByTrackIds(any()) } throws RuntimeException("db locked")
+        val viewModel = vm()
+        assertTrue(viewModel.state.value.queuedLevels.isEmpty())
+        assertEquals(1, viewModel.state.value.tracks.size)
+    }
+
+    @Test
+    fun `queuedLevels are dropped when the track leaves the queue on reload`() = runTest {
+        coEvery { trackDao.getDownloadedPaged(any(), any()) } returns listOf(
+            TrackEntity(id = "d1", title = "A", isDownloaded = true),
+        )
+        coEvery { cacheQueueDao.getByTrackIds(any()) } returnsMany listOf(
+            listOf(
+                com.lucasdss.ftpmusic.app.data.db.CacheQueueItemEntity(
+                    id = 1, trackId = "d1", remoteUrl = "u", status = "pending", requestedQuality = "high",
+                ),
+            ),
+            emptyList(),
+        )
+        val viewModel = vm()
+        assertEquals(mapOf("d1" to "high"), viewModel.state.value.queuedLevels)
+        viewModel.refresh()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.state.value.queuedLevels.isEmpty())
     }
 
     @Test

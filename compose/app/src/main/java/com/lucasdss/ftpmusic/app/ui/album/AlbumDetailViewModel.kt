@@ -468,15 +468,23 @@ class AlbumDetailViewModel @Inject constructor(
 
     private suspend fun downloadTrackInternal(track: Track) {
         try {
-            if (cacheService.promoteToDownload(track.id)) {
+            val quality = com.lucasdss.ftpmusic.app.data.cache.DownloadQuality.fromKey(
+                storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+            )
+            val url = buildDownloadUrl(track.id, quality)
+            val result = downloadManager.requestDownload(track.id, url, quality)
+            if (result == com.lucasdss.ftpmusic.app.data.cache.DownloadManager.RequestResult.PROMOTED) {
                 if (!downloadedTrackIds.contains(track.id)) downloadedTrackIds.add(track.id)
-                return
             }
-            val streamUrl = buildStreamUrl(track.id)
-            downloadManager.enqueue(track.id, streamUrl, priority = 1)
         } catch (e: Exception) {
             android.util.Log.w("ftpmusic-album", "downloadTrack enqueue failed: ${e.message}")
         }
+    }
+
+    /** Download URL at the current global ceiling (ADR-0197); stream URLs stay at 320. */
+    private fun buildDownloadUrl(trackId: String, quality: com.lucasdss.ftpmusic.app.data.cache.DownloadQuality): String {
+        val base = com.lucasdss.ftpmusic.app.di.DynamicBaseUrl.url.trimEnd('/')
+        return auth.buildStreamUrl(base, trackId, username, password, maxBitRate = quality.maxBitRate)
     }
 
     /** Download all album tracks (skip already downloaded). */

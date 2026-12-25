@@ -128,6 +128,7 @@ internal class OfflineCachePlaybackStack(
                 dir,
                 cache,
                 evictor,
+                storage,
             )
             return OfflineCachePlaybackStack(dir, cache, AtomicInteger(0), offline, service)
         }

@@ -290,6 +290,9 @@ class SecureStorage @Inject constructor(@ApplicationContext private val context:
         const val KEY_CUSTOM_HEADERS = "custom_headers"
         const val KEY_AUTO_DOWNLOAD_PLAYLISTS = "auto_download_playlists"
 
+        /** ADR-0197: global download quality ceiling — original|high|standard|saver (default original). */
+        const val KEY_DOWNLOAD_QUALITY = "download_quality"
+
         /** Software offline mode toggle — persisted so it survives process death. */
         const val KEY_OFFLINE_MODE = "offline_mode"
 

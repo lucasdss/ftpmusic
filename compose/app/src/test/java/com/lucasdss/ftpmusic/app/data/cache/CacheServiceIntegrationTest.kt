@@ -33,7 +33,7 @@ class CacheServiceIntegrationTest {
     @Suppress("DEPRECATION")
     private val simpleCache = SimpleCache(tempDir.apply { mkdirs() }, evictor)
     private val service =
-        CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), tempDir, simpleCache, evictor)
+        CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), tempDir, simpleCache, evictor, mockk(relaxed = true))
 
     @After
     fun tearDown() {
@@ -98,7 +98,7 @@ class CacheServiceIntegrationTest {
         @Suppress("DEPRECATION")
         val localCache = SimpleCache(localDir.apply { mkdirs() }, localEvictor)
         val localService =
-            CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), localDir, localCache, localEvictor)
+            CacheService(trackDao, mockk<WaveformRepository>(relaxed = true), localDir, localCache, localEvictor, mockk(relaxed = true))
         try {
             val piece = fakeAudioBytes(5_000)
             localService.writeCachedTrack("a", piece)

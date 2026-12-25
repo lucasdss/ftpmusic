@@ -12,6 +12,7 @@ import com.lucasdss.ftpmusic.app.data.cache.CacheService
 import com.lucasdss.ftpmusic.app.data.cache.CellularMediaPolicy
 import com.lucasdss.ftpmusic.app.data.cache.CoverArtFallbackService
 import com.lucasdss.ftpmusic.app.data.cache.DownloadManager
+import com.lucasdss.ftpmusic.app.data.cache.DownloadQuality
 import com.lucasdss.ftpmusic.app.data.cache.NetworkPolicyHolder
 import com.lucasdss.ftpmusic.app.data.cache.OfflineModeManager
 import com.lucasdss.ftpmusic.app.data.db.CachedMetadataDao
@@ -56,9 +57,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
+/** ADR-0197 Q2: pending confirmation when downloads exist and quality changed. */
+data class DownloadQualityPrompt(val quality: DownloadQuality, val count: Int)
+
 data class SettingsUiState(
     val autoCacheBytes: Long = 0,
     val downloadBytes: Long = 0,
+    val downloadQuality: DownloadQuality = DownloadQuality.DEFAULT,
     val audioCacheQuotaMb: Int = 2000,
     val coverArtQuotaMb: Int = 300,
     val coverArtCacheBytes: Long = 0,
@@ -226,7 +231,11 @@ class SettingsViewModel @Inject constructor(
     private val themedCoverArtCache: ThemedCoverArtCache,
     private val partyHealthProbe: PartyHealthProbe,
     private val partySessionController: com.lucasdss.ftpmusic.app.party.PartySessionController,
+    private val downloadManager: DownloadManager,
 ) : ViewModel() {
+
+    private val _downloadQualityPrompt = MutableStateFlow<DownloadQualityPrompt?>(null)
+    val downloadQualityPrompt: StateFlow<DownloadQualityPrompt?> = _downloadQualityPrompt.asStateFlow()
 
 
     private val _persistToast = MutableStateFlow<String?>(null)
@@ -324,6 +333,9 @@ class SettingsViewModel @Inject constructor(
         val savedSyncWifiOnly = networkPolicyHolder.librarySyncWifiOnly.value
         _state.value = _state.value.copy(
             audioCacheQuotaMb = (savedAudioCacheBytes / (1024 * 1024)).toInt(),
+            downloadQuality = DownloadQuality.fromKey(
+                storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY),
+            ),
             coverArtQuotaMb = savedCoverArtQuota,
             coverStylePackId = savedCoverStylePack,
             coverStylePacks = coverPackRows,
@@ -500,6 +512,42 @@ class SettingsViewModel @Inject constructor(
     fun setAutoDownloadPlaylists(enabled: Boolean) {
         if (!persist(SecureStorage.KEY_AUTO_DOWNLOAD_PLAYLISTS, enabled.toString())) return
         _state.value = _state.value.copy(autoDownloadPlaylists = enabled)
+    }
+
+    /**
+     * ADR-0197: persist the download quality ceiling. Persist failure is
+     * fail-closed (state and prompt unchanged). When downloads already exist,
+     * emit a prompt asking whether to re-download them at the new level.
+     */
+    fun setDownloadQuality(quality: DownloadQuality) {
+        if (!persist(SecureStorage.KEY_DOWNLOAD_QUALITY, quality.key)) return
+        _state.value = _state.value.copy(downloadQuality = quality)
+        viewModelScope.launch {
+            val count = try {
+                trackDao.getDownloadedCount()
+            } catch (_: Exception) {
+                0
+            }
+            if (count > 0) {
+                _downloadQualityPrompt.value = DownloadQualityPrompt(quality, count)
+            }
+        }
+    }
+
+    /** Re-download every existing download at the prompted level (old file kept until swap). */
+    fun confirmRedownload() {
+        val prompt = _downloadQualityPrompt.value ?: return
+        _downloadQualityPrompt.value = null
+        viewModelScope.launch {
+            try {
+                downloadManager.redownloadAll(trackDao.getDownloadedTrackIds(), prompt.quality)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun dismissRedownload() {
+        _downloadQualityPrompt.value = null
     }
 
     fun setLastFmApiKey(key: String) {

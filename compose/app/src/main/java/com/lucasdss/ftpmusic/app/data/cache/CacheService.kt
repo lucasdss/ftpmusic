@@ -8,6 +8,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import com.lucasdss.ftpmusic.app.data.db.TrackDao
 import com.lucasdss.ftpmusic.app.data.db.TrackEntity
 import com.lucasdss.ftpmusic.app.data.repository.WaveformRepository
+import com.lucasdss.ftpmusic.app.data.security.SecureStorage
 import java.io.File
 import java.io.FileOutputStream
 import javax.inject.Inject
@@ -31,6 +32,7 @@ class CacheService @Inject constructor(
     private val cacheDir: File,
     private val audioCache: SimpleCache,
     private val evictor: AdjustableCacheEvictor,
+    private val storage: SecureStorage,
 ) {
     /** Directory owned by the unified [SimpleCache]. */
     val cacheDirectory: File get() = cacheDir
@@ -183,18 +185,28 @@ class CacheService @Inject constructor(
 
     /** Write a cached track from a temp file into the unified SimpleCache.
      *  Returns true if the file was successfully cached (or already was). */
-    suspend fun writeCachedTrackFromFile(trackId: String, sourceFile: File, isDownload: Boolean = false): Boolean =
-        writeCachedTrackFromFileDetailed(trackId, sourceFile, isDownload).isSuccess()
+    suspend fun writeCachedTrackFromFile(
+        trackId: String,
+        sourceFile: File,
+        isDownload: Boolean = false,
+        requestedQuality: String? = null,
+    ): Boolean =
+        writeCachedTrackFromFileDetailed(trackId, sourceFile, isDownload, requestedQuality).isSuccess()
 
     /**
      * N3: same import with the failure cause preserved. The Boolean wrapper above
      * stays for the legacy call sites; DownloadManager uses this to log
      * `reason=` and to report retry exhaustion with the last cause.
+     *
+     * ADR-0197: records the detected container format (file magic) and the
+     * quality level ([requestedQuality], else the current download setting for
+     * explicit downloads, else the stream baseline HIGH for auto-cache writes).
      */
     suspend fun writeCachedTrackFromFileDetailed(
         trackId: String,
         sourceFile: File,
         isDownload: Boolean = false,
+        requestedQuality: String? = null,
     ): CacheWriteOutcome {
         val size = sourceFile.length()
         if (size == 0L) {
@@ -206,7 +218,7 @@ class CacheService @Inject constructor(
             sourceFile.delete()
             return CacheWriteOutcome.ZERO_LENGTH
         }
-        if (!AudioCacheValidation.looksLikeAudio(sourceFile)) {
+        if (AudioCacheValidation.classify(sourceFile) == AudioCacheValidation.PayloadVerdict.POISON) {
             android.util.Log.w(
                 "ftpmusic-cache",
                 "[writeCached] reject non-audio payload for $trackId size=$size",
@@ -218,11 +230,20 @@ class CacheService @Inject constructor(
             sourceFile.delete()
             return CacheWriteOutcome.NON_AUDIO
         }
+        // Probe the container header before importIntoCache moves/consumes the
+        // source file (rename into the SimpleCache drops the original path).
+        val cachedFormat = AudioCacheValidation.codecOf(sourceFile)
         val outcome = importIntoCache(trackId, sourceFile, size)
         if (!outcome.isSuccess()) return outcome
         if (isDownload) markDownloaded(trackId)
 
         val spanPath = getSpanFile(trackId)?.absolutePath
+        val level = requestedQuality
+            ?: if (isDownload) {
+                DownloadQuality.fromKey(storage.get(SecureStorage.KEY_DOWNLOAD_QUALITY)).key
+            } else {
+                DownloadQuality.HIGH.key
+            }
         // MET-9: never REPLACE/read-copy the whole row here. ensureTrackRow is
         // INSERT OR IGNORE, so an existing metadata/weight row is preserved;
         // the follow-up UPDATE touches cache columns only.
@@ -233,6 +254,8 @@ class CacheService @Inject constructor(
                 path = spanPath,
                 size = size.toInt(),
                 cachedAt = System.currentTimeMillis(),
+                cachedFormat = cachedFormat,
+                downloadQuality = level,
             )
         } else {
             trackDao.markCachedAsAuto(
@@ -240,6 +263,8 @@ class CacheService @Inject constructor(
                 path = spanPath,
                 size = size.toInt(),
                 cachedAt = System.currentTimeMillis(),
+                cachedFormat = cachedFormat,
+                downloadQuality = level,
             )
         }
 
@@ -606,8 +631,12 @@ class CacheService @Inject constructor(
         waveformRepo.deleteByTrackIds(listOf(trackId))
     }
 
-    /** Promote an auto-cached track to permanent download (no re-download needed). */
-    suspend fun promoteToDownload(trackId: String): Boolean {
+    /**
+     * Promote an auto-cached track to permanent download (no re-download needed).
+     * [level] is the requested quality key recorded when the cached row has no
+     * stored level yet (stream-only span treated as satisfying High+; ADR-0197).
+     */
+    suspend fun promoteToDownload(trackId: String, level: String? = null): Boolean {
         val existing = trackDao.getTrack(trackId) ?: return false
         if (existing.isDownloaded) return true // already downloaded
         if (!existing.isAutoCached) return false // nothing to promote from
@@ -618,7 +647,7 @@ class CacheService @Inject constructor(
         // remove/cleanup cannot be resurrected as a download. If the guard lost
         // the race, unpin the SimpleCache entry we just marked so it cannot
         // become an untracked pinned orphan.
-        if (trackDao.promoteAutoCacheToDownload(trackId) > 0) return true
+        if (trackDao.promoteAutoCacheToDownload(trackId, level) > 0) return true
         if (trackDao.getTrack(trackId)?.isDownloaded == true) return true
         // Undo the SimpleCache download marker too: initialize()/onSpanTouched
         // can otherwise re-pin the orphan from content metadata after restart.

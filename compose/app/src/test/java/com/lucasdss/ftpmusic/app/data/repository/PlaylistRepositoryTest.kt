@@ -226,8 +226,8 @@ class PlaylistRepositoryTest {
 
         repo.importPlaylist(playlistId)
 
-        coVerify(exactly = 1) { downloadManager.enqueue("t1", any(), priority = 1) }
-        coVerify(exactly = 1) { downloadManager.enqueue("t2", any(), priority = 1) }
+        coVerify(exactly = 1) { downloadManager.requestDownload("t1", any(), any()) }
+        coVerify(exactly = 1) { downloadManager.requestDownload("t2", any(), any()) }
     }
 
     @Test
@@ -253,7 +253,7 @@ class PlaylistRepositoryTest {
 
         repo.importPlaylist(playlistId)
 
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
         // Metadata/entries are still persisted regardless of the toggle
         coVerify { playlistDao.upsertAll(match { it[0].name == "NoDL" }) }
         coVerify { playlistDao.replaceEntries(eq(playlistId), match { it.size == 2 }) }
@@ -335,7 +335,7 @@ class PlaylistRepositoryTest {
         coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-pending") }
         coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-conflict") }
         coVerify(exactly = 0) { api.getPlaylist(any(), id = "pl-remote-only") }
-        coVerify(exactly = 0) { downloadManager.enqueue(any(), any(), priority = any()) }
+        coVerify(exactly = 0) { downloadManager.requestDownload(any(), any(), any()) }
         assertEquals("OK Updated", upserted.captured[0].name)
     }
 

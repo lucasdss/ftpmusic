@@ -4,6 +4,7 @@ import com.lucasdss.ftpmusic.app.data.cache.AudioCacheValidation.PayloadVerdict
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -290,5 +291,65 @@ class AudioCacheValidationTest {
         assertFalse(AudioCacheValidation.hasAudioMagic(bad))
         val good = padded(byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0x00, 0x00))
         assertTrue(AudioCacheValidation.hasAudioMagic(good))
+    }
+
+    private fun ascii(vararg parts: Any): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        for (p in parts) {
+            when (p) {
+                is String -> out.write(p.toByteArray(Charsets.US_ASCII))
+                is Int -> out.write(p)
+                is ByteArray -> out.write(p)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `codecOf maps recognized headers to format tokens`() {
+        assertEquals("MP3", AudioCacheValidation.codecOf(file(ascii("ID3", 0x04, 0x00, ByteArray(16)))))
+        assertEquals("MP3", AudioCacheValidation.codecOf(file(ascii(0xFF, 0xFB, 0x90, 0x64, ByteArray(16)))))
+        assertEquals("FLAC", AudioCacheValidation.codecOf(file(ascii("fLaC", ByteArray(16)))))
+        assertEquals("OGG", AudioCacheValidation.codecOf(file(ascii("OggS", ByteArray(16)))))
+        assertEquals("M4A", AudioCacheValidation.codecOf(file(ascii(ByteArray(4), "ftypM4A ", ByteArray(8)))))
+        assertEquals("WAV", AudioCacheValidation.codecOf(file(ascii("RIFF", ByteArray(4), "WAVEfmt ", ByteArray(8)))))
+        assertEquals("AIFF", AudioCacheValidation.codecOf(file(ascii("FORM", ByteArray(4), "AIFF", ByteArray(8)))))
+        assertEquals("AIFF", AudioCacheValidation.codecOf(file(ascii("FORM", ByteArray(4), "AIFC", ByteArray(8)))))
+        assertEquals("WV", AudioCacheValidation.codecOf(file(ascii("wvpk", ByteArray(16)))))
+    }
+
+    @Test
+    fun `codecOf returns null for unknown short missing and near-miss headers`() {
+        assertNull(AudioCacheValidation.codecOf(file(ascii("RIFF", ByteArray(4), "AVI ", ByteArray(8)))))
+        assertNull(AudioCacheValidation.codecOf(file(ascii("FORM", ByteArray(4), "XXXX", ByteArray(8)))))
+        assertNull(AudioCacheValidation.codecOf(file(ascii("ID"))))
+        // Exactly 4 bytes is enough to read the fLaC magic.
+        assertEquals("FLAC", AudioCacheValidation.codecOf(file(ascii("fLaC"))))
+        assertNull(AudioCacheValidation.codecOf(file(ascii("fLa"))))
+        assertNull(AudioCacheValidation.codecOf(file(ascii("abc"))))
+        assertNull(AudioCacheValidation.codecOf(file(ByteArray(0))))
+        assertNull(AudioCacheValidation.codecOf(File(tempFolder.root, "missing.bin")))
+        assertNull(AudioCacheValidation.codecOf(file(ByteArray(64) { 0x7F })))
+        assertNull(AudioCacheValidation.codecOf(file(ascii("RIFF", ByteArray(2)))))
+        assertNull(AudioCacheValidation.codecOf(file(ascii(ByteArray(4), "ftyx", ByteArray(8)))))
+        // 7-byte header: an M4A 'ftyp' tag is truncated, so the 8-byte check fails.
+        assertNull(AudioCacheValidation.codecOfBytes(ascii(ByteArray(4), "fty")))
+        // An ID3 prefix with a non-numeric version byte is still reported as MP3
+        // (the magic check is intentionally byte-0/1/2 only).
+        assertEquals("MP3", AudioCacheValidation.codecOf(file(ascii("ID3", 0x00))))
+    }
+
+    @Test
+    fun `codecOfBytes handles short input without throwing`() {
+        assertNull(AudioCacheValidation.codecOfBytes(ByteArray(0)))
+        assertNull(AudioCacheValidation.codecOfBytes(ByteArray(3) { 'I'.code.toByte() }))
+        assertEquals("MP3", AudioCacheValidation.codecOfBytes(ascii("ID3", 0)))
+    }
+
+    @Test
+    fun `codecOf reads only the header of a large file`() {
+        val big = ByteArray(64 * 1024)
+        "fLaC".toByteArray().copyInto(big)
+        assertEquals("FLAC", AudioCacheValidation.codecOf(file(big)))
     }
 }
